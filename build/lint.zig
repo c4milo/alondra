@@ -6,9 +6,10 @@ const std = @import("std");
 
 /// Never raise it: split the function.
 const cognitive_complexity_max = "15";
-const source_paths = [_][]const u8{ "examples/sites/src", "build", "src", "test", "tools" };
-const source_files = [_][]const u8{ "build.zig", "bench/run_file.zig", "examples/sites/build.zig" };
-const document_paths = [_][]const u8{ "README.md", "CONTRIBUTING.md", "SECURITY.md", "CODE_OF_CONDUCT.md", "CLAUDE.md", "test/conformance/README.md", ".github/pull_request_template.md" };
+const source_paths = [_][]const u8{ "build", "src", "test", "tools" } ++ example_paths("/src");
+const source_files = [_][]const u8{ "build.zig", "bench/run_file.zig" } ++ example_paths("/build.zig");
+const examples = [_][]const u8{ "alerts", "language", "sites" };
+const document_paths = [_][]const u8{ "README.md", "CONTRIBUTING.md", "SECURITY.md", "CODE_OF_CONDUCT.md", "CLAUDE.md", "examples/README.md", "test/conformance/README.md", ".github/pull_request_template.md" };
 
 /// One `if` over the limit: five nested ones score 15, and the last scores 1.
 const complex_source =
@@ -42,6 +43,14 @@ const faulty_source =
 ++ "//\n" ** 500;
 
 const rule_names = [_][]const u8{ "heap", "io", "determinism", "unbounded-loop", "file-length", "markdown", "standard-terms" };
+
+/// The path in each example. The folder of an example can also hold packages that Zig fetched, which are not ours.
+fn example_paths(comptime path: []const u8) [examples.len][]const u8 {
+    comptime var paths: [examples.len][]const u8 = undefined;
+    inline for (&paths, examples) |*made, name| made.* = "examples/" ++ name ++ path;
+    const known = paths;
+    return known;
+}
 
 pub const Tools = struct {
     step: *std.Build.Step,

@@ -61,6 +61,9 @@ sites.star:3:13: fail: site docs has no copies
   sites.star:9:18: in <toplevel>
 ```
 
+[The other examples](examples/README.md) show each part of the language, the types, and a host with its own types and
+functions.
+
 ## What a host can do
 
 | To | Use |

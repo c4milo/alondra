@@ -16,11 +16,16 @@ You need Zig 0.16.0 and git. The first build fetches the other tools.
 zig build test
 zig build test -Doptimize=ReleaseSafe
 (cd examples/sites && zig build run)
+(cd examples/alerts && zig build run)
+(cd examples/language && zig build test)
 ```
 
-The first command runs the tests, the lint and the format check. The second one matters because the interpreter's loop
-can differ. On x86-64 Linux, Zig's Debug mode uses a compiler backend without tail calls, so a plain loop starts each
-instruction. `zig build test -Dtest-filter="limits"` runs only the tests with that text in their name.
+The first command runs the tests, the lint and the format check. It also checks the output of the `alerts` and
+`language` [examples](examples/README.md). The second command matters because the interpreter's loop can differ. On
+x86-64 Linux, Zig's Debug mode uses a compiler backend without tail calls, so a plain loop starts each instruction.
+The last three commands build each example as a program that depends on alondra.
+
+`zig build test -Dtest-filter="limits"` runs only the tests with that text in their name.
 
 After a change to speed, compare with the commit before it. `bench/compare.sh` measures against starlark-rust and needs
 cargo. `zig build run-file -Doptimize=ReleaseSafe -- --times 5 <file>` measures one file.
@@ -64,4 +69,4 @@ A Starlark file passes through the parser in `src/syntax/`, the resolver in `src
 | [test/](test) | The conformance tests, and the tests of the Zig API |
 | [bench/](bench) | The files that measure speed, and the comparison with starlark-rust |
 | [build/](build) and [tools/](tools) | The steps of the build, the linters, and the script that installs Zig in CI |
-| [examples/](examples) | A program that uses alondra |
+| [examples/](examples) | Programs that use alondra, and Starlark files that show the language and the types |

@@ -72,6 +72,15 @@ fn add_tests(b: *std.Build, step: *std.Build.Step, modules: Modules) void {
         const tests = b.addTest(.{ .name = suite[0], .root_module = modules.create_user(b, suite[1]), .filters = filters });
         step.dependOn(&b.addRunArtifact(tests).step);
     }
+    for ([_][]const u8{ "alerts", "language" }) |name| {
+        const folder = b.pathJoin(&.{ "examples", name });
+        const root = modules.create_user(b, b.pathJoin(&.{ folder, "src/main.zig" }));
+        const tests = b.addRunArtifact(b.addTest(.{ .name = name, .root_module = root, .filters = filters }));
+        tests.setCwd(b.path(folder));
+        // The tests read the Starlark files when they run, so the build does not see when one changes.
+        tests.has_side_effects = true;
+        step.dependOn(&tests.step);
+    }
 }
 
 fn add_runner(b: *std.Build, modules: Modules) void {
