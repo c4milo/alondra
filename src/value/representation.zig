@@ -58,8 +58,25 @@ fn write_inside(builder: *TextBuilder, value: Value, outer: ?*const Outer) Error
 
 /// An integer of any size, in base 2 to 36.
 pub fn write_integer(builder: *TextBuilder, value: Value, base: u8, case: std.fmt.Case) Error!void {
+    if (value.is_small()) return write_small(builder, value.small(), base, case);
     var operand: integer.Operand = .{};
     return write_const(builder, operand.read(value), base, case);
+}
+
+fn write_small(builder: *TextBuilder, number: i64, base: u8, case: std.fmt.Case) Error!void {
+    const alphabet = if (case == .upper) "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ" else "0123456789abcdefghijklmnopqrstuvwxyz";
+    // In base 2, a digit is one bit.
+    var digits: [64]u8 = undefined;
+    var at = digits.len;
+    var rest = @abs(number);
+    for (0..digits.len) |_| {
+        at -= 1;
+        digits[at] = alphabet[@intCast(rest % base)];
+        rest /= base;
+        if (rest == 0) break;
+    }
+    if (number < 0) try builder.append_byte('-');
+    try builder.append(digits[at..]);
 }
 
 /// The integer part of a finite float, with all its digits.

@@ -97,9 +97,26 @@ pub fn istitle(evaluator: *Evaluator, arguments: *const Arguments) Error!Value {
     return .from_bool(is_any_cased);
 }
 
+/// What `change` gives for each ASCII character, which is ASCII too.
+fn AsciiTable(comptime change: fn (u21) u21) type {
+    return struct {
+        const bytes: [128]u8 = blk: {
+            @setEvalBranchQuota(100_000);
+            var table: [128]u8 = undefined;
+            for (&table, 0..) |*slot, code_point| slot.* = @intCast(change(code_point));
+            break :blk table;
+        };
+    };
+}
+
 fn changed(evaluator: *Evaluator, arguments: *const Arguments, comptime change: fn (u21) u21) Error!Value {
     var iterator: Iterator = try .init(evaluator, arguments);
     var builder: text_builder.TextBuilder = .init(&evaluator.heap);
+    const text = iterator.text;
+    if (characters.is_ascii(text)) {
+        for (try builder.room(text.len), text) |*byte, original| byte.* = AsciiTable(change).bytes[original];
+        return .from_object(try builder.finish());
+    }
     while (iterator.next()) |code_point| try interpolation.append_code_point(&builder, change(code_point));
     return .from_object(try builder.finish());
 }

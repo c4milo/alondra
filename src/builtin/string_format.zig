@@ -27,7 +27,7 @@ const Formatter = struct {
     /// Writes the text before the next field, and gives what follows its `{`, or null at the end.
     fn write_literal(formatter: *Formatter, format_text: []const u8) Error!?[]const u8 {
         var rest = format_text;
-        while (std.mem.findAny(u8, rest, "{}")) |at| {
+        while (find_brace(rest)) |at| {
             try formatter.builder.append(rest[0..at]);
             const brace = rest[at];
             rest = rest[at + 1 ..];
@@ -91,6 +91,13 @@ const Formatter = struct {
         return evaluator.fail("format: keyword {s} not found", .{name});
     }
 };
+
+fn find_brace(text: []const u8) ?usize {
+    for (text, 0..) |byte, at| {
+        if (byte == '{' or byte == '}') return at;
+    }
+    return null;
+}
 
 fn decimal(name: []const u8) ?usize {
     for (name) |byte| {

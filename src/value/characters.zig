@@ -45,6 +45,13 @@ pub fn string_of(heap: *Heap, text: []const u8) Heap.Error!Value {
     return .from_object(try heap.new_string(text));
 }
 
+/// Whether each character is one byte. The loop reads every byte, so the compiler can use vectors.
+pub fn is_ascii(text: []const u8) bool {
+    var bits: u8 = 0;
+    for (text) |byte| bits |= byte;
+    return bits < 0x80;
+}
+
 pub const CodePoint = struct { value: u21, len: usize };
 
 /// The code point that a text starts with. A byte that starts none counts as U+FFFD.

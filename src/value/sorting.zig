@@ -2,6 +2,7 @@
 const std = @import("std");
 const comparison = @import("comparison.zig");
 const evaluator_module = @import("../run/evaluator.zig");
+const object = @import("object.zig");
 const value_module = @import("value.zig");
 
 const Error = evaluator_module.Error;
@@ -17,7 +18,32 @@ const run_len = 12;
 /// Sorts `Value`s by themselves, or `Keyed`s by their keys. Equal ones keep their order, also when the
 /// greatest comes first.
 pub fn sort(evaluator: *Evaluator, comptime Item: type, items: []Item, is_reversed: bool) Error!void {
-    const sorter: Sorter(Item) = .{ .evaluator = evaluator, .is_reversed = is_reversed };
+    // Most sequences hold one type alone, and then no comparison can fail.
+    switch (find_order(Item, items)) {
+        inline else => |order| return sort_by(evaluator, Item, order, items, is_reversed),
+    }
+}
+
+/// How the keys of one sequence compare: integers of 63 bits, strings, or all others.
+const Order = enum { small, text, any };
+
+fn find_order(comptime Item: type, items: []const Item) Order {
+    if (items.len == 0) return .any;
+    const first = key_of(Item, items[0]);
+    const order: Order = if (first.is_small()) .small else if (first.is_kind(.string)) .text else return .any;
+    for (items) |item| {
+        const key = key_of(Item, item);
+        if (!(if (order == .small) key.is_small() else key.is_kind(.string))) return .any;
+    }
+    return order;
+}
+
+inline fn key_of(comptime Item: type, item: Item) Value {
+    return if (Item == Value) item else item.key;
+}
+
+fn sort_by(evaluator: *Evaluator, comptime Item: type, comptime order: Order, items: []Item, is_reversed: bool) Error!void {
+    const sorter: Sorter(Item, order) = .{ .evaluator = evaluator, .is_reversed = is_reversed };
     var start: usize = 0;
     while (start < items.len) : (start += run_len) {
         try sorter.insert_all(items[start..@min(start + run_len, items.len)]);
@@ -36,20 +62,22 @@ pub fn sort(evaluator: *Evaluator, comptime Item: type, items: []Item, is_revers
     if (source.ptr != items.ptr) @memcpy(items, source);
 }
 
-fn Sorter(comptime Item: type) type {
+fn Sorter(comptime Item: type, comptime order: Order) type {
     return struct {
         evaluator: *Evaluator,
         is_reversed: bool,
 
         const Self = @This();
 
-        inline fn key_of(item: Item) Value {
-            return if (Item == Value) item else item.key;
-        }
-
         /// Whether `right` must come before `left`, which stands before it now.
         inline fn is_out_of_order(sorter: Self, left: Item, right: Item) Error!bool {
-            return comparison.compare(sorter.evaluator, if (sorter.is_reversed) .greater else .less, key_of(right), key_of(left));
+            const before = key_of(Item, if (sorter.is_reversed) left else right);
+            const after = key_of(Item, if (sorter.is_reversed) right else left);
+            return switch (order) {
+                .small => before.small() < after.small(),
+                .text => comparison.order_text(before.cast(object.String).text(), after.cast(object.String).text()) == .lt,
+                .any => comparison.compare(sorter.evaluator, .less, before, after),
+            };
         }
 
         fn insert_all(sorter: Self, items: []Item) Error!void {
@@ -80,10 +108,13 @@ fn Sorter(comptime Item: type) type {
             while (l < left.len and r < right.len) {
                 const takes_right = try sorter.is_out_of_order(left[l], right[r]);
                 target[l + r] = if (takes_right) right[r] else left[l];
-                if (takes_right) r += 1 else l += 1;
+                // An add of one or zero needs no jump, which a processor could not foresee here.
+                r += @intFromBool(takes_right);
+                l += @intFromBool(!takes_right);
             }
             @memcpy(target[l + r ..][0 .. left.len - l], left[l..]);
             @memcpy(target[left.len + r ..][0 .. right.len - r], right[r..]);
         }
     };
 }
+

@@ -112,6 +112,29 @@ fn is_structure_equal(evaluator: *Evaluator, left: *const object.Structure, righ
         try is_slice_equal(evaluator, left.values(), right.values(), depth);
 }
 
+/// The order of two texts by their bytes.
+pub fn order_text(left: []const u8, right: []const u8) Order {
+    const shared = @min(left.len, right.len);
+    var at: usize = 0;
+    // Eight bytes that begin with the highest one have the order of the number that they make.
+    while (at + 8 <= shared) : (at += 8) {
+        const first = std.mem.readInt(u64, left[at..][0..8], .big);
+        const second = std.mem.readInt(u64, right[at..][0..8], .big);
+        if (first != second) return std.math.order(first, second);
+    }
+    for (left[at..shared], right[at..shared]) |first, second| {
+        if (first != second) return std.math.order(first, second);
+    }
+    return std.math.order(left.len, right.len);
+}
+
+test "texts have the order of their bytes" {
+    const texts = [_][]const u8{ "", "a", "ab", "abcdefgh", "abcdefghi", "abcdefgi", "b", "\xff" };
+    for (texts, 0..) |left, i| {
+        for (texts, 0..) |right, j| try std.testing.expectEqual(std.math.order(i, j), order_text(left, right));
+    }
+}
+
 /// The order of two floats. Every NaN equals every other one, and is greater than each number.
 pub fn order_f64(left: f64, right: f64) Order {
     if (left < right) return .lt;
@@ -160,8 +183,8 @@ fn order_other(evaluator: *Evaluator, operator: Operator, left: Value, right: Va
     return switch (left_kind) {
         .integer => integer.order(left, right),
         .float => order_f64(left.cast(object.Float).number, right.cast(object.Float).number),
-        .string => std.mem.order(u8, left.cast(object.String).text(), right.cast(object.String).text()),
-        .bytes => std.mem.order(u8, left.cast(object.Bytes).text(), right.cast(object.Bytes).text()),
+        .string => order_text(left.cast(object.String).text(), right.cast(object.String).text()),
+        .bytes => order_text(left.cast(object.Bytes).text(), right.cast(object.Bytes).text()),
         .boolean => std.math.order(@intFromBool(left == .true), @intFromBool(right == .true)),
         .list => order_slices(evaluator, operator, left.cast(object.List).slice(), right.cast(object.List).slice(), depth),
         .tuple => order_slices(evaluator, operator, left.cast(object.Tuple).slice(), right.cast(object.Tuple).slice(), depth),

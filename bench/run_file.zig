@@ -10,6 +10,10 @@ comptime {
 }
 
 const source_bytes_max = 16 << 20;
+const heap_bytes = 1 << 30;
+
+/// The memory of the evaluator. A profiler such as valgrind does not serve every `mmap` of `page_allocator`.
+var memory: [heap_bytes + (16 << 20)]u8 align(16) = undefined;
 
 const Output = struct {
     writer: *std.Io.Writer,
@@ -37,13 +41,14 @@ pub fn main(init: std.process.Init) !void {
     var buffer: [4096]u8 = undefined;
     var stdout = std.Io.File.stdout().writer(init.io, &buffer);
     var output: Output = .{ .writer = &stdout.interface };
+    var fixed: std.heap.FixedBufferAllocator = .init(&memory);
     var evaluator: alondra.Evaluator = undefined;
-    try evaluator.init(std.heap.page_allocator, .{
-        .heap_bytes = 8 << 30,
+    try evaluator.init(fixed.allocator(), .{
+        .heap_bytes = heap_bytes,
         .dialect = .{ .types = true, .global_reassignment = true, .top_level_control = true },
         .printer = .{ .context = &output, .write = Output.write },
     });
-    defer evaluator.deinit(std.heap.page_allocator);
+    defer evaluator.deinit(fixed.allocator());
 
     var shortest: i96 = std.math.maxInt(i96);
     for (0..times) |_| {
