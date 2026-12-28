@@ -8,6 +8,7 @@ const iteration = @import("../run/iteration.zig");
 const letters = @import("../value/letters.zig");
 const limits = @import("../limits.zig");
 const object = @import("../value/object.zig");
+const search = @import("../value/search.zig");
 const string_case = @import("string_case.zig");
 const string_format = @import("string_format.zig");
 const string_split = @import("string_split.zig");
@@ -81,7 +82,7 @@ pub const methods = struct {
         const start, const end = try arguments.bounds(evaluator, 1, receiver(arguments).len);
         const text = receiver(arguments)[start..end];
         // An empty text lies before each code point, and at the end.
-        const found = if (wanted.len == 0) characters.count_code_points(text) + 1 else std.mem.count(u8, text, wanted);
+        const found = if (wanted.len == 0) characters.count_code_points(text) + 1 else try search.count(evaluator, text, wanted);
         return .from_small(@intCast(found));
     }
 
@@ -159,7 +160,7 @@ pub const methods = struct {
         var builder: text_builder.TextBuilder = .init(&evaluator.heap);
         var rest = receiver(arguments);
         var replaced: usize = 0;
-        while (std.mem.find(u8, rest, old)) |at| : (replaced += 1) {
+        while (try search.find(evaluator, rest, old)) |at| : (replaced += 1) {
             if (replaced == max) break;
             try builder.append(rest[0..at]);
             try builder.append(new);
@@ -191,7 +192,7 @@ fn find_text(evaluator: *Evaluator, arguments: *const Arguments, is_last: bool) 
     const wanted = try arguments.string(evaluator, 0);
     const start, const end = try arguments.bounds(evaluator, 1, receiver(arguments).len);
     const text = receiver(arguments)[start..end];
-    const found = if (is_last) std.mem.findLast(u8, text, wanted) else std.mem.find(u8, text, wanted);
+    const found = if (is_last) try search.find_last(evaluator, text, wanted) else try search.find(evaluator, text, wanted);
     return if (found) |at| @intCast(start + at) else null;
 }
 
@@ -246,13 +247,14 @@ fn trim(evaluator: *Evaluator, arguments: *const Arguments, is_left: bool, is_ri
     // No characters, or none given, stands for white space.
     const wanted = if (given == .none) "" else try arguments.string(evaluator, 0);
     const text = receiver(arguments);
-    const start = if (is_left) count_trimmed(text, wanted) else 0;
-    const end = if (is_right) text.len - count_trimmed_last(text[start..], wanted) else text.len;
+    const start = if (is_left) try count_trimmed(evaluator, text, wanted) else 0;
+    const end = if (is_right) text.len - try count_trimmed_last(evaluator, text[start..], wanted) else text.len;
     return part_of(evaluator, arguments, text[start..end]);
 }
 
-fn is_trimmed(code_point: u21, wanted: []const u8) bool {
+fn is_trimmed(evaluator: *Evaluator, code_point: u21, wanted: []const u8) Error!bool {
     if (wanted.len == 0) return letters.is_space(code_point);
+    try evaluator.spend(wanted.len);
     var at: usize = 0;
     while (at < wanted.len) {
         const found = characters.first_code_point(wanted[at..]);
@@ -262,21 +264,21 @@ fn is_trimmed(code_point: u21, wanted: []const u8) bool {
     return false;
 }
 
-fn count_trimmed(text: []const u8, wanted: []const u8) usize {
+fn count_trimmed(evaluator: *Evaluator, text: []const u8, wanted: []const u8) Error!usize {
     var at: usize = 0;
     while (at < text.len) {
         const found = characters.first_code_point(text[at..]);
-        if (!is_trimmed(found.value, wanted)) break;
+        if (!try is_trimmed(evaluator, found.value, wanted)) break;
         at += found.len;
     }
     return at;
 }
 
-fn count_trimmed_last(text: []const u8, wanted: []const u8) usize {
+fn count_trimmed_last(evaluator: *Evaluator, text: []const u8, wanted: []const u8) Error!usize {
     var end = text.len;
     while (end > 0) {
         const found = characters.last_code_point(text[0..end]);
-        if (!is_trimmed(found.value, wanted)) break;
+        if (!try is_trimmed(evaluator, found.value, wanted)) break;
         end -= found.len;
     }
     return text.len - end;

@@ -105,10 +105,18 @@ pub fn calculate(evaluator: *Evaluator, comptime operation: Operation, left: Val
         .subtract => result.mutable.sub(a, b),
         .multiply => result.mutable.mulNoAlias(a, b, null),
         .bit_and => result.mutable.bitAnd(a, b),
-        .bit_or => result.mutable.bitOr(a, b),
+        .bit_or => bit_or(&result.mutable, a, b),
         .bit_xor => result.mutable.bitXor(a, b),
     }
     return result.finish(evaluator);
+}
+
+/// Zig 0.16 leaves limbs of the result unwritten when one operand is negative and longer than the other,
+/// unless the result starts as the longer one.
+fn bit_or(result: *Mutable, a: Const, b: Const) void {
+    const longer, const shorter = if (a.limbs.len >= b.limbs.len) .{ a, b } else .{ b, a };
+    result.copy(longer);
+    result.bitOr(result.toConst(), shorter);
 }
 
 pub const Division = struct { quotient: Value, remainder: Value };

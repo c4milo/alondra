@@ -5,6 +5,7 @@ const integer = @import("integer.zig");
 const keys = @import("keys.zig");
 const limits = @import("../limits.zig");
 const object = @import("object.zig");
+const search = @import("search.zig");
 const table_module = @import("table.zig");
 const value_module = @import("value.zig");
 
@@ -252,11 +253,11 @@ fn in_slice(evaluator: *Evaluator, items: []const Value, item: Value) Error!bool
 fn in_string(evaluator: *Evaluator, text: []const u8, item: Value) Error!bool {
     const string = item.as(object.String) orelse
         return evaluator.fail("'in <string>' requires string as left operand, not {s}", .{item.type_name()});
-    return std.mem.find(u8, text, string.text()) != null;
+    return try search.find(evaluator, text, string.text()) != null;
 }
 
 fn in_bytes(evaluator: *Evaluator, text: []const u8, item: Value) Error!bool {
-    if (item.as(object.Bytes)) |bytes| return std.mem.find(u8, text, bytes.text()) != null;
+    if (item.as(object.Bytes)) |bytes| return try search.find(evaluator, text, bytes.text()) != null;
     if (item.kind() != .integer) {
         return evaluator.fail("'in bytes' requires bytes or int as left operand, not {s}", .{item.type_name()});
     }

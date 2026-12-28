@@ -9,6 +9,7 @@ const code_module = @import("code.zig");
 const evaluator_module = @import("../run/evaluator.zig");
 const instruction_module = @import("instruction.zig");
 const limits = @import("../limits.zig");
+const object = @import("../value/object.zig");
 const pile_module = @import("../syntax/pile.zig");
 const value_module = @import("../value/value.zig");
 
@@ -142,7 +143,9 @@ pub const Compiler = struct {
     // Constants.
 
     pub fn constant(compiler: *Compiler, position: u32, value: Value) Error!u24 {
-        const hash: u8 = @truncate((value.bits() *% 0x9e3779b97f4a7c15) >> 56);
+        // An address must not decide which repeats stay, because each run uses the same bytes of the heap.
+        const word = if (value.as(object.String)) |string| string.hash else if (value.is_object()) 0 else value.bits();
+        const hash: u8 = @truncate((word *% 0x9e3779b97f4a7c15) >> 56);
         const near = compiler.recent[hash];
         if (near < compiler.constants.len and compiler.constants.items[near] == value) return @intCast(near);
         if (compiler.constants.len == limits.constants_max) return compiler.fail(position, "the function has too many constants", .{});

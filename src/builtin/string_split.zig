@@ -6,6 +6,7 @@ const evaluator_module = @import("../run/evaluator.zig");
 const letters = @import("../value/letters.zig");
 const list_module = @import("../value/list.zig");
 const object = @import("../value/object.zig");
+const search = @import("../value/search.zig");
 const value_module = @import("../value/value.zig");
 
 const Arguments = arguments_module.Arguments;
@@ -66,7 +67,7 @@ pub fn split(evaluator: *Evaluator, arguments: *const Arguments) Error!Value {
     const parts: Parts = try .init(evaluator);
     var rest = receiver(arguments);
     if (options.separator) |separator| {
-        while (std.mem.find(u8, rest, separator)) |at| {
+        while (try search.find(evaluator, rest, separator)) |at| {
             if (parts.list.len == options.max) break;
             try parts.add(rest[0..at]);
             rest = rest[at + separator.len ..];
@@ -91,7 +92,7 @@ pub fn rsplit(evaluator: *Evaluator, arguments: *const Arguments) Error!Value {
     const parts: Parts = try .init(evaluator);
     var rest = receiver(arguments);
     if (options.separator) |separator| {
-        while (std.mem.findLast(u8, rest, separator)) |at| {
+        while (try search.find_last(evaluator, rest, separator)) |at| {
             if (parts.list.len == options.max) break;
             try parts.add(rest[at + separator.len ..]);
             rest = rest[0..at];
@@ -158,7 +159,7 @@ fn cut(evaluator: *Evaluator, arguments: *const Arguments, is_last: bool) Error!
     if (separator.len == 0) return evaluator.fail("{s}: empty separator", .{arguments.name()});
     const text = receiver(arguments);
     const heap = &evaluator.heap;
-    const found = if (is_last) std.mem.findLast(u8, text, separator) else std.mem.find(u8, text, separator);
+    const found = if (is_last) try search.find_last(evaluator, text, separator) else try search.find(evaluator, text, separator);
     const at = found orelse {
         const empty = characters.empty();
         const items: [3]Value = if (is_last) .{ empty, empty, arguments.receiver } else .{ arguments.receiver, empty, empty };

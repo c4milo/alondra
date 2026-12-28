@@ -88,3 +88,27 @@ test "values that share their elements end at the limit of steps" {
     try expect_repeated_failure("a = ()\n", "a = (a, a)\n", 100, "c = {a: 1}\n", message);
     try expect_repeated_failure("", "c = all(range(1, 1<<60))\n", 1, "", message);
 }
+
+test "searches in long texts end at the limit of steps" {
+    const message = "the run took more than 100000 steps";
+    try expect_repeated_failure("", "a = 'a' * 1000000\nb = a.strip('b' * 1000000 + 'a')\n", 1, "", message);
+    for ([_][]const u8{ "a.find(b + 'ba')", "a.rfind('ab' + b)", "a.count(b + 'ba')", "a.split(b + 'ba')", "b + 'ba' in a" }) |use| {
+        try expect_repeated_failure("a = 'a' * 1000000\nb = 'a' * 500000\nc = ", use, 1, "\n", message);
+    }
+}
+
+test "an operation on integers reads no old memory" {
+    var evaluator: Evaluator = undefined;
+    try evaluator.init(gpa, .{ .heap_bytes = 1 << 20 });
+    defer evaluator.deinit(gpa);
+    _ = try evaluator.evaluate("first.star", "x = 'secret' * 100000\n");
+    evaluator.reset();
+    const module = try evaluator.evaluate("second.star",
+        \\big = (1 << 512 << 512 << 512) + 1
+        \\results = [a | b for a in [5, -5, big, -big] for b in [5, -5, big, -big]]
+        \\is_right = all([(a | b) == a + b - (a & b) for a in [5, -5, big, -big] for b in [5, -5, big, -big]])
+        \\minimal = 5 | -((1 << 65) + 1)
+    );
+    try std.testing.expect(module.get("is_right").? == .true);
+    try std.testing.expectEqualStrings("-36893488147419103233", try evaluator.representation_of(module.get("minimal").?));
+}
