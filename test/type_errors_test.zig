@@ -100,7 +100,7 @@ test "a wrong type gives one error, and not another one where the code uses it" 
     });
 }
 
-test "the code after a wrong statement can use its variables in every way" {
+test "a variable that a wrong statement assigns gives no second error" {
     const unary = "unknown unary op: - str\n";
     try expect_reports(.optional, &.{
         .{ .source = "def f():\n    x = 1\n    for i in [1]:\n        x = -\"a\"\n    return x.upper()\n", .failure = "test.star:4:13: " ++ unary },
@@ -136,7 +136,7 @@ test "a loop that is too deep gives one error" {
     try expect_reports(.required, &.{.{ .source = code, .failure = "test.star:8:34: the checker follows loops up to 5 deep: move this one to a function\n" }});
 }
 
-test "a file that is too large for the compiler shows its type errors" {
+test "a file that the compiler refuses shows its type errors" {
     const large = "\ny = max(" ++ "1, " ** 300 ++ ")\n";
     try expect_reports(.optional, &.{
         .{ .source = "x = -\"a\"" ++ large, .failure = "test.star:1:5: unknown unary op: - str\n" },

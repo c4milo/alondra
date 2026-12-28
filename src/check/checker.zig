@@ -68,15 +68,15 @@ pub const Checker = struct {
     loop_mark: ?usize = null,
     loop_depth: usize = 0,
     /// Whether the checker only looks for the types that the variables of a loop get. A statement that fails then
-    /// changes nothing: the types that it needs can come from a later turn.
+    /// changes nothing: the types that it needs can come from a later iteration.
     is_quiet: bool = false,
     /// Whether the `error.Failed` that `fail` returned is a type error, so that the checker can go on after it.
-    is_refused: bool = false,
+    is_recoverable: bool = false,
     /// What each variable was before its last changes.
     trail: Stack(struct { binding: *Binding, before: ?Type }) = .{},
     /// The ends of the branches of each `if` around this place.
     states: Stack(State) = .{},
-    /// The ends of the turns of each loop around this place.
+    /// The ends of the iterations of each loop around this place.
     loop_states: Stack(State) = .{},
     /// The functions whose bodies the checker reads when the code around them is done.
     functions: Stack(*ast.Function) = .{},
@@ -86,7 +86,7 @@ pub const Checker = struct {
     /// Adds a type error, unless the checker is quiet. The caller goes on after it with `recover` or `skip`.
     pub fn fail(checker: *Checker, position: u32, comptime format: []const u8, arguments: anytype) Error {
         if (!checker.is_quiet) checker.evaluator.add_type_error(position, format, arguments) catch |err| return err;
-        checker.is_refused = true;
+        checker.is_recoverable = true;
         return error.Failed;
     }
 
@@ -108,10 +108,10 @@ pub const Checker = struct {
         return checker.evaluator.type_errors.count();
     }
 
-    /// Goes on with the next statement after a type error. Any other error ends the check.
+    /// Clears a type error, so that the check can go on. Returns any other error, which ends the check.
     pub fn skip(checker: *Checker, err: Error) Error!void {
-        if (!checker.is_refused) return err;
-        checker.is_refused = false;
+        if (!checker.is_recoverable) return err;
+        checker.is_recoverable = false;
     }
 
     /// Reports a value whose type `found` does not fit its role. Returns the type that the checker goes on with.
@@ -163,7 +163,7 @@ pub const Checker = struct {
         if (binding.declared) |declared| {
             kept = try checker.narrow_to(declared, try checker.expect(position, found, declared, .{ .variable = binding.symbol.text() }));
         }
-        // A later reading of the loop has all the types.
+        // A later pass over the loop has all the types.
         if (!checker.is_quiet) binding.assigned = try checker.join(binding.assigned, kept);
         try checker.set(binding, kept);
     }
