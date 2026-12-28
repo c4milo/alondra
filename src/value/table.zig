@@ -23,16 +23,16 @@ pub const Entry = extern struct {
 };
 
 /// The entries of a table that needs no index.
-const linear_max = 8;
-const capacity_first = 4;
+pub const linear_max = 8;
+pub const capacity_first = 4;
 
 /// One place of the index. It holds the hash too, so most lookups read only the entry that they want.
-const Place = packed struct(u64) {
+pub const Place = packed struct(u64) {
     hash: u32,
     /// The position of the entry plus one. Zero is an empty place.
     position: u32,
 
-    const empty: Place = .{ .hash = 0, .position = 0 };
+    pub const empty: Place = .{ .hash = 0, .position = 0 };
 };
 
 pub const Table = extern struct {

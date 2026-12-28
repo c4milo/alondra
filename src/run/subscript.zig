@@ -53,10 +53,15 @@ fn position_of(evaluator: *Evaluator, collection: Value, key: Value) Error!usize
     if (key.kind() != .integer) return evaluator.fail("{s} index: got {s}, want int", .{ type_name, key.type_name() });
     const len: i64 = @intCast(iteration.count(collection).?);
     const index = integer.to_i64(key) orelse return evaluator.fail("{s} index: the number is out of range", .{type_name});
-    const position = if (index < 0) index + len else index;
-    if (position >= 0 and position < len) return @intCast(position);
+    if (position_within(index, len)) |position| return position;
     if (len == 0) return evaluator.fail("index {d} out of range: empty {s}", .{ index, type_name });
     return evaluator.fail("{s} index {d} out of range [{d}:{d}]", .{ type_name, index, -len, len - 1 });
+}
+
+/// The place of `index` in a collection of `len` elements, or null when it lies outside.
+pub fn position_within(index: i64, len: i64) ?usize {
+    const position = if (index < 0) index + len else index;
+    return if (position >= 0 and position < len) @intCast(position) else null;
 }
 
 pub fn store(evaluator: *Evaluator, collection: Value, key: Value, value: Value) Error!void {
@@ -90,7 +95,7 @@ pub inline fn check_mutable(evaluator: *Evaluator, collection: anytype, verb: []
 // Slices.
 
 /// The positions `start`, `start + step`, and so on, `len` of them.
-const Selection = struct { start: i64, step: i64, len: usize };
+pub const Selection = struct { start: i64, step: i64, len: usize };
 
 pub fn slice(evaluator: *Evaluator, collection: Value, start: Value, stop: Value, step: Value) Error!Value {
     const heap = &evaluator.heap;
@@ -132,7 +137,7 @@ fn slice_string(heap: anytype, text: []const u8, selection: Selection) Error!Val
     return .from_object(string);
 }
 
-fn copy(comptime Item: type, target: []Item, source: []const Item, selection: Selection) void {
+pub fn copy(comptime Item: type, target: []Item, source: []const Item, selection: Selection) void {
     if (selection.step == 1) return @memcpy(target, source[@intCast(selection.start)..][0..selection.len]);
     var at = selection.start;
     for (target, 0..) |*slot, i| {
@@ -145,8 +150,13 @@ fn copy(comptime Item: type, target: []Item, source: []const Item, selection: Se
 fn select(evaluator: *Evaluator, len: i64, start_value: Value, stop_value: Value, step_value: Value) Error!Selection {
     const step = try bound(evaluator, step_value, "slice step") orelse 1;
     if (step == 0) return evaluator.fail("zero is not a valid slice step", .{});
-    const start_given = try bound(evaluator, start_value, "start index");
-    const stop_given = try bound(evaluator, stop_value, "end index");
+    const start = try bound(evaluator, start_value, "start index");
+    const stop = try bound(evaluator, stop_value, "end index");
+    return select_between(len, start, stop, step);
+}
+
+/// The positions that the bounds choose from `len` elements. The step is not zero.
+pub fn select_between(len: i64, start_given: ?i64, stop_given: ?i64, step: i64) Selection {
     if (step > 0) {
         const start = clamp(start_given orelse 0, len, 0, len);
         const stop = clamp(stop_given orelse len, len, 0, len);

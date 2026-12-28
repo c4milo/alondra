@@ -15,6 +15,13 @@
             .hash = "pepegrillo-0.0.0-axiFUJipDgCyXZhOUveey-X7y0rA05RunnZ0oiNbLoqw",
             .lazy = true,
         },
+        // Proves small rules for every input, with CBMC. Only `zig build prove -Dsapo` asks for it, and no
+        // program links it.
+        .sapo = .{
+            .url = "git+https://github.com/c4milo/sapo#55a92f10f38700ab28691d7a10e4b1329f824747",
+            .hash = "sapo-0.2.2-NEIDrf2cGgCdlGQxnC7wUHtOBJdmEMb5wkD4MBSoejt8",
+            .lazy = true,
+        },
     },
     .paths = .{ "build.zig", "build.zig.zon", "build", "src", "LICENSE" },
 }

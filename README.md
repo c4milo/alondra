@@ -247,6 +247,22 @@ it takes each number.
 what we changed in them. It runs them a second time with the type checker, which may refuse only the lines that must
 fail. Other tests cover the checker and the Zig API: modules, limits, failures, and calls in both directions.
 
+`zig build prove -Dsapo` checks these rules with [sapo](https://github.com/c4milo/sapo), for every input inside a
+bound:
+
+- a new object overlaps no other object and no scratch memory, for a heap of any size;
+- the word of an integer is never read as an address;
+- the fast paths for small integers give the exact result, or leave the operands to the slow path. For `//` and `%`,
+  the proof covers only that they never divide by zero and that the result fits;
+- an index or a slice reads only elements of its collection, for any bounds and any step;
+- a change of a list, and a lookup in the hash table of a dict, stay inside their arrays;
+- each number of a range lies between its bounds, for bounds near zero and near both ends of an `i64`;
+- a jump goes to its target, and the search with vectors reads no byte after the end of the text.
+
+Some bounds are small, such as lists of up to 4 elements. Each `src/*_proofs.zig` states its own. No proof covers the
+parser, the compiler, the type checker or a whole run, and none shows that the compiler gives only valid
+instructions.
+
 ## Contributing
 
 Bug reports, questions and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) explains how to check a

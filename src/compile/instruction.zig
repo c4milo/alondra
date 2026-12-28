@@ -160,6 +160,17 @@ pub const Instruction = packed struct(u64) {
     }
 };
 
+/// The operand `c` of a jump: the distance from the instruction after the jump to its target.
+pub fn jump_operand(from: u24, to: u24) u24 {
+    return @bitCast(@as(i24, @intCast(@as(i32, to) - @as(i32, from) - 1)));
+}
+
+/// The instruction after the jump, or its target.
+pub inline fn after(ip: [*]const Instruction, is_taken: bool) [*]const Instruction {
+    const offset: isize = if (is_taken) ip[0].jump_offset() else 0;
+    return if (offset >= 0) ip + 1 + @as(usize, @intCast(offset)) else ip + 1 - @as(usize, @intCast(-offset));
+}
+
 /// The last word of a call with more than positional arguments. After the positional ones lie the values of
 /// the named ones, and then `*rest` and `**options`.
 pub const CallShape = packed struct(u64) {
