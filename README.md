@@ -175,18 +175,19 @@ runs, so a value of the wrong type can still reach a variable or a parameter in 
 
 Alondra is faster than [starlark-rust](https://github.com/facebook/starlark-rust) 0.14.3 in each file of
 [bench/scripts](bench/scripts). Both parse the file and run it, and Alondra also checks its types. The times are from
-a virtual machine with an Intel Xeon at 2.30 GHz, and yours will differ:
+a virtual machine with an Intel Xeon at 2.80 GHz, and yours will differ:
 
 | File | What it does most | Alondra | starlark-rust | Ratio |
 | --- | --- | --- | --- | --- |
-| `declarations` | 3,000 declarations of a resource, as in a real configuration | 7.0 ms | 19.6 ms | 2.8x |
-| `calls` | Function calls | 32.6 ms | 91.7 ms | 2.8x |
-| `nbody` | Floats | 19.4 ms | 46.0 ms | 2.4x |
-| `loop` | Integers and conditions | 58.0 ms | 136.3 ms | 2.3x |
-| `lists` | Lists and comprehensions | 16.6 ms | 32.8 ms | 2.0x |
-| `sort` | `sorted`, with and without a key | 15.8 ms | 26.8 ms | 1.7x |
-| `strings` | Formats, splits and joins | 27.4 ms | 42.6 ms | 1.6x |
-| `dicts` | Lookups and inserts | 14.6 ms | 18.3 ms | 1.3x |
+| `texts` | 300 declarations, each with a shell script in a long string | 0.79 ms | 2.41 ms | 3.1x |
+| `declarations` | 3,000 declarations of a resource, as in a real configuration | 15.5 ms | 41.7 ms | 2.7x |
+| `calls` | Function calls | 70.7 ms | 169.1 ms | 2.4x |
+| `lists` | Lists and comprehensions | 23.3 ms | 54.2 ms | 2.3x |
+| `loop` | Integers and conditions | 100.3 ms | 221.2 ms | 2.2x |
+| `nbody` | Floats | 39.7 ms | 85.2 ms | 2.1x |
+| `sort` | `sorted`, with and without a key | 25.5 ms | 44.6 ms | 1.7x |
+| `strings` | Formats, splits and joins | 49.3 ms | 76.2 ms | 1.5x |
+| `dicts` | Lookups and inserts | 25.3 ms | 32.4 ms | 1.3x |
 
 Alondra was built with `ReleaseSafe`, which keeps its checks. `bench/compare.sh` repeats the measurement and says how
 it takes each number.

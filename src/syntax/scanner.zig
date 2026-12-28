@@ -1,6 +1,7 @@
 //! Splits a source file into tokens. The scanner finds where a literal ends, and `literal.zig` reads and checks
 //! its value.
 const std = @import("std");
+const byte_search = @import("byte_search.zig");
 const characters = @import("../value/characters.zig");
 const evaluator_module = @import("../run/evaluator.zig");
 const letters = @import("../value/letters.zig");
@@ -214,13 +215,17 @@ pub const Scanner = struct {
         const is_triple = scanner.is_tripled(quote);
         const quote_len: u32 = if (is_triple) 3 else 1;
         scanner.at += quote_len;
-        while (!scanner.is_at_end()) {
+        // Only a string with one quote on each side must end on its line.
+        const wanted = [_]u8{ quote, '\\', if (is_triple) quote else '\n' };
+        while (byte_search.find_any(scanner.source[scanner.at..], wanted)) |plain_len| {
+            scanner.at += @intCast(plain_len);
             const byte = scanner.peek(0);
             if (byte == '\\') {
-                scanner.at += scanner.escape_len();
+                // A backslash can be the last byte of the source.
+                scanner.at = @intCast(@min(scanner.at + scanner.escape_len(), scanner.source.len));
                 continue;
             }
-            if (byte == '\n' and !is_triple) return scanner.fail(start, "unexpected newline in string", .{});
+            if (byte == '\n') return scanner.fail(start, "unexpected newline in string", .{});
             if (byte == quote and (!is_triple or scanner.is_tripled(quote))) {
                 scanner.at += quote_len;
                 return .{ .kind = kind, .start = start, .end = scanner.at };
