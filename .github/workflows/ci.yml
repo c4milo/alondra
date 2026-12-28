@@ -34,9 +34,12 @@ jobs:
         run: zig build test --summary all
       - name: Test in ReleaseSafe
         run: zig build test -Doptimize=ReleaseSafe
-      - name: Run the example
-        working-directory: examples/sites
-        run: zig build run
+      # Each example is a project of its own, which gets alondra as a dependency.
+      - name: Run the examples
+        run: |
+          (cd examples/sites && zig build run)
+          (cd examples/alerts && zig build run)
+          (cd examples/language && zig build test)
 
   commits:
     name: Commit messages
