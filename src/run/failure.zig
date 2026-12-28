@@ -14,6 +14,8 @@ pub const Kind = enum {
     heap_full,
     /// The run took more steps than the host allows.
     step_limit,
+    /// The host called `Evaluator.cancel`.
+    cancelled,
 };
 
 /// A place in a file. Lines and columns count from one, and a column counts bytes. Line zero stands for the

@@ -208,7 +208,18 @@ pub const Builtin = extern struct {
         return .{ .name_len = @intCast(text.len), .name_text = text.ptr, .implementation = @ptrCast(implementation) };
     }
 
+    /// One for each declaration of `functions`. `signatures` has the signature of the same name.
+    pub fn init_all(comptime functions: type, comptime signatures: type) [std.meta.declarations(functions).len]Builtin {
+        var made: [std.meta.declarations(functions).len]Builtin = undefined;
+        for (&made, std.meta.declarations(functions)) |*builtin, declaration| {
+            builtin.* = .init(declaration.name, @field(functions, declaration.name));
+            builtin.signature = &@field(signatures, declaration.name);
+        }
+        return made;
+    }
+
     pub inline fn call(builtin: *const Builtin, evaluator: *Evaluator, arguments: *const arguments_module.Arguments) evaluator_module.Error!Value {
+        try evaluator.spend(1);
         const implementation: Call = @ptrCast(@alignCast(builtin.implementation));
         return implementation(evaluator, arguments);
     }

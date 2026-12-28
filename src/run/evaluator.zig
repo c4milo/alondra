@@ -1,4 +1,5 @@
-//! One interpreter: its memory, its stack, and the modules that it has run. It uses one thread.
+//! One interpreter: its memory, its stack, and the modules that it has run. One thread uses it. Another thread can
+//! call only `Evaluator.cancel`.
 const std = @import("std");
 const stdx = @import("stdx");
 const attributes = @import("attributes.zig");
@@ -34,6 +35,9 @@ const Value = value_module.Value;
 /// After `Failed`, `Evaluator.failure` tells what went wrong. After `HeapFull`, the heap has no more room, and
 /// `failure` does not describe that. `evaluate` and `call` return `Failed` for a full heap too.
 pub const Error = error{ Failed, HeapFull };
+
+/// The bytes of a text that count as one step.
+const step_bytes = 64;
 
 pub const nearest = spelling.nearest;
 pub const Nearest = spelling.Nearest;
@@ -77,9 +81,13 @@ pub const Options = struct {
     /// No value is freed before `reset` or `deinit`.
     heap_bytes: usize = 256 << 20,
     /// The steps that all the files and calls can take together until `reset`, or null for no limit. A step is a
-    /// call of a Starlark function, a turn of a loop, an element that a comparison or a built-in function reads, or
-    /// an expression that the type checker reads. The checker reads the body of a loop more than once.
-    steps_max: ?u64 = null,
+    /// call of a function, an iteration of a loop, an element or 64 bytes of text that an operation reads, or an
+    /// expression that the type checker reads. The checker reads the body of a loop more than once. A sort reads its
+    /// elements several times.
+    ///
+    /// A file with 3,000 declarations of a resource takes about 70,000 steps, and most runs of 100 million take between
+    /// one and ten seconds.
+    steps_max: ?u64 = 100_000_000,
     dialect: Dialect = .{},
     loader: ?Loader = null,
     printer: ?Printer = null,
@@ -104,6 +112,8 @@ pub const Evaluator = struct {
     /// The innermost call. `frames[0]` belongs to no call.
     frame: [*]Frame,
     steps_left: u64,
+    /// Whether the host has called `cancel` since the last `reset`.
+    is_cancelled: std.atomic.Value(bool) = .init(false),
     /// Where the free registers start, while a built-in function runs.
     stack_top: [*]Value,
     /// The instruction and the registers of the function that failed. Without tail calls, they are the state
@@ -177,6 +187,15 @@ pub const Evaluator = struct {
         evaluator.unwind(evaluator.frames.ptr);
         evaluator.stack_top = evaluator.stack.ptr;
         evaluator.steps_left = evaluator.options.steps_max orelse std.math.maxInt(u64);
+        evaluator.is_cancelled.store(false, .monotonic);
+    }
+
+    /// Makes the run fail at its next step, and every later `evaluate` and `call` until `reset`. This is the only
+    /// function that another thread can call while the evaluator runs. A signal handler can call it too. The evaluator
+    /// must exist, so end the other thread, or its timer, before `deinit`. End it before `reset` too, or a late call can
+    /// stop the next run.
+    pub fn cancel(evaluator: *Evaluator) void {
+        evaluator.is_cancelled.store(true, .monotonic);
     }
 
     /// Gives every later file a name with this value.
@@ -258,7 +277,7 @@ pub const Evaluator = struct {
     pub fn fail_value(evaluator: *Evaluator, before: []const u8, value: Value, after: []const u8) Error {
         @branchHint(.cold);
         var builder: text_builder.TextBuilder = .init(&evaluator.heap);
-        try representation.write(&builder, value);
+        try representation.write(evaluator, &builder, value);
         return evaluator.fail("{s}{s}{s}", .{ before, builder.written(), after });
     }
 
@@ -277,16 +296,42 @@ pub const Evaluator = struct {
         return failed;
     }
 
-    /// Counts the elements that a built-in function reads, so that `steps_max` bounds it too.
+    /// Counts the elements that a built-in function reads, so that `steps_max` bounds it and `cancel` stops it. A function
+    /// of the host that takes long can call it too.
     pub inline fn spend(evaluator: *Evaluator, steps: usize) Error!void {
-        if (steps > evaluator.steps_left) return evaluator.fail_steps();
+        if (steps > evaluator.steps_left or evaluator.is_cancelled.load(.monotonic)) return evaluator.fail_steps();
         evaluator.steps_left -= steps;
     }
 
-    /// The failure for a run that has used all its steps.
+    /// Counts the bytes of a text that an operation reads. A short text is free.
+    pub inline fn spend_bytes(evaluator: *Evaluator, len: usize) Error!void {
+        if (len >= step_bytes) try evaluator.spend(len / step_bytes);
+    }
+
+    /// Whether the run must end before its next step.
+    pub inline fn must_stop(evaluator: *const Evaluator) bool {
+        return evaluator.steps_left == 0 or evaluator.is_cancelled.load(.monotonic);
+    }
+
+    /// Counts one step, and returns false when the run must end before it. It is `spend` for the handlers of the
+    /// loops, which fail in a handler of their own.
+    pub inline fn take_step(evaluator: *Evaluator) bool {
+        if (evaluator.must_stop()) return false;
+        evaluator.steps_left -= 1;
+        return true;
+    }
+
+    /// The failure for a run that the host has cancelled, or that has used all its steps.
     pub fn fail_steps(evaluator: *Evaluator) Error {
+        @branchHint(.cold);
+        if (evaluator.is_cancelled.load(.monotonic)) {
+            evaluator.failure = .{ .kind = .cancelled };
+            evaluator.failure.write_message("the run was cancelled", .{});
+            return error.Failed;
+        }
         evaluator.failure = .{ .kind = .step_limit };
-        evaluator.failure.write_message("the limit of {d} steps was reached", .{evaluator.options.steps_max.?});
+        // Without a limit, only an operation on huge ranges, such as `zip` of nine ranges of 2^61 numbers, needs so many.
+        evaluator.failure.write_message("the limit of {d} steps was reached", .{evaluator.options.steps_max orelse std.math.maxInt(u64)});
         return error.Failed;
     }
 
@@ -374,10 +419,10 @@ pub const Evaluator = struct {
         return comparison.contains(evaluator, container, item);
     }
 
-    /// The text that `repr` returns.
-    pub fn representation_of(evaluator: *Evaluator, value: Value) Heap.Error![]const u8 {
+    /// The text that `repr` returns. This takes steps, as `repr` does.
+    pub fn representation_of(evaluator: *Evaluator, value: Value) Error![]const u8 {
         var builder: text_builder.TextBuilder = .init(&evaluator.heap);
-        try representation.write(&builder, value);
+        try representation.write(evaluator, &builder, value);
         return (try builder.finish()).text();
     }
 
