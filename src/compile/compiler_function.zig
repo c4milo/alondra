@@ -120,7 +120,7 @@ fn finish(compiler: *Compiler) Error!*Code {
         .cleared_start = if (has_cleared) compiler.cleared_start else 0,
         .cleared_end = if (has_cleared) compiler.cleared_end else 0,
         .registers_len = compiler.registers_len,
-        .local_names = try name_locals(compiler),
+        .local_names = try list_names(compiler.evaluator, compiler.function, compiler.function.locals_len),
         .has_default = has_default,
         .captured_names = captured,
         .held_loops = try compiler.held_loops.keep(heap),
@@ -158,10 +158,11 @@ fn fill_defaults(function: *const ast.Function, has_default: []bool) void {
     }
 }
 
-/// The name of each variable by register, for the failure of a read before the first write.
-fn name_locals(compiler: *Compiler) Error![]const *object.String {
-    const names = try compiler.evaluator.heap.allocate_array(*object.String, compiler.function.locals_len);
-    for (names, compiler.function.names.items[0..names.len]) |*name, symbol| name.* = symbol.name;
+/// The names of the first `count` variables of the function, by register. In the function of a file, the globals are
+/// first.
+pub fn list_names(evaluator: *Evaluator, function: *const ast.Function, count: usize) Error![]const *object.String {
+    const names = try evaluator.heap.allocate_array(*object.String, count);
+    for (names, function.names.items[0..names.len]) |*name, symbol| name.* = symbol.name;
     return names;
 }
 

@@ -27,6 +27,10 @@ pub fn infer(checker: *Checker, expression: *const Expression) Error!Type {
 /// The type of the expression. `wanted` is what the code around it expects, so that `[]` can be a `list[int]` and
 /// a wrong element fails at its own place. The caller compares the result with it.
 pub fn check(checker: *Checker, expression: *const Expression, wanted: ?Type) Error!Type {
+    return check_expression(checker, expression, wanted) catch |err| checker.recover(err);
+}
+
+fn check_expression(checker: *Checker, expression: *const Expression, wanted: ?Type) Error!Type {
     const position = expression.position;
     try checker.evaluator.spend(1);
     switch (expression.data) {
@@ -104,8 +108,9 @@ fn find_entry(wanted: ?Type) ?type_module.Entry {
 
 fn check_part(checker: *Checker, expression: *const Expression, wanted: ?Type, role: checker_module.Role) Error!Type {
     const found = try check(checker, expression, wanted);
-    if (wanted) |known| try checker.expect(expression.position, found, known, role);
-    return found;
+    // The collection gets the type that `expect` returns. With a wrong one, the checker would report the same mistake
+    // again for the collection.
+    return if (wanted) |known| checker.expect(expression.position, found, known, role) else found;
 }
 
 /// What a new collection holds when no annotation says it. Without strict types it can later hold anything.
@@ -290,9 +295,9 @@ const UnaryRule = struct {
     }
 };
 
-/// The type of the elements that a loop goes through. It fails for a value without elements.
+/// The type of the elements that a loop goes through. It reports a value without elements.
 pub fn item_of(checker: *Checker, position: u32, iterable: Type) Error!Type {
-    return try find_for_each(checker, iterable, ItemRule{}) orelse checker.fail(position, "{f} value is not iterable", .{iterable});
+    return try find_for_each(checker, iterable, ItemRule{}) orelse checker.recover(checker.fail(position, "{f} value is not iterable", .{iterable}));
 }
 
 const ItemRule = struct {
@@ -349,7 +354,7 @@ fn check_slice(checker: *Checker, position: u32, slice: *const ast.Slice) Error!
     for ([_]?*const Expression{ slice.start, slice.stop, slice.step }) |bound| {
         const expression = bound orelse continue;
         const found = try infer(checker, expression);
-        if (!relations.fits(found, comptime .optional(.integer))) return checker.fail(expression.position, "slice index: got {f}, want int", .{found});
+        if (!relations.fits(found, comptime .optional(.integer))) try checker.report(expression.position, "slice index: got {f}, want int", .{found});
     }
     return try find_for_each(checker, object, SliceRule{}) orelse checker.fail(position, "invalid slice operand {f}", .{object});
 }

@@ -17,6 +17,7 @@ const representation = @import("../value/representation.zig");
 const spelling = @import("spelling.zig");
 const table_module = @import("../value/table.zig");
 const text_builder = @import("../value/text_builder.zig");
+const type_errors_module = @import("type_errors.zig");
 const type_module = @import("../types/type.zig");
 const universal = @import("../builtin/universal.zig");
 const value_module = @import("../value/value.zig");
@@ -126,6 +127,8 @@ pub const Evaluator = struct {
     /// The module that is compiled now.
     compiled: ?*const Module = null,
     failure: Failure = .{},
+    /// What the checker has found in the files of this `evaluate`.
+    type_errors: type_errors_module.TypeErrors = .{},
 
     /// The unit in which the heap is allocated. It gives the memory the alignment that the heap needs.
     const HeapBlock = extern struct { bytes: [Heap.block_alignment]u8 align(Heap.block_alignment) };
@@ -270,11 +273,26 @@ pub const Evaluator = struct {
         return error.Failed;
     }
 
-    /// The checker found a wrong type at this offset of the file that is compiled now.
-    pub fn fail_type(evaluator: *Evaluator, at: u32, comptime format: []const u8, arguments: anytype) Error {
-        const failed = evaluator.fail_syntax(at, format, arguments);
-        evaluator.failure.kind = .type;
-        return failed;
+    /// Adds a type error at this offset of the file that is compiled now.
+    pub fn add_type_error(evaluator: *Evaluator, at: u32, comptime format: []const u8, arguments: anytype) Heap.Error!void {
+        @branchHint(.cold);
+        const errors = &evaluator.type_errors;
+        if (errors.is_full()) {
+            errors.omitted += 1;
+            return;
+        }
+        evaluator.failure = .{};
+        evaluator.failure.write_message(format, arguments);
+        const message = try evaluator.heap.new_string(evaluator.failure.message());
+        errors.append(.{ .position = .find(evaluator.file_name(), evaluator.source(), at), .message = message.text() });
+    }
+
+    /// The failure for the type errors of the files, of which there is at least one.
+    pub fn fail_types(evaluator: *Evaluator) Error {
+        const errors = evaluator.type_errors.all();
+        evaluator.failure = .{ .kind = .type, .position = errors[0].position, .type_errors = errors, .type_errors_omitted = evaluator.type_errors.omitted };
+        evaluator.failure.write_message("{s}", .{errors[0].message});
+        return error.Failed;
     }
 
     /// Counts the elements that a built-in function reads, so that `steps_max` bounds it too.

@@ -43,6 +43,8 @@ pub const elements_max: usize = 1 << 28;
 
 /// The bytes of the message of a failure. A longer one is cut.
 pub const message_bytes_max: usize = 1024;
+/// The type errors that a failure lists. It counts the others.
+pub const type_errors_max: usize = 64;
 /// The calls that a failure lists.
 pub const backtrace_max: usize = 32;
 

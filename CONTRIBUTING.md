@@ -34,7 +34,8 @@ cargo. `zig build run-file -Doptimize=ReleaseSafe -- --times 5 <file>` measures 
 
 - **A test that fails without it.** A change of the language goes into the conformance tests, and a change of the Zig
   API into [test/library_test.zig](test/library_test.zig). A change of the type checker goes into
-  [test/types_test.zig](test/types_test.zig), and one of `define_function` or `define_type` into
+  [test/types_test.zig](test/types_test.zig), or into [test/type_errors_test.zig](test/type_errors_test.zig) when it
+  is about several errors in one run. A change of `define_function` or `define_type` goes into
   [test/host_types_test.zig](test/host_types_test.zig).
 - **No I/O, no clock and no thread** in `src/`, and no allocation outside `Evaluator.init`. The lint refuses the parts
   of Zig's `std` for these.

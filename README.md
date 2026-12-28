@@ -115,11 +115,21 @@ def backup(site: str, days: list[int], zone: str | None = None) -> str:
     return "%s in %s on %d days" % (site, zone.upper(), len(days))
 
 backup("shop", days = 7)
+backup("blog", days = [1, "4"])
 ```
 
 ```text
 backup.star:6:23: backup: for parameter days: got int, want list[int]
+backup.star:7:27: an element: got str, want int
 ```
+
+One run reports the type errors of all the files. `evaluator.failure.type_errors` has the position and the message of
+each one, and the format `{f}` of `evaluator.failure` prints them all. The list has room for 64, and
+`type_errors_omitted` counts the rest. After an expression with no valid type, such as `1 + "a"`, the checker allows any
+use of its value. When a value does not fit an annotation, the checker goes on with the type of the annotation.
+
+A syntax error, an undefined name, an unknown type in an annotation or a `load` of a missing file ends the check, and
+is then the only error. When the check reaches the limit of steps or of memory, the list has the errors before it.
 
 The checker follows the code, so it knows that `zone` is a string after the `if`. It finds the types of the variables
 itself, and it knows those of the built-in functions and methods.
