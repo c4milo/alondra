@@ -262,3 +262,39 @@ test "an attribute of the host can call a function of the file" {
     const result = try evaluator.call(module.get("use").?, &.{.from_object(ledger)});
     try expect_string("[1, 2, 3, 42, 42]", try evaluator.representation_of(result));
 }
+
+test "a string of any length ends at its quote" {
+    var fixture: Fixture = .{};
+    const evaluator = try fixture.init(.{});
+    defer fixture.deinit();
+    var buffer: [256]u8 = undefined;
+    // The scanner reads 16 bytes at a time, so the lengths put each byte at each place of a block.
+    for (0..40) |len| {
+        const plain = ("-" ** 40)[0..len];
+        const forms = .{
+            .{ .source = "x = \"{0s}\\n'{0s}\"\n", .value = "{0s}\n'{0s}" },
+            .{ .source = "x = '{0s}\\'\"{0s}'\n", .value = "{0s}'\"{0s}" },
+            .{ .source = "x = r'{0s}\\'{0s}'\n", .value = "{0s}\\'{0s}" },
+            .{ .source = "x = \"\"\"{0s}\n\"\"a{0s}\"\"\"\n", .value = "{0s}\n\"\"a{0s}" },
+            .{ .source = "x = \"\"\"{0s}\r\n{0s}\"\"\"\n", .value = "{0s}\n{0s}" },
+        };
+        inline for (forms) |form| {
+            evaluator.reset();
+            const source = try std.fmt.bufPrint(&buffer, form.source, .{plain});
+            const module = try evaluator.evaluate("test.star", source);
+            const text = module.get("x").?.text().?;
+            try expect_string(try std.fmt.bufPrint(&buffer, form.value, .{plain}), text);
+        }
+    }
+}
+
+test "a string without an end fails" {
+    const cases = [_]struct { []const u8, []const u8 }{
+        .{ "x = \"a", "unexpected end of file in string" },
+        .{ "x = \"a\\", "unexpected end of file in string" },
+        .{ "x = \"a\\\r", "unexpected end of file in string" },
+        .{ "x = \"\"\"a\n\"\"", "unexpected end of file in string" },
+        .{ "x = \"a\nb\"", "unexpected newline in string" },
+    };
+    for (cases) |case| try expect_failure(.{}, case[0], case[1]);
+}

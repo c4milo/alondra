@@ -32,7 +32,7 @@ readonly alondra="zig-out/bin/run-file"
 readonly rust="bench/starlark_rust/target/release/run-rust"
 
 if [[ $# -eq 0 ]]; then
-  set -- loop calls lists dicts strings sort nbody declarations
+  set -- loop calls lists dicts strings sort nbody declarations texts
 fi
 
 printf '%-13s %12s %14s %8s\n' "script" "alondra" "starlark-rust" "ratio"

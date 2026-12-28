@@ -1,6 +1,7 @@
 //! Reads the value of a number or a string from the source.
 const std = @import("std");
 const stdx = @import("stdx");
+const byte_search = @import("byte_search.zig");
 const evaluator_module = @import("../run/evaluator.zig");
 const integer = @import("../value/integer.zig");
 const text_builder = @import("../value/text_builder.zig");
@@ -39,6 +40,9 @@ pub fn read_float(evaluator: *Evaluator, token: Token) Error!Value {
     return evaluator.heap.new_float(number);
 }
 
+/// The bytes that a value can hold in another form than its source: the start of an escape, and a carriage return.
+const special_bytes = [_]u8{ '\\', '\r' };
+
 /// The value of a string or bytes literal. Equal strings of the source are one object.
 pub fn read_text(evaluator: *Evaluator, token: Token) Error!Value {
     const text = token.text(evaluator.source());
@@ -47,10 +51,10 @@ pub fn read_text(evaluator: *Evaluator, token: Token) Error!Value {
     const quote_len: usize = if (text.len >= prefix_len + 6 and std.mem.allEqual(u8, text[prefix_len..][0..3], text[prefix_len])) 3 else 1;
     const content = text[prefix_len + quote_len .. text.len - quote_len];
     const is_bytes = token.kind == .bytes;
-    if (std.mem.findAny(u8, content, "\\\r") == null) {
+    const special_at = byte_search.find_any(content, special_bytes) orelse {
         if (is_bytes) return .from_object(try evaluator.heap.new_bytes(content));
         return .from_object(try evaluator.intern(content));
-    }
+    };
     var reader: Reader = .{
         .evaluator = evaluator,
         .content = content,
@@ -59,7 +63,7 @@ pub fn read_text(evaluator: *Evaluator, token: Token) Error!Value {
         .is_bytes = is_bytes,
         .builder = .init(&evaluator.heap),
     };
-    return reader.read();
+    return reader.read(special_at);
 }
 
 const Reader = struct {
@@ -72,18 +76,16 @@ const Reader = struct {
     builder: TextBuilder,
     at: usize = 0,
 
-    fn read(reader: *Reader) Error!Value {
-        while (reader.at < reader.content.len) {
-            const byte = reader.content[reader.at];
-            if (byte == '\\') {
-                try reader.escape();
-            } else if (byte == '\r') {
-                try reader.line_break();
-            } else {
-                try reader.builder.append_byte(byte);
-                reader.at += 1;
-            }
+    /// The value of the literal, whose first special byte is at `special_at`.
+    fn read(reader: *Reader, special_at: usize) Error!Value {
+        var next: ?usize = special_at;
+        while (next) |plain_len| {
+            try reader.builder.append(reader.content[reader.at..][0..plain_len]);
+            reader.at += plain_len;
+            if (reader.content[reader.at] == '\\') try reader.escape() else try reader.line_break();
+            next = byte_search.find_any(reader.content[reader.at..], special_bytes);
         }
+        try reader.builder.append(reader.content[reader.at..]);
         if (reader.is_bytes) return .from_object(try reader.builder.finish_bytes());
         return .from_object(try reader.evaluator.intern_built(&reader.builder));
     }

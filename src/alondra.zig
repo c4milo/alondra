@@ -63,6 +63,7 @@ test {
     _ = @import("builtin/universal.zig");
     _ = @import("host/reflection.zig");
     _ = @import("run/spelling.zig");
+    _ = @import("syntax/byte_search.zig");
     _ = @import("syntax/scanner.zig");
     _ = @import("syntax/parser.zig");
     _ = @import("syntax/literal.zig");
