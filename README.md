@@ -47,13 +47,26 @@ defer evaluator.deinit(gpa);
 try evaluator.define("struct", alondra.struct_constructor());
 
 const module = evaluator.evaluate("sites.star", source) catch {
-    std.debug.print("{f}", .{evaluator.failure});
+    // `stderr` is a `std.Io.Writer`. `std.Io.Terminal.Mode.detect` returns the `mode`, which turns colors on or off.
+    try evaluator.failure.render(.{ .writer = stderr, .mode = mode });
     return error.InvalidConfiguration;
 };
 const sites = module.get("sites") orelse return error.MissingSites;
 ```
 
-[examples/sites](examples/sites) is the whole program. With `copies = 0` in the last line of the file, it prints:
+[examples/sites](examples/sites) is a whole program that does this. With `copies = 0` in the last line of the file, it prints:
+
+```text
+  ✗ fail: site docs has no copies
+    sites.star:3:13
+
+    3 │         fail("site %s has no copies" % name)
+      │             ^
+
+    site called at sites.star:9:18
+```
+
+For a log or another program, the format `{f}` of `evaluator.failure` writes one line for each error and each call:
 
 ```text
 sites.star:3:13: fail: site docs has no copies
@@ -73,6 +86,7 @@ functions.
 | Give files a function whose parameters are a Zig struct | `evaluator.define_function`, as [Types](#types) shows |
 | Let files `load` other files | `Options.loader`, which returns the source of a module |
 | Take the output of `print` | `Options.printer` |
+| Show a failure to a person, with the line of code and a marker | `evaluator.failure.render` |
 | Limit the work of a run | `Options.steps_max`, as [Limits and cancellation](#limits-and-cancellation) explains |
 | Stop a run from another thread | `evaluator.cancel` |
 | Limit the memory of a run | `Options.heap_bytes` |
@@ -154,14 +168,25 @@ backup("blog", days = [1, "4"])
 ```
 
 ```text
-backup.star:6:23: backup: for parameter days: got int, want list[int]
-backup.star:7:27: an element: got str, want int
+  ✗ backup: for parameter days: got int, want list[int]
+    backup.star:6:23
+
+    6 │ backup("shop", days = 7)
+      │                       ^
+
+  ✗ an element: got str, want int
+    backup.star:7:27
+
+    7 │ backup("blog", days = [1, "4"])
+      │                           ^^^
+
+  2 type errors
 ```
 
 One run reports the type errors of all the files. `evaluator.failure.type_errors` has the position and the message of
-each one, and the format `{f}` of `evaluator.failure` prints them all. The list has room for 64, and
-`type_errors_omitted` counts the rest. After an expression with no valid type, such as `1 + "a"`, the checker allows any
-use of its value. When a value does not fit an annotation, the checker goes on with the type of the annotation.
+each one. The list has room for 64, and `type_errors_omitted` counts the rest. After an expression with no valid type,
+such as `1 + "a"`, the checker allows any use of its value. When a value does not fit an annotation, the checker goes on
+with the type of the annotation.
 
 A syntax error, an undefined name, an unknown type in an annotation or a `load` of a missing file ends the check, and
 is then the only error. When the check reaches the limit of steps or of memory, the list has the errors before it.

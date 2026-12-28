@@ -105,7 +105,7 @@ fn finish(compiler: *Compiler) Error!*Code {
     const has_cleared = compiler.cleared_end > compiler.cleared_start;
     const code: *Code = @ptrCast(try heap.allocate(@sizeOf(Code)));
     code.* = .{
-        .name = if (function.symbol) |symbol| symbol.name else try compiler.evaluator.intern(if (compiler.is_file()) "<toplevel>" else "lambda"),
+        .name = if (function.symbol) |symbol| symbol.name else try compiler.evaluator.intern(if (compiler.is_file()) code_module.file_function_name else "lambda"),
         .module = compiler.module,
         .instructions = try compiler.instructions.keep(heap),
         .positions = try compiler.positions.keep(heap),
