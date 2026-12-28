@@ -74,7 +74,7 @@ pub const handlers = struct {
 
     pub fn attribute(ip: [*]const Instruction, registers: [*]Value, constants: [*]const Value, evaluator: *Evaluator) Status {
         const name = constants[ip[0].c].cast(object.String);
-        evaluator.stack_top = dispatch_calls.free_registers(evaluator, registers);
+        dispatch_calls.save_state(evaluator, ip, registers);
         return dispatch.finish(attributes.get(evaluator, registers[ip[0].b], name), ip, registers, constants, evaluator);
     }
 

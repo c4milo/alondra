@@ -53,7 +53,7 @@ pub const handlers = struct {
         const receiver = registers + ip[0].b;
         const name: MethodName = @bitCast(ip[1]);
         const method = methods.find(receiver[0].kind(), name.method) orelse return dispatch.leave_to(call_attribute, ip, registers, constants, evaluator);
-        evaluator.stack_top = free_registers(evaluator, registers);
+        save_state(evaluator, ip, registers);
         const arguments: Arguments = .{ .function = method, .receiver = receiver[0], .positional = receiver[1..][0..ip[0].c] };
         registers[ip[0].a] = method.call(evaluator, &arguments) catch |err| return dispatch.fail(err, ip, registers, evaluator);
         return dispatch.go(ip + 2, registers, constants, evaluator);
@@ -102,10 +102,11 @@ pub const handlers = struct {
     }
 };
 
-/// The registers above those of the running function. `stack_top` must be there before code outside the
-/// loop runs, because that code can call a function.
-pub inline fn free_registers(evaluator: *const Evaluator, registers: [*]Value) [*]Value {
-    return registers + evaluator.frame[0].code.registers_len;
+/// Stores `ip` and the top of the stack in the evaluator, before a built-in function or the host runs. That code can
+/// call a Starlark function or `capture_trace`.
+pub inline fn save_state(evaluator: *Evaluator, ip: [*]const Instruction, registers: [*]Value) void {
+    evaluator.stack_top = registers + evaluator.frame[0].code.registers_len;
+    evaluator.ip = ip;
 }
 
 pub inline fn clear_variables(code: *const code_module.Code, base: [*]Value) void {
@@ -122,7 +123,7 @@ fn refuse_entry(ip: [*]const Instruction, registers: [*]Value, constants: [*]con
 fn call_builtin(ip: [*]const Instruction, registers: [*]Value, constants: [*]const Value, evaluator: *Evaluator) Status {
     const function = registers + ip[0].b;
     const builtin = function[0].as(object.Builtin) orelse return dispatch.leave_to(call_other, ip, registers, constants, evaluator);
-    evaluator.stack_top = free_registers(evaluator, registers);
+    save_state(evaluator, ip, registers);
     const arguments: Arguments = .{ .function = builtin, .positional = function[1..][0..ip[0].c] };
     return dispatch.finish(builtin.call(evaluator, &arguments), ip, registers, constants, evaluator);
 }
@@ -142,13 +143,13 @@ fn call_attribute(ip: [*]const Instruction, registers: [*]Value, constants: [*]c
 
 /// The attribute of the receiver in register b. The host can compute it, and call functions meanwhile.
 fn get_attribute(ip: [*]const Instruction, registers: [*]Value, name: Value, evaluator: *Evaluator) Error!Value {
-    evaluator.stack_top = free_registers(evaluator, registers);
+    save_state(evaluator, ip, registers);
     return attributes.get(evaluator, registers[ip[0].b], name.cast(object.String));
 }
 
 /// Calls the method of a built-in type with more than positional arguments.
 fn call_known(evaluator: *Evaluator, method: *const object.Builtin, shape: CallShape, ip: [*]const Instruction, registers: [*]Value, constants: [*]const Value) Error!Value {
-    evaluator.stack_top = free_registers(evaluator, registers);
+    save_state(evaluator, ip, registers);
     const given = try function_call.gather(evaluator, registers + ip[0].b + 1, ip[0].c, shape, constants);
     return method.call(evaluator, &.{
         .function = method,
@@ -168,7 +169,7 @@ inline fn call_general(function: Value, shape: CallShape, len: usize, ip: [*]con
 
 /// Runs a built-in function and returns null, or enters a Starlark one, whose registers start at `stack_top`.
 fn begin_general(evaluator: *Evaluator, function: Value, shape: CallShape, len: usize, ip: [*]const Instruction, registers: [*]Value, constants: [*]const Value) Error!?*code_module.Code {
-    evaluator.stack_top = free_registers(evaluator, registers);
+    save_state(evaluator, ip, registers);
     const given = try function_call.gather(evaluator, registers + ip[0].b + 1, ip[0].c, shape, constants);
     const starlark = function.as(object.Function) orelse {
         registers[ip[0].a] = try function_call.call_value(evaluator, function, given);
