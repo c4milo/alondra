@@ -1,4 +1,4 @@
-//! The proofs of the words of values, for every integer and every address (`zig build prove -Dsapo`).
+//! The proofs of the words of values, for every small integer and every address of an object (`zig build prove -Dsapo`).
 const sapo = @import("sapo");
 
 const Value = @import("value/value.zig").Value;

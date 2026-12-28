@@ -1,4 +1,5 @@
-//! The proof of the search with vectors, for every text of up to `len_max` bytes (`zig build prove -Dsapo`).
+//! The proof of the search with vectors, for every text of up to `len_max` bytes and every three
+//! wanted bytes (`zig build prove -Dsapo`).
 const byte_search = @import("syntax/byte_search.zig");
 const sapo = @import("sapo");
 

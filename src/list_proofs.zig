@@ -14,7 +14,7 @@ const options: sapo.Options = .{ .unwind = 2 * len_max + 2, .copy_len_max = len_
 /// The words of the elements, and one more on each side that no change may touch.
 const Elements = [len_max + 2]u64;
 
-/// A list of any length whose elements are `words`, without the first and the last word.
+/// A list of up to `len_max` elements, which lie in `words` between the first and the last word.
 fn any_list(words: *Elements) List {
     words.* = sapo.any(Elements);
     const len = sapo.any(u32);
@@ -32,7 +32,7 @@ fn any_value() Value {
     return @enumFromInt(sapo.any(u64));
 }
 
-/// An insertion moves the elements after the index by one place, and writes nothing outside the list.
+/// An insertion moves each element at or after the index by one place, and writes nothing outside the list.
 pub fn proof_an_insertion_moves_the_elements_after_it() void {
     var words: Elements = undefined;
     var list = any_list(&words);
@@ -57,7 +57,7 @@ pub const proof_an_insertion_moves_the_elements_after_it_options: sapo.Options =
     .stubs = &.{sapo.stub_private("value.list.grow", refuse_growth)},
 };
 
-/// The lists of these proofs have space for one more element.
+/// The list of that proof has space for one more element, so `grow` must not run.
 fn refuse_growth(heap: *Heap, list: *List, more: usize) Heap.Error!void {
     _ = .{ heap, list, more };
     return error.HeapFull;
@@ -108,6 +108,6 @@ pub fn proof_a_full_list_extends_itself() void {
 pub const proof_a_full_list_extends_itself_options: sapo.Options = .{
     .unwind = options.unwind,
     .copy_len_max = len_max,
-    // The proof takes 907 MiB when it holds, and more than the default when the code is wrong.
+    // This proof takes 907 MiB when it holds. When the code is wrong, it needs more than the limit of build/prove.zig.
     .memory_mib = 2048,
 };

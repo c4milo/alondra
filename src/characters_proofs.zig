@@ -20,7 +20,7 @@ pub fn proof_the_first_code_point_lies_in_the_text() void {
 }
 pub const proof_the_first_code_point_lies_in_the_text_options = options;
 
-/// A text of whole code points has the same last one from both ends.
+/// `first_code_point` reads the last code point the same from its start, and no longer code point ends the text.
 pub fn proof_the_last_code_point_lies_in_the_text() void {
     var storage: [len_max]u8 = undefined;
     const text = sapo.any_slice(u8, &storage);
@@ -28,6 +28,10 @@ pub fn proof_the_last_code_point_lies_in_the_text() void {
     const last = characters.last_code_point(text);
     check(last, text);
     const from_its_start = characters.first_code_point(text[text.len - last.len ..]);
-    sapo.assert(from_its_start.value == last.value or last.len == 1, "it reads the same from its start");
+    sapo.assert(from_its_start.value == last.value and from_its_start.len == last.len, "it reads the same from its start");
+    const len = sapo.any(usize);
+    sapo.assume(len >= 1 and len <= text.len);
+    const other = characters.first_code_point(text[text.len - len ..]);
+    sapo.assert(other.len != len or len <= last.len, "no longer code point ends the text");
 }
 pub const proof_the_last_code_point_lies_in_the_text_options = options;

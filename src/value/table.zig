@@ -32,7 +32,7 @@ pub const Place = packed struct(u64) {
     /// The position of the entry plus one. Zero is an empty place.
     position: u32,
 
-    pub const empty: Place = .{ .hash = 0, .position = 0 };
+    const empty: Place = .{ .hash = 0, .position = 0 };
 };
 
 pub const Table = extern struct {

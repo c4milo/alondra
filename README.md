@@ -280,8 +280,10 @@ bound:
 - the fast paths for small integers give the exact result, or leave the operands to the slow path. For `//` and `%`,
   the proof covers only that they never divide by zero and that the result fits;
 - an index or a slice reads only elements of its collection, for any bounds and any step;
-- a change of a list, and a lookup in the hash table of a dict, stay inside their arrays;
-- each number of a range lies between its bounds, for bounds near zero and near both ends of an `i64`;
+- an insertion into a list, a removal from it and its move to a larger block stay inside their arrays, and so do a
+  lookup in the hash table of a dict and an insertion when its array of entries has space;
+- each number of a range lies between its bounds, when the step is small and both bounds lie near zero or near
+  the same end of an `i64`;
 - a jump goes to its target, and the search with vectors reads no byte after the end of the text.
 
 Some bounds are small, such as lists of up to 4 elements. Each `src/*_proofs.zig` states its own. No proof covers the

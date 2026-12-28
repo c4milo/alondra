@@ -34,9 +34,7 @@ pub fn proof_a_lookup_stays_in_the_index() void {
     var places: Places = undefined;
     const table = any_indexed_table(&entries, &places);
     const hash = sapo.any(u32);
-    var cursor = table.first(hash);
-    sapo.assert(cursor.next < places.len, "a lookup starts in the index");
-    cursor.next = sapo.any(u32);
+    var cursor: Table.Cursor = .{ .next = sapo.any(u32) };
     sapo.assume(cursor.next < places.len);
     const position = table.next(hash, &cursor) orelse return;
     sapo.assert(position < table.len, "the position is that of an entry");
@@ -44,7 +42,7 @@ pub fn proof_a_lookup_stays_in_the_index() void {
 }
 pub const proof_a_lookup_stays_in_the_index_options: sapo.Options = .{ .unwind = 2 * capacity + 1 };
 
-/// A new entry of a table with an index writes to one empty place, and leaves the others as they are.
+/// A new entry changes exactly one place of the index. The place was empty, and leads to that entry afterwards.
 pub fn proof_a_new_entry_takes_an_empty_place() void {
     var entries: [capacity]Entry = undefined;
     var places: Places = undefined;
@@ -54,6 +52,9 @@ pub fn proof_a_new_entry_takes_an_empty_place() void {
     const hash = sapo.any(u32);
     var heap: Heap = undefined;
     table.append(&heap, hash, .from_small(1), .none) catch return sapo.assert(false, "the table has space");
+    var changed: usize = 0;
+    for (places, before) |place, old| changed += @intFromBool(place != old);
+    sapo.assert(changed == 1, "one place changes");
     const index = sapo.any(usize);
     sapo.assume(index < places.len and places[index] != before[index]);
     sapo.assert(before[index].position == 0, "the place was empty");
@@ -64,14 +65,14 @@ pub const proof_a_new_entry_takes_an_empty_place_options: sapo.Options = .{
     .stubs = &.{sapo.stub_private("value.table.Table.grow", refuse_growth)},
 };
 
-/// The table of that proof has space for one more entry.
+/// The table of that proof has space for one more entry, so `grow` must not run.
 fn refuse_growth(table: *Table, heap: *Heap) Heap.Error!void {
     _ = .{ table, heap };
     return error.HeapFull;
 }
 
-/// The places of the largest table still have positions of 32 bits.
-pub fn proof_the_index_of_each_capacity_fits() void {
+/// For each capacity that has an index, up to the limit, a lookup starts at a place of the index.
+pub fn proof_a_lookup_starts_in_the_index_of_each_capacity() void {
     const bits = sapo.any(u5);
     const table: Table = .{ .capacity = @as(u32, 1) << bits };
     sapo.assume(table.capacity > table_module.linear_max and table.capacity <= limits.elements_max);
@@ -108,7 +109,8 @@ pub fn proof_a_small_lookup_stays_in_the_entries() void {
 }
 pub const proof_a_small_lookup_stays_in_the_entries_options: sapo.Options = .{ .unwind = small_capacity + 1 };
 
-/// A table with removed entries takes a new one in place. The others keep their order, and none is lost.
+/// A table without an index takes a new entry in its own array when it has space or enough removed entries. The old
+/// entries keep their order, and none is lost.
 pub fn proof_an_append_keeps_each_entry() void {
     var entries: [small_capacity]Entry = undefined;
     var table = any_entries(&entries);
@@ -128,6 +130,8 @@ pub fn proof_an_append_keeps_each_entry() void {
         place = 0;
         for (before[0..old]) |entry| place += @intFromBool(entry.key != .unbound);
     }
-    sapo.assert(place < table.len - 1 and entries[place].key == before[old].key, "each old entry is in its place");
+    sapo.assert(place < table.len - 1 and entries[place].key == before[old].key, "each old key is in its place");
+    const is_same = entries[place].value == before[old].value and entries[place].hash == before[old].hash;
+    sapo.assert(is_same, "each old key has its value and its hash");
 }
 pub const proof_an_append_keeps_each_entry_options: sapo.Options = .{ .unwind = small_capacity + 1 };
