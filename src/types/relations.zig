@@ -2,6 +2,7 @@
 //! both.
 const std = @import("std");
 const heap_module = @import("../value/heap.zig");
+const limits = @import("../limits.zig");
 const type_module = @import("type.zig");
 
 const Heap = heap_module.Heap;
@@ -10,10 +11,7 @@ const Type = type_module.Type;
 pub fn is_equal(left: Type, right: Type) bool {
     if (std.meta.activeTag(left) != right) return false;
     return switch (left) {
-        .list => |item| is_equal(item.*, right.list.*),
-        .set => |item| is_equal(item.*, right.set.*),
-        .iterable => |item| is_equal(item.*, right.iterable.*),
-        .sequence => |item| is_equal(item.*, right.sequence.*),
+        inline .list, .set, .iterable, .sequence => |item, tag| is_equal(item.*, @field(right, @tagName(tag)).*),
         .tuple => |items| are_equal(items, right.tuple),
         .dict => |entry| is_equal(entry.key, right.dict.key) and is_equal(entry.value, right.dict.value),
         .function => |signature| signature == right.function,
@@ -42,8 +40,8 @@ fn is_same_shape(left: *const type_module.Record, right: *const type_module.Reco
 }
 
 /// Whether a value of the type `given` can stand where `wanted` is expected. Of an uncertain union, one member
-/// is enough. A `list[int]` fits `list[int | None]`, as in most type systems for Python-like languages, although
-/// the receiver could then add a `None` to it.
+/// is enough. A `list[int]` fits `list[int | None]`, although the receiver could then add a `None` to it. The type
+/// checkers of Python refuse this.
 pub fn fits(given: Type, wanted: Type) bool {
     if (given == .any or given == .never or wanted == .any) return true;
     if (given == .placeholder or wanted == .placeholder) return true;
@@ -141,7 +139,7 @@ fn fits_signature(given: *const type_module.Signature, wanted: *const type_modul
         if (!fits(argument.type, parameter.type)) return false;
     }
     for (given.parameters[@min(next, given.parameters.len)..]) |parameter| {
-        if (parameter.is_required and parameter.kind != .rest and parameter.kind != .options) return false;
+        if (parameter.is_required) return false;
     }
     return fits(given.result, wanted.result);
 }
@@ -150,8 +148,18 @@ pub fn is_positional(parameter: type_module.Parameter) bool {
     return parameter.kind == .positional or parameter.kind == .plain;
 }
 
-/// The type of a value that has one type or the other. `is_certain` tells what a new union is.
+/// The type of a value that has one type or the other. `is_certain` tells what a new union is. A new union with more
+/// than `limits.union_members_max` types is `any`.
 pub fn join(heap: *Heap, left: Type, right: Type, is_certain: bool) Heap.Error!Type {
+    return join_up_to(heap, left, right, is_certain, limits.union_members_max);
+}
+
+/// The union that an annotation writes, of any length.
+pub fn join_written(heap: *Heap, left: Type, right: Type) Heap.Error!Type {
+    return join_up_to(heap, left, right, true, limits.type_parts_max);
+}
+
+fn join_up_to(heap: *Heap, left: Type, right: Type, is_certain: bool, count_max: usize) Heap.Error!Type {
     if (left == .any or right == .any) return .any;
     if (left == .never) return right;
     if (right == .never) return left;
@@ -159,6 +167,7 @@ pub fn join(heap: *Heap, left: Type, right: Type, is_certain: bool) Heap.Error!T
     if (has_all(right, left.members())) return right;
     var count = left.members().len;
     for (right.members()) |member| count += @intFromBool(!has(left, member));
+    if (count > count_max) return .any;
     const members = try heap.allocate_array(Type, count);
     @memcpy(members[0..left.members().len], left.members());
     var next = left.members().len;
@@ -167,7 +176,7 @@ pub fn join(heap: *Heap, left: Type, right: Type, is_certain: bool) Heap.Error!T
         members[next] = member;
         next += 1;
     }
-    const made = try create(heap, type_module.Union, .{ .members = members, .is_certain = is_certain });
+    const made = try heap.create(type_module.Union, 0, .{ .members = members, .is_certain = is_certain });
     return type_module.bounded(.{ .one_of = made });
 }
 
@@ -199,24 +208,18 @@ pub fn filter(heap: *Heap, self: Type, context: anytype, comptime keeps: fn (@Ty
         next += 1;
     }
     if (count == 1) return members[0];
-    return .{ .one_of = try create(heap, type_module.Union, .{ .members = members, .is_certain = self.is_certain() }) };
-}
-
-pub fn create(heap: *Heap, comptime Item: type, fields: Item) Heap.Error!*const Item {
-    const items = try heap.allocate_array(Item, 1);
-    items[0] = fields;
-    return &items[0];
+    return .{ .one_of = try heap.create(type_module.Union, 0, .{ .members = members, .is_certain = self.is_certain() }) };
 }
 
 /// `list[item]`, or another type with one part.
 pub fn collection(heap: *Heap, comptime tag: Type.Tag, item: Type) Heap.Error!Type {
     if (item == .any) return @unionInit(Type, @tagName(tag), &any);
-    return type_module.bounded(@unionInit(Type, @tagName(tag), try create(heap, Type, item)));
+    return type_module.bounded(@unionInit(Type, @tagName(tag), try heap.create(Type, 0, item)));
 }
 
 /// The type of a struct that a call of `struct` makes.
 pub fn structure(heap: *Heap, fields: []const type_module.Record.Field) Heap.Error!Type {
-    const record = try create(heap, type_module.Record, .{ .name = "struct", .fields = fields, .is_inferred = true });
+    const record = try heap.create(type_module.Record, 0, .{ .name = "struct", .fields = fields, .is_inferred = true });
     return type_module.bounded(.{ .record = record });
 }
 
@@ -225,7 +228,7 @@ pub const any_entry: type_module.Entry = .{ .key = .any, .value = .any };
 
 pub fn dict(heap: *Heap, key: Type, value: Type) Heap.Error!Type {
     if (key == .any and value == .any) return .{ .dict = &any_entry };
-    return type_module.bounded(.{ .dict = try create(heap, type_module.Entry, .{ .key = key, .value = value }) });
+    return type_module.bounded(.{ .dict = try heap.create(type_module.Entry, 0, .{ .key = key, .value = value }) });
 }
 
 const integer_or_none: Type = .optional(.integer);

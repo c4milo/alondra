@@ -15,8 +15,8 @@ const options_refused = [_][]const u8{ "while", "recursion", "loadbindsglobally"
 /// No chunk of `check_static` expects more errors than this.
 const errors_max = 64;
 
-/// What the lines contain whose failure a chunk expects: the failure itself, or code of a function that the chunk
-/// gives to `verify.fails`.
+/// The checker may refuse a line that contains one of these texts. Such a line fails when it runs: it has a `###`
+/// comment, it calls `fails`, or it is in a function that the chunk gives to `verify.fails`.
 const failing_code = [_][]const u8{ "fails(", "###", "some_dict |= []", "x += 1", "\"abc\"[1] = \"B\"", "for x in \"abc\":" };
 /// No chunk has more lines that must fail than this.
 const failing_lines_max = 512;
@@ -102,7 +102,7 @@ fn check_types(evaluator: *alondra.Evaluator, chunk: *const Chunk, report: *host
         const failure = &evaluator.failure;
         if (failure.kind != .type) return;
         const line = line_of(text, failure.position.line);
-        if (!must_fail(line)) return report.add(failure.position.line, "the checker refused: {s}", .{failure.message()});
+        if (!may_refuse(line)) return report.add(failure.position.line, "the checker refused: {s}", .{failure.message()});
         const code = line[std.mem.findNone(u8, line, " ").?..];
         const empty: []const u8 = if (code[code.len - 1] == ':') "if 1:" else "pass";
         @memset(code, ' ');
@@ -111,7 +111,7 @@ fn check_types(evaluator: *alondra.Evaluator, chunk: *const Chunk, report: *host
     report.add(chunk.line, "more than {d} lines fail", .{failing_lines_max});
 }
 
-fn must_fail(line: []const u8) bool {
+fn may_refuse(line: []const u8) bool {
     for (failing_code) |known| {
         if (std.mem.find(u8, line, known) != null) return true;
     }

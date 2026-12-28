@@ -28,7 +28,9 @@ cargo. `zig build run-file -Doptimize=ReleaseSafe -- --times 5 <file>` measures 
 ## What a change needs
 
 - **A test that fails without it.** A change of the language goes into the conformance tests, and a change of the Zig
-  API into [test/library_test.zig](test/library_test.zig).
+  API into [test/library_test.zig](test/library_test.zig). A change of the type checker goes into
+  [test/types_test.zig](test/types_test.zig), and one of `define_function` or `define_type` into
+  [test/host_types_test.zig](test/host_types_test.zig).
 - **No I/O, no clock and no thread** in `src/`, and no allocation outside `Evaluator.init`. The lint refuses the parts
   of Zig's `std` for these.
 - **A limit with a name** in [src/limits.zig](src/limits.zig) for each recursion and each buffer.
@@ -46,12 +48,16 @@ cargo. `zig build run-file -Doptimize=ReleaseSafe -- --times 5 <file>` measures 
 
 ## Where things are
 
-A Starlark file passes through `src/syntax/`, `src/compile/` and `src/run/`, in that order:
+A Starlark file passes through the parser in `src/syntax/`, the resolver in `src/compile/`, the type checker in
+`src/check/` when the dialect has types, the compiler in `src/compile/`, and `src/run/`:
 
 | Path | Holds |
 | --- | --- |
 | [src/syntax/](src/syntax) | The scanner and the parser, which make a syntax tree |
 | [src/compile/](src/compile) | The resolver, which finds the variable of each name, and the compiler to instructions |
+| [src/types/](src/types) | The types, the reader of annotations, and what operators do with types |
+| [src/check/](src/check) | The type checker, which reads the syntax tree |
+| [src/host/](src/host) | The conversion between Zig values and Starlark values, for `define_function` and `define_type` |
 | [src/run/](src/run) | The evaluator, the handler of each instruction, and the operators |
 | [src/builtin/](src/builtin) | The global functions and the methods of the types |
 | [src/value/](src/value) | The values, the heap that holds them, and the hash table of dicts and sets |

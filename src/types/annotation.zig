@@ -48,7 +48,7 @@ fn parse(parser: *Parser) Error!Type {
     defer parser.leave();
     var found = try parse_member(parser);
     while (try parser.accept(.bar)) {
-        found = try relations.join(&parser.evaluator.heap, found, try parse_member(parser), true);
+        found = try relations.join_written(&parser.evaluator.heap, found, try parse_member(parser));
     }
     return found;
 }
@@ -128,7 +128,10 @@ fn parse_tuple(parser: *Parser) Error!Type {
         try parser.types.push(&parser.evaluator.heap, try parse(parser));
     }
     _ = try parser.expect(.right_bracket);
-    return type_module.bounded(.{ .tuple = try keep_types(parser, mark) });
+    const items = try parser.evaluator.heap.allocate_array(Type, parser.types.len - mark);
+    @memcpy(items, parser.types.items[mark..parser.types.len]);
+    parser.types.len = mark;
+    return type_module.bounded(.{ .tuple = items });
 }
 
 /// `[[a, b], result]`
@@ -144,19 +147,10 @@ fn parse_callable(parser: *Parser) Error!Type {
     _ = try parser.expect(.comma);
     const result = try parse(parser);
     _ = try parser.expect(.right_bracket);
-    const types = try keep_types(parser, mark);
     const heap = &parser.evaluator.heap;
+    const types = try parser.types.take(heap, mark);
     const parameters = try heap.allocate_array(type_module.Parameter, types.len);
     for (parameters, types) |*parameter, wanted| parameter.* = .{ .type = wanted, .kind = .positional };
-    const signature = try relations.create(heap, type_module.Signature, .{ .parameters = parameters, .result = result, .is_from_file = true });
+    const signature = try heap.create(type_module.Signature, 0, .{ .parameters = parameters, .result = result, .is_from_file = true });
     return type_module.bounded(.{ .function = signature });
-}
-
-/// Takes the types above `mark`, in memory that outlives the compilation.
-fn keep_types(parser: *Parser, mark: usize) Error![]const Type {
-    const taken = parser.types.items[mark..parser.types.len];
-    const kept = try parser.evaluator.heap.allocate_array(Type, taken.len);
-    @memcpy(kept, taken);
-    parser.types.len = mark;
-    return kept;
 }

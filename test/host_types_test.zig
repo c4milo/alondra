@@ -102,7 +102,7 @@ test "the checker knows the types of the host" {
         .{ "site(name = 1)\n", "site: for parameter name: got int, want str" },
         .{ "site()\n", "site: missing argument for name" },
         .{ "site(name = \"a\", prot = 1)\n", "site: unexpected keyword argument prot (did you mean port?)" },
-        .{ "site(\"a\")\n", "site: got 1 arguments, want at most 0" },
+        .{ "site(\"a\")\n", "site: takes named arguments only" },
         .{ "site(name = \"a\", scheme = \"htp\")\n", "\"htp\" is not a Scheme (did you mean \"http\"?)" },
         .{ "site(name = \"a\", checks = [Check(path = \"/\"), \"b\"])\n", "an element: got str, want Check" },
         .{ "site(name = \"a\", tags = {\"b\": \"c\"})\n", "a value: got str, want int" },
@@ -120,7 +120,7 @@ test "a call checks what the checker does not know" {
         .{ "site(name = \"a\", port = 1 << 70)\n", "site: for parameter port: 1180591620717411303424 is not between 0 and 65535" },
         .{ "site(name = \"a\", scheme = \"ht\" + \"p\")\nsite(name = \"b\", scheme = \"ht\" + \"tpp\")\n", "site: for parameter scheme: \"htp\" is not a Scheme (did you mean \"http\"?)" },
         .{ "x = [Check(path = \"/\"), 3]\nsite(name = \"a\", checks = x)\n", "site: for parameter checks[1]: got int, want Check" },
-        .{ "x = {\"zone\": \"b\"}\nsite(name = \"a\", tags = x)\n", "site: for parameter tags.zone: got string, want int" },
+        .{ "x = {\"zone\": \"b\"}\nsite(name = \"a\", tags = x)\n", "site: for parameter tags.zone: got str, want int" },
         .{ "x = {3: 3}\nsite(name = \"a\", tags = x)\n", "site: for parameter tags: a key: got int, want str" },
         .{ "x = [\"a\"]\nsite(*x)\n", "site: takes named arguments only" },
         .{ "x = {}\nsite(**x)\n", "site: missing argument for name" },
@@ -160,4 +160,17 @@ test "a number of the host is a float in a file" {
     try run_numbers("double(narrow = 1e300)\n", "double: for parameter narrow: 1e+300 is too large");
     const huge = "((1 << 512) << 512) << 512";
     try run_numbers("x = len(str(" ++ huge ++ "))\ndouble(wide = " ++ huge ++ ")\n", "double: for parameter wide: the integer is too large");
+}
+
+const Node = struct { name: []const u8, children: []const Node = &.{} };
+
+test "a value that holds itself does not reach the host" {
+    var evaluator: Evaluator = undefined;
+    try evaluator.init(std.testing.allocator, .{ .heap_bytes = 1 << 20 });
+    defer evaluator.deinit(std.testing.allocator);
+    try evaluator.define_type(Node);
+    _ = try evaluator.evaluate("test.star", "Node(name = \"b\", children = [Node(name = \"a\")])\n");
+    const cycle = "n = Node(name = \"a\")\nn.children.append(n)\nNode(name = \"b\", children = [n])\n";
+    try std.testing.expectError(error.Failed, evaluator.evaluate("test.star", cycle));
+    try expect_string("a value of the host nests more than 128 deep", evaluator.failure.message());
 }

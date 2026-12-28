@@ -25,6 +25,8 @@ pub const Module = struct {
     loads: []const Import = &.{},
     /// The type of each global, when the dialect has types.
     global_types: []const Type = &.{},
+    /// How deep the modules nest that it loads.
+    height: usize = 0,
     state: State = .compiling,
 
     pub const State = enum { compiling, compiled, running, done, failed };

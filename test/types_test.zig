@@ -78,12 +78,12 @@ test "a display gets the type that its place expects" {
 test "a condition tells the type of a variable" {
     const head = "def f(x: int | None, y: str | int, z: list[int] | None = None):\n";
     try check_all(.optional, &.{
-        .{ .source = head ++ "    return x + 1\n", .message = "unknown binary op: int | None + int" },
+        .{ .source = head ++ "    return x + 1\n", .message = "unknown binary op: (int | None) + int" },
         .{ .source = head ++ "    return x + 1 if x != None else 0\n" },
         .{ .source = head ++ "    if x == None:\n        return 0\n    return x + 1\n" },
         .{ .source = head ++ "    if not x or x > 5:\n        return 0\n    return x + 1\n" },
         .{ .source = head ++ "    if x == None:\n        x = 3\n    return x + 1\n" },
-        .{ .source = head ++ "    if x != None and y:\n        pass\n    return x + 1\n", .message = "unknown binary op: int | None + int" },
+        .{ .source = head ++ "    if x != None and y:\n        pass\n    return x + 1\n", .message = "unknown binary op: (int | None) + int" },
         .{ .source = head ++ "    for i in range(3):\n        if x == None:\n            continue\n        x += i\n    return 1\n" },
         .{ .source = head ++ "    if type(y) == \"string\":\n        return y.upper()\n    return y + 1\n" },
         .{ .source = head ++ "    if type(y) == \"int\":\n        return y.upper()\n", .message = "int has no .upper field or method" },
@@ -91,7 +91,7 @@ test "a condition tells the type of a variable" {
         .{ .source = head ++ "    z = z or []\n    z.append(\"a\")\n", .message = "append: for parameter 1: got str, want int" },
         .{ .source = head ++ "    return [i for i in [x, x] if i != None]\n" },
         .{ .source = head ++ "    return x and x + 1\n" },
-        .{ .source = head ++ "    def g(): return x + 1\n    return g\n", .message = "unknown binary op: int | None + int" },
+        .{ .source = head ++ "    def g(): return x + 1\n    return g\n", .message = "unknown binary op: (int | None) + int" },
     });
 }
 
@@ -100,14 +100,14 @@ test "a variable has the types of its values" {
         .{ .source = "def f():\n    x = 1\n    x = \"a\"\n    return x + \"b\"\n" },
         .{ .source = "def f():\n    x = 1\n    x = \"a\"\n    return x + 1\n", .message = "unknown binary op: str + int" },
         .{ .source = "def f(c):\n    x = 1\n    if c: x = \"a\"\n    return x + 1\n" },
-        .{ .source = "def f(c):\n    x = 1\n    if c: x = \"a\"\n    return x + None\n", .message = "unknown binary op: str | int + None" },
+        .{ .source = "def f(c):\n    x = 1\n    if c: x = \"a\"\n    return x + None\n", .message = "unknown binary op: (str | int) + None" },
         .{ .source = "def f(c):\n    x = None\n    for i in range(3):\n        if x != None: x.append(i)\n        x = [i]\n    return x\n" },
         .{ .source = "def f():\n    x: int = 1\n    x = \"a\"\n", .message = "x: got str, want int" },
         .{ .source = "def f():\n    x: int = 1\n    x: str = \"a\"\n", .message = "x already has the type int" },
         .{ .source = "def f():\n    x = 1\n    x: int = 2\n", .message = "x already has a value: its first assignment must give the type" },
         .{ .source = "def f():\n    x: int | None = None\n    for i in range(3):\n        if x == None or x < i: x = i\n    return x\n" },
         .{ .source = "def f():\n    a, b = (1, \"b\")\n    return a + b\n", .message = "unknown binary op: int + str" },
-        .{ .source = "def f():\n    a, b = (1, 2, 3)\n", .message = "cannot assign tuple[int, int, int] to 2 variables" },
+        .{ .source = "def f():\n    a, b = (1, 2, 3)\n", .message = "too many values to unpack (got 3, want 2)" },
         .{ .source = "def f(x: int): x[0] = 1\n", .message = "int value does not support item assignment" },
         .{ .source = "def f(x: dict[str, int]): x[\"a\"] = \"b\"\n", .message = "a value: got str, want int" },
         .{ .source = "def f(x: list[int]): x += [\"a\"]\n", .message = "an element: got str, want int" },
@@ -115,7 +115,7 @@ test "a variable has the types of its values" {
     });
 }
 
-test "a loop that builds a deeper type each turn ends" {
+test "the check of a loop that nests a type deeper each turn ends" {
     try check_all(.optional, &.{
         .{ .source = "def f():\n    x = ()\n    for i in range(9):\n        x = (x, i)\n    return x\n" },
         .{ .source = "def f():\n    a, b, c, d, e = 1, None, (), \"\", 1.5\n    for i in range(9):\n        a = b\n        b = c\n        c = d\n        d = e\n    return a\n" },
@@ -128,7 +128,7 @@ test "a loop that builds a deeper type each turn ends" {
     try check_all(.optional, &.{.{ .source = source ++ " " ** (depth + 1) ++ "x = (x, i)\n" }});
 }
 
-test "attributes, indexes and loops" {
+test "a wrong attribute, index or iterable fails" {
     try check_all(.optional, &.{
         .{ .source = "x = \"a\".uper()\n", .message = "str has no .uper field or method (did you mean .upper?)" },
         .{ .source = "x = struct(port = 1).prot\n", .message = "struct has no .prot field or method (did you mean .port?)" },
@@ -148,7 +148,7 @@ test "attributes, indexes and loops" {
     });
 }
 
-test "an annotation is a type" {
+test "an annotation with an unknown type fails" {
     try check_all(.optional, &.{
         .{ .source = "x: typing.Callable[[int], str] = lambda i: str(i)\n" },
         .{ .source = "def g(a: str) -> str: return a\nx: typing.Callable[[int], str] = g\n", .message = "x: got typing.Callable[[str], str], want typing.Callable[[int], str]" },
@@ -161,16 +161,16 @@ test "an annotation is a type" {
     });
 }
 
-test "required types leave nothing open" {
+test "required types refuse a missing annotation and a type that could be wrong" {
     try check_all(.required, &.{
         .{ .source = "def f(x: int): return x\n", .message = "f needs the type of its result, such as -> None" },
         .{ .source = "def f(x) -> int: return 1\n", .message = "f: parameter x needs a type" },
         .{ .source = "def f(*, x: int) -> int: return x\ny = f(x = 1)\n" },
         .{ .source = "x = sorted([3, 1], key = lambda i: -i)[0] + 1\n" },
         .{ .source = "x = [1]\nx.append(\"a\")\n", .message = "append: for parameter 1: got str, want int" },
-        .{ .source = "def f(x: dict[str, int]) -> int: return x.get(\"a\") + 1\n", .message = "unknown binary op: int | None + int" },
+        .{ .source = "def f(x: dict[str, int]) -> int: return x.get(\"a\") + 1\n", .message = "unknown binary op: (int | None) + int" },
         .{ .source = "def f(x: dict[str, int]) -> int: return x.get(\"a\", 0) + 1\n" },
-        .{ .source = "def f(c: bool) -> int:\n    x = 1\n    if c: x = \"a\"\n    return x + 1\n", .message = "unknown binary op: str | int + int" },
+        .{ .source = "def f(c: bool) -> int:\n    x = 1\n    if c: x = \"a\"\n    return x + 1\n", .message = "unknown binary op: (str | int) + int" },
         .{ .source = "x = [a + b for a, b in zip([1, 2], [\"a\", \"b\"])]\n", .message = "unknown binary op: int + str" },
         .{ .source = "x = [i + s for i, s in enumerate(\"a b\".split())]\n", .message = "unknown binary op: int + str" },
         .{ .source = "x = [1, [2]]\nx[1][0] = 3\n", .message = "int | list[int] value does not support item assignment" },
@@ -188,9 +188,9 @@ test "a loop has the types of all its turns" {
         .{ .source = "def f():\n    prev = None\n    for i in range(3):\n        if i > 0: y = prev + 1\n        prev = i\nf()\n" },
         .{ .source = "def f():\n    for i in range(3):\n        for j in range(3):\n            def g(x = 1 + \"a\"): pass\n", .message = "unknown binary op: int + str" },
     });
-    const too_hard = "the types of the variables in this loop are too hard to follow: move its body to a function, or give them types";
+    const too_hard = "cannot find the type of x in this loop: give it an annotation where it first gets a value";
     try check_all(.required, &.{
-        .{ .source = "def f() -> None:\n    x = 1\n    for i in range(2):\n        for j in range(2):\n            for k in range(2):\n                x = 1\n                for l in range(2):\n                    y = x + 1\n                    x = \"a\"\n", .message = "unknown binary op: int | str + int" },
+        .{ .source = "def f() -> None:\n    x = 1\n    for i in range(2):\n        for j in range(2):\n            for k in range(2):\n                x = 1\n                for l in range(2):\n                    y = x + 1\n                    x = \"a\"\n", .message = "unknown binary op: (int | str) + int" },
         .{ .source = "def f() -> None:\n    x = ()\n    for i in range(9): x = (x, i)\n", .message = too_hard },
         .{ .source = "def f() -> None:\n    x: tuple = ()\n    for i in range(9): x = (x, i)\n" },
     });
@@ -204,14 +204,14 @@ test "a test of a type tells the type of a variable" {
         .{ .source = head ++ "    if type(y) == type(\"\"): return y.upper()\n    return y + 1\n" },
         .{ .source = head ++ "    if type(y) in (\"string\", \"bytes\"): return y.upper()\n    return y + 1\n" },
         .{ .source = head ++ "    if z in (None, 0): return 0\n    return z + 1\n" },
-        .{ .source = head ++ "    if z in (1, 2): return z + 1\n    return z + 1\n", .message = "unknown binary op: int | None + int" },
+        .{ .source = head ++ "    if z in (1, 2): return z + 1\n    return z + 1\n", .message = "unknown binary op: (int | None) + int" },
         .{ .source = head ++ "    if type(z) == type(None): return 0\n    return z + 1\n" },
         .{ .source = "s = struct(a = 1)\ny = s.b if hasattr(s, \"b\") else 0\n" },
         .{ .source = "s = struct(a = 1)\ny = 0 if not hasattr(s, \"a\") else s.b\n", .message = "struct has no .b field or method" },
     });
 }
 
-test "calls that depend on the types of their arguments" {
+test "the type of a built-in call follows from its arguments" {
     try check_all(.optional, &.{
         .{ .source = "d = {}\nd.update([[\"a\", 1]])\nd.update([(\"a\", 1)], b = 2)\n" },
         .{ .source = "def f(x: dict[str, int]): return x.setdefault(\"a\") + 1\n" },
@@ -242,14 +242,14 @@ fn write_shared_structs(writer: *std.Io.Writer, lines: usize) !void {
     try writer.print("c = a{0d} if a0 else b{0d}\n", .{lines - 1});
 }
 
-test "structs of structs end the check" {
+test "the check of structs that share structs ends" {
     var buffer: [1 << 14]u8 = undefined;
     var writer: std.Io.Writer = .fixed(&buffer);
     try write_shared_structs(&writer, 100);
     try check_all(.optional, &.{.{ .source = writer.buffered() }});
 }
 
-test "a union of many types ends the check" {
+test "the check of a variable with many types ends" {
     var buffer: [1 << 15]u8 = undefined;
     var writer: std.Io.Writer = .fixed(&buffer);
     try writer.writeAll("def f(c):\n    x = 1\n");
@@ -315,4 +315,32 @@ test "a module that did not compile can load again" {
     try std.testing.expectError(error.Failed, evaluator.evaluate("test.star", source));
     changing_source = "x = 1\n";
     _ = try evaluator.evaluate("test.star", source);
+}
+
+/// Each group `g` has 60 modules in a row, and its last one loads the first one of the group before.
+fn find_in_chain(_: ?*anyopaque, name: []const u8) ?[]const u8 {
+    var parts = std.mem.splitScalar(u8, name, '_');
+    const group = std.fmt.parseInt(usize, parts.next().?, 10) catch return null;
+    const number = std.fmt.parseInt(usize, parts.next().?, 10) catch return null;
+    if (group == 0 and number == 59) return "x = 1\n";
+    const next: [2]usize = if (number == 59) .{ group - 1, 0 } else .{ group, number + 1 };
+    const source = &chain_sources[group][number];
+    return std.fmt.bufPrint(source, "load(\"{d}_{d}\", z = \"x\")\nx = 1\n", .{ next[0], next[1] }) catch null;
+}
+
+var chain_sources: [2][60][64]u8 = undefined;
+
+test "modules from an earlier evaluation count in the depth of the loads" {
+    var evaluator: alondra.Evaluator = undefined;
+    try evaluator.init(std.testing.allocator, .{ .heap_bytes = 1 << 20, .dialect = .{ .types = .optional }, .loader = .{ .find = find_in_chain } });
+    defer evaluator.deinit(std.testing.allocator);
+    try std.testing.expectError(error.Failed, evaluator.evaluate("test.star", "load(\"0_0\", \"x\")\ny = 1 + \"\"\n"));
+    try std.testing.expectError(error.Failed, evaluator.evaluate("test.star", "load(\"1_0\", \"x\")\n"));
+    try expect_string("the modules load each other more than 64 deep", evaluator.failure.message());
+}
+
+test "nested calls of a union of functions end the check" {
+    const depth = 60;
+    const calls = "g(" ** depth ++ "1" ++ ")" ** depth;
+    try check_all(.required, &.{.{ .source = "def f(x: int) -> int: return x\ndef h(x: int) -> int: return x\ng = f if 2 > 1 else h\ny = " ++ calls ++ "\n" }});
 }

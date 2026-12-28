@@ -1,6 +1,5 @@
 //! What each built-in function and method takes and returns, for the checker. `methods.zig` and `universal.zig`
 //! look up the signature by the name of the function, so a function without one does not compile.
-const std = @import("std");
 const relations = @import("../types/relations.zig");
 const type_module = @import("../types/type.zig");
 
@@ -9,12 +8,9 @@ const Signature = type_module.Signature;
 const Type = type_module.Type;
 
 fn define(comptime parameters: []const Parameter, comptime result: Type) Signature {
-    return .{ .parameters = parameters, .result = result };
-}
-
-/// A signature with placeholders in it.
-fn define_generic(comptime parameters: []const Parameter, comptime result: Type) Signature {
-    return .{ .parameters = parameters, .result = result, .is_generic = true };
+    comptime var is_generic = has_placeholder(result);
+    inline for (parameters) |parameter| is_generic = is_generic or comptime has_placeholder(parameter.type);
+    return .{ .parameters = parameters, .result = result, .is_generic = is_generic };
 }
 
 fn one(comptime wanted: Type) Parameter {
@@ -45,13 +41,13 @@ const value: Type = .{ .placeholder = .value };
 const first_item: Type = .{ .placeholder = .first_item };
 
 const iterable: Type = .{ .iterable = &relations.any };
-const place: Type = .optional(.integer);
-/// What a slice takes after the wanted element.
-const bounds = [_]Parameter{ maybe(place), maybe(place) };
+const optional_integer: Type = .optional(.integer);
+/// The start and the end of a search, as in `find(x, start, end)`.
+const bounds = [_]Parameter{ maybe(optional_integer), maybe(optional_integer) };
 
-const is_true = define(&.{}, .boolean);
-const same_text = define(&.{}, .string);
-const nothing = define(&.{}, .none);
+const returns_bool = define(&.{}, .boolean);
+const returns_string = define(&.{}, .string);
+const returns_none = define(&.{}, .none);
 const find_text = define(&(.{one(.string)} ++ bounds), .integer);
 const has_affix = define(&(.{one(either(&.{ .string, .{ .sequence = &string } }))} ++ bounds), .boolean);
 const split = define(&.{ maybe(.optional(.string)), maybe(.integer) }, .{ .list = &string });
@@ -64,17 +60,17 @@ const integer: Type = .integer;
 /// The methods, by the kind of the receiver.
 pub const methods = struct {
     pub const string = struct {
-        pub const capitalize = same_text;
-        pub const isalnum = is_true;
-        pub const isalpha = is_true;
-        pub const isdigit = is_true;
-        pub const islower = is_true;
-        pub const isspace = is_true;
-        pub const istitle = is_true;
-        pub const isupper = is_true;
-        pub const lower = same_text;
-        pub const title = same_text;
-        pub const upper = same_text;
+        pub const capitalize = returns_string;
+        pub const isalnum = returns_bool;
+        pub const isalpha = returns_bool;
+        pub const isdigit = returns_bool;
+        pub const islower = returns_bool;
+        pub const isspace = returns_bool;
+        pub const istitle = returns_bool;
+        pub const isupper = returns_bool;
+        pub const lower = returns_string;
+        pub const title = returns_string;
+        pub const upper = returns_string;
         pub const format = define(&.{ rest(.any), options }, .string);
         pub const partition = outer.partition;
         pub const rpartition = outer.partition;
@@ -106,67 +102,68 @@ pub const methods = struct {
     };
 
     pub const list = struct {
-        pub const append = define_generic(&.{one(item)}, .none);
-        pub const clear = nothing;
-        pub const extend = define_generic(&.{one(.{ .iterable = &item })}, .none);
+        pub const append = define(&.{one(item)}, .none);
+        pub const clear = returns_none;
+        pub const extend = define(&.{one(.{ .iterable = &item })}, .none);
         pub const index = define(&(.{one(.any)} ++ bounds), .integer);
-        pub const insert = define_generic(&.{ one(.integer), one(item) }, .none);
-        pub const pop = define_generic(&.{maybe(.integer)}, item);
+        pub const insert = define(&.{ one(.integer), one(item) }, .none);
+        pub const pop = define(&.{maybe(.integer)}, item);
         pub const remove = define(&.{one(.any)}, .none);
     };
 
     pub const dict = struct {
-        pub const clear = nothing;
-        pub const get = define_generic(&.{ one(key), maybe(.any) }, either(&.{ value, .{ .placeholder = .second_or_none } }));
-        pub const items = define_generic(&.{}, .{ .list = &.{ .tuple = &.{ key, value } } });
-        pub const keys = define_generic(&.{}, .{ .list = &key });
-        pub const pop = define_generic(&.{ one(key), maybe(.any) }, either(&.{ value, .{ .placeholder = .second } }));
-        pub const popitem = define_generic(&.{}, .{ .tuple = &.{ key, value } });
-        pub const setdefault = define_generic(&.{ one(key), .{ .type = value, .kind = .positional, .is_required = false, .absent = .none } }, value);
-        pub const update = define_generic(&.{ maybe(either(&.{ .{ .dict = &.{ .key = key, .value = value } }, .{ .iterable = &.{ .tuple = &.{ key, value } } }, .{ .iterable = &.{ .list = &either(&.{ key, value }) } } })), options }, .none);
-        pub const values = define_generic(&.{}, .{ .list = &value });
+        pub const clear = returns_none;
+        pub const get = define(&.{ one(key), maybe(.any) }, either(&.{ value, .{ .placeholder = .second_or_none } }));
+        pub const items = define(&.{}, .{ .list = &.{ .tuple = &.{ key, value } } });
+        pub const keys = define(&.{}, .{ .list = &key });
+        pub const pop = define(&.{ one(key), maybe(.any) }, either(&.{ value, .{ .placeholder = .second } }));
+        pub const popitem = define(&.{}, .{ .tuple = &.{ key, value } });
+        pub const setdefault = define(&.{ one(key), .{ .type = value, .kind = .positional, .is_required = false, .absent = .none } }, value);
+        pub const update = define(&.{ maybe(either(&.{ .{ .dict = &.{ .key = key, .value = value } }, .{ .iterable = &.{ .tuple = &.{ key, value } } }, .{ .iterable = &.{ .list = &either(&.{ key, value }) } } })), options }, .none);
+        pub const values = define(&.{}, .{ .list = &value });
     };
 
     pub const set = struct {
-        const like_this = define_generic(&.{one(iterable)}, .{ .set = &item });
+        const like_this = define(&.{one(iterable)}, .{ .set = &item });
         const compare = define(&.{one(iterable)}, .boolean);
 
-        pub const add = define_generic(&.{one(item)}, .none);
-        pub const clear = nothing;
+        pub const add = define(&.{one(item)}, .none);
+        pub const clear = returns_none;
         pub const difference = like_this;
         pub const discard = define(&.{one(.any)}, .none);
         pub const intersection = like_this;
         pub const issubset = compare;
         pub const issuperset = compare;
-        pub const pop = define_generic(&.{}, item);
+        pub const pop = define(&.{}, item);
         pub const remove = define(&.{one(.any)}, .none);
-        pub const symmetric_difference = define_generic(&.{one(iterable)}, .{ .set = &either(&.{ item, first_item }) });
+        pub const symmetric_difference = define(&.{one(iterable)}, .{ .set = &either(&.{ item, first_item }) });
         pub const @"union" = define(&.{rest(iterable)}, .{ .set = &relations.any });
-        pub const update = define_generic(&.{rest(.{ .iterable = &item })}, .none);
+        pub const update = define(&.{rest(.{ .iterable = &item })}, .none);
     };
 };
 
 /// The functions that every file has.
 pub const functions = struct {
-    /// Whether `key` takes the elements shows only when the call has given their type.
+    /// The type of the parameter `key`. The checker compares the function with the type of the elements after it knows
+    /// the other arguments.
     fn Key(comptime wanted: type_module.Placeholder) Type {
-        return comptime .optional(.{ .function = &define_generic(&.{one(.{ .placeholder = wanted })}, .any) });
+        return comptime .optional(.{ .function = &define(&.{one(.{ .placeholder = wanted })}, .any) });
     }
 
-    const extreme = define_generic(&.{ one(.any), rest(.any), named("key", Key(.chosen)) }, .{ .placeholder = .chosen });
+    const extreme = define(&.{ one(.any), rest(.any), named("key", Key(.chosen)) }, .{ .placeholder = .chosen });
     const text_or_bytes = either(&.{ .string, .bytes });
-    const number = either(&.{ .string, .integer, .float, .boolean });
+    const convertible_to_number = either(&.{ .string, .integer, .float, .boolean });
 
-    pub const abs = define_generic(&.{one(either(&.{ .integer, .float }))}, .{ .placeholder = .chosen });
+    pub const abs = define(&.{one(either(&.{ .integer, .float }))}, .{ .placeholder = .chosen });
     pub const @"bool" = define(&.{maybe(.any)}, .boolean);
     pub const bytes = define(&.{one(either(&.{ .string, .bytes, .{ .iterable = &integer } }))}, .bytes);
     pub const chr = define(&.{one(.integer)}, .string);
     pub const fail = define(&.{ rest(.any), named("sep", .string) }, .never);
-    pub const float = define(&.{maybe(number)}, .float);
+    pub const float = define(&.{maybe(convertible_to_number)}, .float);
     pub const getattr = define(&.{ one(.any), one(.string), maybe(.any) }, .any);
     pub const hasattr = define(&.{ one(.any), one(.string) }, .boolean);
     pub const hash = define(&.{one(text_or_bytes)}, .integer);
-    pub const int = define(&.{ .{ .name = "x", .type = number }, .{ .name = "base", .type = .integer, .is_required = false } }, .integer);
+    pub const int = define(&.{ .{ .name = "x", .type = convertible_to_number }, .{ .name = "base", .type = .integer, .is_required = false } }, .integer);
     pub const ord = define(&.{one(text_or_bytes)}, .integer);
     pub const print = define(&.{ rest(.any), named("sep", .string) }, .none);
     pub const repr = define(&.{one(.any)}, .string);
@@ -177,25 +174,25 @@ pub const functions = struct {
     pub const any = define(&.{one(iterable)}, .boolean);
     pub const dict = define(&.{ maybe(iterable), options }, .{ .dict = &relations.any_entry });
     pub const dir = define(&.{one(.any)}, .{ .list = &string });
-    pub const enumerate = define_generic(&.{ one(iterable), maybe(.integer) }, .{ .list = &.{ .tuple = &.{ .integer, first_item } } });
+    pub const enumerate = define(&.{ one(iterable), maybe(.integer) }, .{ .list = &.{ .tuple = &.{ .integer, first_item } } });
     pub const len = define(&.{one(either(&.{ .string, .bytes, iterable }))}, .integer);
-    pub const list = define_generic(&.{maybe(iterable)}, .{ .list = &first_item });
+    pub const list = define(&.{maybe(iterable)}, .{ .list = &first_item });
     pub const max = extreme;
     pub const min = extreme;
     pub const range = define(&.{ one(.integer), maybe(.integer), maybe(.integer) }, .range);
-    pub const reversed = define_generic(&.{one(iterable)}, .{ .list = &first_item });
-    pub const set = define_generic(&.{maybe(iterable)}, .{ .set = &first_item });
-    pub const sorted = define_generic(&.{
+    pub const reversed = define(&.{one(iterable)}, .{ .list = &first_item });
+    pub const set = define(&.{maybe(iterable)}, .{ .set = &first_item });
+    pub const sorted = define(&.{
         .{ .name = "iterable", .type = iterable },
         .{ .name = "key", .type = Key(.first_item), .is_required = false },
         .{ .name = "reverse", .type = .boolean, .is_required = false },
     }, .{ .list = &first_item });
-    pub const tuple = define_generic(&.{maybe(iterable)}, .{ .sequence = &first_item });
-    pub const zip = define_generic(&.{rest(iterable)}, .{ .list = &.{ .placeholder = .row } });
+    pub const tuple = define(&.{maybe(iterable)}, .{ .sequence = &first_item });
+    pub const zip = define(&.{rest(iterable)}, .{ .list = &.{ .placeholder = .row } });
 };
 
 /// `struct(a = 1)`, whose result has the fields that the call names.
-pub const structure = define_generic(&.{options}, .{ .placeholder = .fields });
+pub const structure = define(&.{options}, .{ .placeholder = .fields });
 
 const outer = @This();
 
@@ -217,16 +214,4 @@ fn any_has_placeholder(types: []const Type) bool {
         if (has_placeholder(inner)) return true;
     }
     return false;
-}
-
-fn check_generic(signature: Signature) !void {
-    var is_generic = has_placeholder(signature.result);
-    for (signature.parameters) |parameter| is_generic = is_generic or has_placeholder(parameter.type);
-    try std.testing.expectEqual(is_generic, signature.is_generic);
-}
-
-test "a signature says whether it has placeholders" {
-    inline for (.{ methods.string, methods.list, methods.dict, methods.set, functions }) |group| {
-        inline for (@typeInfo(group).@"struct".decls) |declaration| try check_generic(@field(group, declaration.name));
-    }
 }
