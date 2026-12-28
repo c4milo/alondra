@@ -18,7 +18,6 @@ const run_len = 12;
 /// Sorts `Value`s by themselves, or `Keyed`s by their keys. Equal ones keep their order, even when
 /// `is_reversed` puts the greatest first.
 pub fn sort(evaluator: *Evaluator, comptime Item: type, items: []Item, is_reversed: bool) Error!void {
-    try evaluator.spend(items.len);
     // Most sequences hold only small integers or only strings. Their comparisons are faster and cannot fail.
     switch (find_order(Item, items)) {
         inline else => |order| return sort_by(evaluator, Item, order, items, is_reversed),
@@ -45,6 +44,7 @@ inline fn key_of(comptime Item: type, item: Item) Value {
 
 fn sort_by(evaluator: *Evaluator, comptime Item: type, comptime order: Order, items: []Item, is_reversed: bool) Error!void {
     const sorter: Sorter(Item, order) = .{ .evaluator = evaluator, .is_reversed = is_reversed };
+    try evaluator.spend(items.len);
     var start: usize = 0;
     while (start < items.len) : (start += run_len) {
         try sorter.insert_all(items[start..@min(start + run_len, items.len)]);
@@ -57,6 +57,7 @@ fn sort_by(evaluator: *Evaluator, comptime Item: type, comptime order: Order, it
     var target = other;
     var len: usize = run_len;
     while (len < items.len) : (len *= 2) {
+        try evaluator.spend(items.len);
         try sorter.merge_all(source, target, len);
         std.mem.swap([]Item, &source, &target);
     }
@@ -66,7 +67,7 @@ fn sort_by(evaluator: *Evaluator, comptime Item: type, comptime order: Order, it
 inline fn is_less(evaluator: *Evaluator, comptime order: Order, left: Value, right: Value) Error!bool {
     return switch (order) {
         .small => left.small() < right.small(),
-        .text => comparison.order_text(left.cast(object.String).text(), right.cast(object.String).text()) == .lt,
+        .text => try comparison.order_text(evaluator, left.cast(object.String).text(), right.cast(object.String).text()) == .lt,
         .any => comparison.compare(evaluator, .less, left, right),
     };
 }

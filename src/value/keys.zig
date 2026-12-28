@@ -54,7 +54,7 @@ fn hash_other(evaluator: *Evaluator, key: Value, depth: usize) Error!u32 {
     if (!key.is_object()) return mix(key.bits());
     return switch (key.header().kind) {
         .string => hash_string(key.cast(object.String)),
-        .bytes => hash_text(key.cast(object.Bytes).text()) +% 1,
+        .bytes => hash_bytes(evaluator, key.cast(object.Bytes).text()),
         .integer => mix(@bitCast(integer.to_f64_nearest(key))),
         .float => hash_float(key.cast(object.Float).number),
         .tuple => hash_tuple(evaluator, key.cast(object.Tuple), depth),
@@ -64,6 +64,12 @@ fn hash_other(evaluator: *Evaluator, key: Value, depth: usize) Error!u32 {
         .structure => hash_structure(evaluator, key.cast(object.Structure), depth),
         else => evaluator.fail("unhashable type: {s}", .{key.type_name()}),
     };
+}
+
+/// A bytes value does not keep its hash, so one that a tuple holds many times is hashed each time.
+fn hash_bytes(evaluator: *Evaluator, bytes: []const u8) Error!u32 {
+    try evaluator.spend_bytes(bytes.len);
+    return hash_text(bytes) +% 1;
 }
 
 /// Two ranges with the same elements are equal, so the hash reads only what decides the elements.

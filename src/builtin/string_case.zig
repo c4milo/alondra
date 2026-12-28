@@ -12,27 +12,37 @@ const Error = evaluator_module.Error;
 const Evaluator = evaluator_module.Evaluator;
 const Value = value_module.Value;
 
+/// Goes through the code points of a text, and counts a step for each.
+const Iterator = struct {
+    evaluator: *Evaluator,
+    code_points: characters.Iterator,
+
+    fn next(iterator: *Iterator) Error!?u21 {
+        const found = iterator.code_points.next() orelse return null;
+        try iterator.evaluator.spend(1);
+        return found.value;
+    }
+};
+
 /// The code points of the receiver of a method without arguments.
-fn iterate(evaluator: *Evaluator, arguments: *const Arguments) Error!characters.Iterator {
+fn iterate(evaluator: *Evaluator, arguments: *const Arguments) Error!Iterator {
     try arguments.expect(evaluator, 0, 0);
-    return .{ .text = arguments.receiver.cast(object.String).text() };
+    return .{ .evaluator = evaluator, .code_points = .{ .text = arguments.receiver.cast(object.String).text() } };
 }
 
 fn is_all(evaluator: *Evaluator, arguments: *const Arguments, comptime accepts: fn (u21) bool) Error!Value {
     var iterator = try iterate(evaluator, arguments);
-    while (iterator.next()) |found| {
-        const code_point = found.value;
+    while (try iterator.next()) |code_point| {
         if (!accepts(code_point)) return .false;
     }
-    return .from_bool(iterator.text.len > 0);
+    return .from_bool(iterator.code_points.text.len > 0);
 }
 
 /// Whether some character has a case, and `change` would leave each such character as it is.
 fn is_in_case(evaluator: *Evaluator, arguments: *const Arguments, comptime change: fn (u21) u21) Error!Value {
     var iterator = try iterate(evaluator, arguments);
     var is_any_cased = false;
-    while (iterator.next()) |found| {
-        const code_point = found.value;
+    while (try iterator.next()) |code_point| {
         if (change(code_point) != code_point) return .false;
         if (letters.is_cased(code_point)) is_any_cased = true;
     }
@@ -72,8 +82,7 @@ pub fn istitle(evaluator: *Evaluator, arguments: *const Arguments) Error!Value {
     var iterator = try iterate(evaluator, arguments);
     var is_any_cased = false;
     var is_in_word = false;
-    while (iterator.next()) |found| {
-        const code_point = found.value;
+    while (try iterator.next()) |code_point| {
         const is_start = letters.is_title(code_point);
         if (!is_start and !letters.is_lower(code_point)) {
             if (letters.is_upper(code_point)) return .false;
@@ -102,12 +111,12 @@ fn AsciiTable(comptime change: fn (u21) u21) type {
 fn changed(evaluator: *Evaluator, arguments: *const Arguments, comptime change: fn (u21) u21) Error!Value {
     var iterator = try iterate(evaluator, arguments);
     var builder: text_builder.TextBuilder = .init(&evaluator.heap);
-    const text = iterator.text;
+    const text = iterator.code_points.text;
     if (characters.is_ascii(text)) {
         for (try builder.reserve(text.len), text) |*byte, original| byte.* = AsciiTable(change).bytes[original];
         return .from_object(try builder.finish());
     }
-    while (iterator.next()) |found| try builder.append_code_point(change(found.value));
+    while (try iterator.next()) |code_point| try builder.append_code_point(change(code_point));
     return .from_object(try builder.finish());
 }
 
@@ -122,8 +131,7 @@ pub fn upper(evaluator: *Evaluator, arguments: *const Arguments) Error!Value {
 pub fn capitalize(evaluator: *Evaluator, arguments: *const Arguments) Error!Value {
     var iterator = try iterate(evaluator, arguments);
     var builder: text_builder.TextBuilder = .init(&evaluator.heap);
-    while (iterator.next()) |found| {
-        const code_point = found.value;
+    while (try iterator.next()) |code_point| {
         const is_first = builder.len == 0;
         try builder.append_code_point(if (is_first) letters.to_title(code_point) else letters.to_lower(code_point));
     }
@@ -134,8 +142,7 @@ pub fn title(evaluator: *Evaluator, arguments: *const Arguments) Error!Value {
     var iterator = try iterate(evaluator, arguments);
     var builder: text_builder.TextBuilder = .init(&evaluator.heap);
     var is_in_word = false;
-    while (iterator.next()) |found| {
-        const code_point = found.value;
+    while (try iterator.next()) |code_point| {
         try builder.append_code_point(if (is_in_word) letters.to_lower(code_point) else letters.to_title(code_point));
         is_in_word = letters.is_cased(code_point);
     }

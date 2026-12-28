@@ -10,26 +10,9 @@ const value_module = @import("../value/value.zig");
 const Builtin = object.Builtin;
 const Value = value_module.Value;
 
-const groups = .{ universal_scalars.functions, universal_collections.functions };
-
-const functions_len = blk: {
-    var len = 0;
-    for (groups) |group| len += @typeInfo(group).@"struct".decls.len;
-    break :blk len;
-};
-
-const objects: [functions_len]Builtin = blk: {
-    var made: [functions_len]Builtin = undefined;
-    var next = 0;
-    for (groups) |group| {
-        for (@typeInfo(group).@"struct".decls) |declaration| {
-            made[next] = .init(declaration.name, @field(group, declaration.name));
-            made[next].signature = &@field(signatures.functions, declaration.name);
-            next += 1;
-        }
-    }
-    break :blk made;
-};
+const objects = Builtin.init_all(universal_scalars.functions, signatures.functions) ++
+    Builtin.init_all(universal_collections.functions, signatures.functions);
+const functions_len = objects.len;
 
 const constants = [_]struct { []const u8, Value }{ .{ "None", .none }, .{ "False", .false }, .{ "True", .true } };
 

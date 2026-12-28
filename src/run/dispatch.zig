@@ -110,5 +110,7 @@ pub noinline fn fail(err: Error, ip: [*]const Instruction, registers: [*]Value, 
 /// Puts the result in register `a` and goes on, or ends the run.
 pub inline fn finish(result: Error!Value, ip: [*]const Instruction, registers: [*]Value, constants: [*]const Value, evaluator: *Evaluator) Status {
     registers[ip[0].a] = result catch |err| return fail(err, ip, registers, evaluator);
+    // Some operations on long texts count no steps. Without this check, many of them in a row would delay a cancel.
+    if (evaluator.is_cancelled.load(.monotonic)) return fail(evaluator.fail_steps(), ip, registers, evaluator);
     return go(ip + 1, registers, constants, evaluator);
 }

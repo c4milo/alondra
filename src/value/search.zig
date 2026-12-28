@@ -6,9 +6,6 @@ const evaluator_module = @import("../run/evaluator.zig");
 const Error = evaluator_module.Error;
 const Evaluator = evaluator_module.Evaluator;
 
-/// The bytes that one step compares. A search for a shorter text is free.
-const step_bytes = 64;
-
 /// Where `wanted` starts first, or null.
 pub fn find(evaluator: *Evaluator, text: []const u8, wanted: []const u8) Error!?usize {
     if (wanted.len == 0) return 0;
@@ -39,14 +36,17 @@ pub fn count(evaluator: *Evaluator, text: []const u8, wanted: []const u8) Error!
     std.debug.assert(wanted.len > 0);
     var found: usize = 0;
     var rest = text;
-    while (try find(evaluator, rest, wanted)) |at| : (found += 1) rest = rest[at + wanted.len ..];
+    while (try find(evaluator, rest, wanted)) |at| : (found += 1) {
+        try evaluator.spend(1);
+        rest = rest[at + wanted.len ..];
+    }
     return found;
 }
 
 inline fn is_at(evaluator: *Evaluator, text: []const u8, start: usize, wanted: []const u8) Error!bool {
     // At most places the last byte differs, and then no call is necessary.
     if (text[start + wanted.len - 1] != wanted[wanted.len - 1]) return false;
-    try evaluator.spend(wanted.len / step_bytes);
+    try evaluator.spend_bytes(wanted.len);
     return std.mem.eql(u8, text[start..][0..wanted.len], wanted);
 }
 

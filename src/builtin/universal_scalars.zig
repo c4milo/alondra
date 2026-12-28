@@ -156,7 +156,7 @@ pub const functions = struct {
     pub fn repr(evaluator: *Evaluator, arguments: *const Arguments) Error!Value {
         try arguments.expect(evaluator, 1, 1);
         var builder: TextBuilder = .init(&evaluator.heap);
-        try representation.write(&builder, arguments.positional[0]);
+        try representation.write(evaluator, &builder, arguments.positional[0]);
         return .from_object(try builder.finish());
     }
 
@@ -167,7 +167,7 @@ pub const functions = struct {
         var builder: TextBuilder = .init(&evaluator.heap);
         if (value.as(object.Bytes)) |octets| {
             try append_repaired(&builder, octets.text());
-        } else try representation.write(&builder, value);
+        } else try representation.write(evaluator, &builder, value);
         return .from_object(try builder.finish());
     }
 
@@ -190,7 +190,7 @@ fn write_all(builder: *TextBuilder, evaluator: *Evaluator, arguments: *const Arg
         if (i > 0) try builder.append(separator);
         if (value.as(object.Bytes)) |octets| {
             try builder.append(octets.text());
-        } else try representation.write_plain(builder, value);
+        } else try representation.write_plain(evaluator, builder, value);
     }
 }
 

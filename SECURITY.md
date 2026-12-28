@@ -29,6 +29,7 @@ The library in `src/`. For example:
 ## Out of scope
 
 - `bench/`, `test/`, `tools/` and `examples/`, which are not part of the package.
-- One operation that takes long because the host gave a large heap, such as the sort of a very long list. `steps_max`
-  does not count all the work inside such an operation. Its time grows with the heap, whose size the host chooses.
+- The time of one operation on a very long string, such as `hash`. `steps_max` does not count all of its work, and
+  `cancel` stops the run only after it. `heap_bytes` limits the length of a string.
+- The time to parse a large file. The host can check the size of the file first.
 - What a function of the host does with its arguments.

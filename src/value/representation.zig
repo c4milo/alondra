@@ -1,6 +1,7 @@
 //! Values as text: what `repr` and `str` give, and what a failure shows.
 const std = @import("std");
 const characters = @import("characters.zig");
+const evaluator_module = @import("../run/evaluator.zig");
 const float_text = @import("float_text.zig");
 const integer = @import("integer.zig");
 const letters = @import("letters.zig");
@@ -10,10 +11,14 @@ const table_module = @import("table.zig");
 const text_builder = @import("text_builder.zig");
 const value_module = @import("value.zig");
 
+const Error = evaluator_module.Error;
+const Evaluator = evaluator_module.Evaluator;
 const TextBuilder = text_builder.TextBuilder;
 const Value = value_module.Value;
 
-pub const Error = TextBuilder.Error;
+/// The time to convert an integer to digits grows with the square of its number of limbs. One step covers this many
+/// pairs of limbs.
+const step_limb_pairs = 64;
 
 /// A collection that is being written, and the one around it. A collection inside itself becomes `...`.
 const Outer = struct {
@@ -23,26 +28,26 @@ const Outer = struct {
 };
 
 /// Writes what `str(value)` gives: a string as it is, and other values as `repr` does.
-pub fn write_plain(builder: *TextBuilder, value: Value) Error!void {
+pub fn write_plain(evaluator: *Evaluator, builder: *TextBuilder, value: Value) Error!void {
     if (value.as(object.String)) |string| return builder.append(string.text());
-    return write(builder, value);
+    return write(evaluator, builder, value);
 }
 
 /// Writes what `repr(value)` gives.
-pub fn write(builder: *TextBuilder, value: Value) Error!void {
-    return write_inside(builder, value, null);
+pub fn write(evaluator: *Evaluator, builder: *TextBuilder, value: Value) Error!void {
+    return write_inside(evaluator, builder, value, null);
 }
 
-fn write_inside(builder: *TextBuilder, value: Value, outer: ?*const Outer) Error!void {
+fn write_inside(evaluator: *Evaluator, builder: *TextBuilder, value: Value, outer: ?*const Outer) Error!void {
     if (value.is_small()) return write_small(builder, value.small(), 10, .lower);
     switch (value.kind()) {
         .none => try builder.append("None"),
         .boolean => try builder.append(if (value == .true) "True" else "False"),
-        .integer => try write_integer(builder, value, 10, .lower),
+        .integer => try write_integer(evaluator, builder, value, 10, .lower),
         .float => try float_text.write(builder, value.cast(object.Float).number, 'g'),
         .string => try write_quoted(builder, value.cast(object.String).text(), ""),
         .bytes => try write_quoted(builder, value.cast(object.Bytes).text(), "b"),
-        .list, .tuple, .dict, .set, .structure => try write_collection(builder, value, outer),
+        .list, .tuple, .dict, .set, .structure => try write_collection(evaluator, builder, value, outer),
         .range => try write_range(builder, value.cast(object.Range)),
         .function => try builder.print("<function {s}>", .{value.cast(object.Function).code.name.text()}),
         .builtin => try builder.print("<built-in function {s}>", .{value.cast(object.Builtin).name()}),
@@ -50,34 +55,36 @@ fn write_inside(builder: *TextBuilder, value: Value, outer: ?*const Outer) Error
             const bound = value.cast(object.BoundMethod);
             try builder.print("<built-in method {s} of {s} value>", .{ bound.method.name(), bound.receiver.type_name() });
         },
-        .string_view => try write_view(builder, value.cast(object.StringView)),
+        .string_view => try write_view(evaluator, builder, value.cast(object.StringView)),
         .native => try builder.print("<{s}>", .{value.type_name()}),
         .cell => unreachable,
     }
 }
 
 /// An integer of any size, in base 2 to 36.
-pub fn write_integer(builder: *TextBuilder, value: Value, base: u8, case: std.fmt.Case) Error!void {
+pub fn write_integer(evaluator: *Evaluator, builder: *TextBuilder, value: Value, base: u8, case: std.fmt.Case) Error!void {
     if (value.is_small()) return write_small(builder, value.small(), base, case);
     var operand: integer.Operand = .{};
-    return write_const(builder, operand.read(value), base, case);
+    const number = operand.read(value);
+    try evaluator.spend(number.limbs.len * number.limbs.len / step_limb_pairs);
+    return write_digits(builder, number, base, case);
 }
 
-fn write_small(builder: *TextBuilder, number: i64, base: u8, case: std.fmt.Case) Error!void {
+fn write_small(builder: *TextBuilder, number: i64, base: u8, case: std.fmt.Case) TextBuilder.Error!void {
     // In base 2, a digit is one bit, and the sign takes one more byte.
     var digits: [65]u8 = undefined;
     try builder.append(digits[0..std.fmt.printInt(&digits, number, base, case, .{})]);
 }
 
 /// The integer part of a finite float, with all its digits.
-pub fn write_whole(builder: *TextBuilder, number: f64, base: u8, case: std.fmt.Case) Error!void {
+pub fn write_whole(builder: *TextBuilder, number: f64, base: u8, case: std.fmt.Case) TextBuilder.Error!void {
     var limbs: [std.math.big.int.calcLimbLen(std.math.floatMax(f64)) + 1]std.math.big.Limb = undefined;
     var mutable: std.math.big.int.Mutable = .{ .limbs = &limbs, .len = 1, .positive = true };
     _ = mutable.setFloat(number, .trunc);
-    try write_const(builder, mutable.toConst(), base, case);
+    try write_digits(builder, mutable.toConst(), base, case);
 }
 
-pub fn write_const(builder: *TextBuilder, number: std.math.big.int.Const, base: u8, case: std.fmt.Case) Error!void {
+fn write_digits(builder: *TextBuilder, number: std.math.big.int.Const, base: u8, case: std.fmt.Case) TextBuilder.Error!void {
     if (number.eqlZero()) return builder.append_byte('0');
     // The text grows at the end of the objects, so the digits and the working memory are scratch.
     const heap = builder.heap;
@@ -91,7 +98,7 @@ pub fn write_const(builder: *TextBuilder, number: std.math.big.int.Const, base: 
 
 /// Zig's own conversion reads each limb in groups of three bits. It is wrong for a number of several limbs,
 /// because 64 is not a multiple of three.
-fn write_octal(builder: *TextBuilder, number: std.math.big.int.Const, digits: []u8) Error!void {
+fn write_octal(builder: *TextBuilder, number: std.math.big.int.Const, digits: []u8) TextBuilder.Error!void {
     var at = digits.len;
     for (0..number.bitCountAbs()) |bit| {
         if (bit % 3 == 0) {
@@ -105,7 +112,7 @@ fn write_octal(builder: *TextBuilder, number: std.math.big.int.Const, digits: []
     try builder.append(digits[at..]);
 }
 
-fn write_collection(builder: *TextBuilder, value: Value, outer: ?*const Outer) Error!void {
+fn write_collection(evaluator: *Evaluator, builder: *TextBuilder, value: Value, outer: ?*const Outer) Error!void {
     const open: []const u8, const close: []const u8 = switch (value.kind()) {
         .list => .{ "[", "]" },
         .tuple => .{ "(", ")" },
@@ -121,7 +128,7 @@ fn write_collection(builder: *TextBuilder, value: Value, outer: ?*const Outer) E
     if (here.depth == limits.value_depth_max or is_open(value, outer)) {
         try builder.append("...");
     } else {
-        try write_elements(builder, value, &here);
+        try write_elements(evaluator, builder, value, &here);
     }
     try builder.append(close);
 }
@@ -134,46 +141,49 @@ fn is_open(value: Value, outer: ?*const Outer) bool {
     return false;
 }
 
-fn write_elements(builder: *TextBuilder, value: Value, here: *const Outer) Error!void {
+fn write_elements(evaluator: *Evaluator, builder: *TextBuilder, value: Value, here: *const Outer) Error!void {
     switch (value.kind()) {
-        .list => try write_items(builder, value.cast(object.List).slice(), here),
+        .list => try write_items(evaluator, builder, value.cast(object.List).slice(), here),
         .tuple => {
             const items = value.cast(object.Tuple).slice();
-            try write_items(builder, items, here);
+            try write_items(evaluator, builder, items, here);
             if (items.len == 1) try builder.append_byte(',');
         },
-        .dict => try write_entries(builder, &value.cast(object.Dict).table, true, here),
-        .set => try write_entries(builder, &value.cast(object.Set).table, false, here),
-        .structure => try write_fields(builder, value.cast(object.Structure), here),
+        .dict => try write_entries(evaluator, builder, &value.cast(object.Dict).table, true, here),
+        .set => try write_entries(evaluator, builder, &value.cast(object.Set).table, false, here),
+        .structure => try write_fields(evaluator, builder, value.cast(object.Structure), here),
         else => unreachable,
     }
 }
 
-fn write_items(builder: *TextBuilder, items: []const Value, here: *const Outer) Error!void {
+fn write_items(evaluator: *Evaluator, builder: *TextBuilder, items: []const Value, here: *const Outer) Error!void {
     for (items, 0..) |item, i| {
         if (i > 0) try builder.append(", ");
-        try write_inside(builder, item, here);
+        try evaluator.spend(1);
+        try write_inside(evaluator, builder, item, here);
     }
 }
 
-fn write_entries(builder: *TextBuilder, table: *const table_module.Table, has_values: bool, here: *const Outer) Error!void {
+fn write_entries(evaluator: *Evaluator, builder: *TextBuilder, table: *const table_module.Table, has_values: bool, here: *const Outer) Error!void {
     var is_first = true;
     for (table.all()) |*entry| {
         if (entry.key == .unbound) continue;
         if (!is_first) try builder.append(", ");
         is_first = false;
-        try write_inside(builder, entry.key, here);
+        try evaluator.spend(1);
+        try write_inside(evaluator, builder, entry.key, here);
         if (!has_values) continue;
         try builder.append(": ");
-        try write_inside(builder, entry.value, here);
+        try write_inside(evaluator, builder, entry.value, here);
     }
 }
 
-fn write_fields(builder: *TextBuilder, structure: *const object.Structure, here: *const Outer) Error!void {
+fn write_fields(evaluator: *Evaluator, builder: *TextBuilder, structure: *const object.Structure, here: *const Outer) Error!void {
     for (structure.names(), structure.values(), 0..) |name, field, i| {
         if (i > 0) try builder.append(", ");
         try builder.print("{s} = ", .{name.cast(object.String).text()});
-        try write_inside(builder, field, here);
+        try evaluator.spend(1);
+        try write_inside(evaluator, builder, field, here);
     }
 }
 
@@ -183,8 +193,8 @@ fn write_range(builder: *TextBuilder, range: *const object.Range) Error!void {
     return builder.print("range({d})", .{range.stop});
 }
 
-fn write_view(builder: *TextBuilder, view: *const object.StringView) Error!void {
-    try write(builder, view.source);
+fn write_view(evaluator: *Evaluator, builder: *TextBuilder, view: *const object.StringView) Error!void {
+    try write(evaluator, builder, view.source);
     if (view.source.is_kind(.bytes)) return builder.append(".elems()");
     const name: []const u8 = switch (view.unit) {
         .byte => if (view.is_ordinal) "elem_ords" else "elems",

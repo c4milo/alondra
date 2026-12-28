@@ -57,14 +57,7 @@ inline fn names_in(comptime group: Group) []const []const u8 {
 
 fn builtins_of(comptime group: Group) type {
     return struct {
-        const objects: [names_in(group).len]Builtin = blk: {
-            var made: [names_in(group).len]Builtin = undefined;
-            for (&made, names_in(group)) |*builtin, name| {
-                builtin.* = .init(name, @field(group.methods, name));
-                builtin.signature = &@field(@field(signatures.methods, @tagName(group.kind)), name);
-            }
-            break :blk made;
-        };
+        const objects = Builtin.init_all(group.methods, @field(signatures.methods, @tagName(group.kind)));
     };
 }
 
