@@ -34,7 +34,7 @@ fn create(evaluator: *Evaluator, start: i64, stop: i64, step: i64) Error!object.
     return .{ .start = start, .stop = stop, .step = step, .len = count(start, stop, step) };
 }
 
-fn count(start: i64, stop: i64, step: i64) i64 {
+pub fn count(start: i64, stop: i64, step: i64) i64 {
     std.debug.assert(step != 0);
     const distance = if (step > 0) @as(i128, stop) - start else @as(i128, start) - stop;
     if (distance <= 0) return 0;

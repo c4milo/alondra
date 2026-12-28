@@ -35,6 +35,7 @@ uses it.
   fewer that says why. It names no AI tool.
 - Run `zig build test` before each commit, in Debug and with `-Doptimize=ReleaseSafe`. The loop of
   `src/run/dispatch.zig` differs between the two on x86-64 Linux.
+- Run `zig build prove -Dsapo` too after a change to code that a `src/*_proofs.zig` covers.
 
 ## Ask before
 

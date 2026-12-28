@@ -108,20 +108,15 @@ pub const Compiler = struct {
         while (at != Jumps.none) {
             const instruction = &compiler.instructions.items[at];
             const earlier = instruction.c;
-            instruction.c = offset(at, compiler.here());
+            instruction.c = instruction_module.jump_operand(at, compiler.here());
             at = earlier;
         }
     }
 
     pub fn emit_jump_back(compiler: *Compiler, position: u32, instruction: Instruction, target: u24) Error!void {
         var jump = instruction;
-        jump.c = offset(compiler.here(), target);
+        jump.c = instruction_module.jump_operand(compiler.here(), target);
         try compiler.emit(position, jump);
-    }
-
-    /// From the instruction after the jump to its target.
-    fn offset(from: u24, to: u24) u24 {
-        return @bitCast(@as(i24, @intCast(@as(i32, to) - @as(i32, from) - 1)));
     }
 
     // Registers.

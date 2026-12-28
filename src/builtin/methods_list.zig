@@ -6,6 +6,7 @@ const iteration = @import("../value/iteration.zig");
 const list_module = @import("../value/list.zig");
 const object = @import("../value/object.zig");
 const operators = @import("../run/operators.zig");
+const subscript = @import("../run/subscript.zig");
 const value_module = @import("../value/value.zig");
 
 const Arguments = arguments_module.Arguments;
@@ -63,13 +64,12 @@ pub const methods = struct {
         try arguments.expect(evaluator, 0, 1);
         const list = receiver(arguments);
         const at = if (arguments.positional.len == 0) @as(i64, list.len) - 1 else try arguments.integer(evaluator, 0);
-        const position = if (at < 0) at + list.len else at;
-        if (position < 0 or position >= list.len) {
+        const position = subscript.position_within(at, list.len) orelse {
             if (list.len == 0) return evaluator.fail("pop: index {d} out of range: empty list", .{at});
             return evaluator.fail("pop: list index {d} out of range [{d}:{d}]", .{ at, -@as(i64, list.len), list.len - 1 });
-        }
+        };
         try list_module.check_mutable(evaluator, list, "pop from");
-        return list_module.remove(list, @intCast(position));
+        return list_module.remove(list, position);
     }
 
     pub fn remove(evaluator: *Evaluator, arguments: *const Arguments) Error!Value {

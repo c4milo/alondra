@@ -3,11 +3,13 @@
 //! - `zig build test` runs the tests, the lint and the format check.
 //! - `zig build run-file -- <path>` runs one Starlark file.
 //! - `zig build lint` scores cognitive complexity and runs the rules of tools/lint.zig.
+//! - `zig build prove -Dsapo` proves the rules that `src/*_proofs.zig` states, for every input.
 //! - `zig build lint-commits` checks the commit messages that this branch adds.
 //! - `zig build hooks` makes git run .githooks/pre-push before each push.
 const std = @import("std");
 const commits = @import("build/commits.zig");
 const lint = @import("build/lint.zig");
+const prove = @import("build/prove.zig");
 
 const Modules = struct {
     alondra: *std.Build.Module,
@@ -48,6 +50,7 @@ pub fn build(b: *std.Build) void {
     const test_step = b.step("test", "Run the tests, the lint and the format check");
     add_tests(b, test_step, modules);
     add_runner(b, modules);
+    prove.add(b, @This(), stdx);
     const pepegrillo = b.lazyDependency("pepegrillo", .{}) orelse return;
     const tools = lint.add(b, pepegrillo.module("pepegrillo"));
     commits.add_lint(b, tools.commit_lint);

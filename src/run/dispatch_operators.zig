@@ -6,6 +6,7 @@ const dispatch = @import("dispatch.zig");
 const evaluator_module = @import("evaluator.zig");
 const instruction_module = @import("../compile/instruction.zig");
 const operators = @import("operators.zig");
+const small_integers = @import("small_integers.zig");
 const value_module = @import("../value/value.zig");
 
 const Error = evaluator_module.Error;
@@ -41,59 +42,6 @@ fn Arithmetic(comptime operator: operators.Operator, comptime operand: Operand, 
             return dispatch.finish(result, ip, registers, constants, evaluator);
         }
     };
-}
-
-// The word of a small integer n is 2n + 1. The sum of 2a + 1 and 2b is the word of a + b.
-
-/// Whether the sum of two words has the sign of neither. It costs less than the flag of `@addWithOverflow`,
-/// which Zig keeps in memory.
-inline fn has_overflow(left: u64, right: u64, result: u64) bool {
-    return @as(i64, @bitCast((left ^ result) & (right ^ result))) < 0;
-}
-
-inline fn add_small(left: Value, right: Value) ?Value {
-    const addend = right.bits() - 1;
-    const sum = left.bits() +% addend;
-    return if (has_overflow(left.bits(), addend, sum)) null else @enumFromInt(sum);
-}
-
-inline fn subtract_small(left: Value, right: Value) ?Value {
-    const subtrahend = right.bits() - 1;
-    const difference = left.bits() -% subtrahend;
-    const changed: i64 = @bitCast((left.bits() ^ subtrahend) & (left.bits() ^ difference));
-    return if (changed < 0) null else @enumFromInt(difference);
-}
-
-inline fn multiply_small(left: Value, right: Value) ?Value {
-    const product, const overflow = @mulWithOverflow(@as(i64, @bitCast(left.bits() - 1)), right.small());
-    return if (overflow != 0) null else @enumFromInt(@as(u64, @bitCast(product)) | 1);
-}
-
-/// Whether the numbers divide as positive ones do. Then no result needs a correction.
-inline fn is_plain_division(left: Value, right: Value) bool {
-    return left.small() >= 0 and right.small() > 0;
-}
-
-inline fn floor_divide_small(left: Value, right: Value) ?Value {
-    if (!is_plain_division(left, right)) return null;
-    return .from_small(@intCast(@as(u64, @intCast(left.small())) / @as(u64, @intCast(right.small()))));
-}
-
-inline fn modulo_small(left: Value, right: Value) ?Value {
-    if (!is_plain_division(left, right)) return null;
-    return .from_small(@intCast(@as(u64, @intCast(left.small())) % @as(u64, @intCast(right.small()))));
-}
-
-inline fn bit_and_small(left: Value, right: Value) ?Value {
-    return @enumFromInt(left.bits() & right.bits());
-}
-
-inline fn bit_or_small(left: Value, right: Value) ?Value {
-    return @enumFromInt(left.bits() | right.bits());
-}
-
-inline fn bit_xor_small(left: Value, right: Value) ?Value {
-    return @enumFromInt((left.bits() ^ right.bits()) | 1);
 }
 
 /// The handler of an operator whose operands are mostly other values.
@@ -160,19 +108,19 @@ fn membership(comptime wanted: bool) type {
 }
 
 pub const handlers = struct {
-    pub const add: Handler = &Arithmetic(.add, .register, add_small).handle;
-    pub const subtract: Handler = &Arithmetic(.subtract, .register, subtract_small).handle;
-    pub const multiply: Handler = &Arithmetic(.multiply, .register, multiply_small).handle;
-    pub const floor_divide: Handler = &Arithmetic(.floor_divide, .register, floor_divide_small).handle;
-    pub const modulo: Handler = &Arithmetic(.modulo, .register, modulo_small).handle;
-    pub const bit_and: Handler = &Arithmetic(.bit_and, .register, bit_and_small).handle;
-    pub const bit_or: Handler = &Arithmetic(.bit_or, .register, bit_or_small).handle;
-    pub const bit_xor: Handler = &Arithmetic(.bit_xor, .register, bit_xor_small).handle;
-    pub const add_constant: Handler = &Arithmetic(.add, .constant, add_small).handle;
-    pub const subtract_constant: Handler = &Arithmetic(.subtract, .constant, subtract_small).handle;
-    pub const multiply_constant: Handler = &Arithmetic(.multiply, .constant, multiply_small).handle;
-    pub const floor_divide_constant: Handler = &Arithmetic(.floor_divide, .constant, floor_divide_small).handle;
-    pub const modulo_constant: Handler = &Arithmetic(.modulo, .constant, modulo_small).handle;
+    pub const add: Handler = &Arithmetic(.add, .register, small_integers.add).handle;
+    pub const subtract: Handler = &Arithmetic(.subtract, .register, small_integers.subtract).handle;
+    pub const multiply: Handler = &Arithmetic(.multiply, .register, small_integers.multiply).handle;
+    pub const floor_divide: Handler = &Arithmetic(.floor_divide, .register, small_integers.floor_divide).handle;
+    pub const modulo: Handler = &Arithmetic(.modulo, .register, small_integers.modulo).handle;
+    pub const bit_and: Handler = &Arithmetic(.bit_and, .register, small_integers.bit_and).handle;
+    pub const bit_or: Handler = &Arithmetic(.bit_or, .register, small_integers.bit_or).handle;
+    pub const bit_xor: Handler = &Arithmetic(.bit_xor, .register, small_integers.bit_xor).handle;
+    pub const add_constant: Handler = &Arithmetic(.add, .constant, small_integers.add).handle;
+    pub const subtract_constant: Handler = &Arithmetic(.subtract, .constant, small_integers.subtract).handle;
+    pub const multiply_constant: Handler = &Arithmetic(.multiply, .constant, small_integers.multiply).handle;
+    pub const floor_divide_constant: Handler = &Arithmetic(.floor_divide, .constant, small_integers.floor_divide).handle;
+    pub const modulo_constant: Handler = &Arithmetic(.modulo, .constant, small_integers.modulo).handle;
 
     pub const divide = calculate(.divide);
     pub const shift_left = calculate(.shift_left);
@@ -181,7 +129,7 @@ pub const handlers = struct {
     pub fn add_in_place(ip: [*]const Instruction, registers: [*]Value, constants: [*]const Value, evaluator: *Evaluator) Status {
         const left = registers[ip[0].b];
         const right = registers[ip[0].c];
-        if (Value.are_small(left, right)) if (add_small(left, right)) |sum| {
+        if (Value.are_small(left, right)) if (small_integers.add(left, right)) |sum| {
             registers[ip[0].a] = sum;
             return dispatch.go(ip + 1, registers, constants, evaluator);
         };

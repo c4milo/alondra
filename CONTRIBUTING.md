@@ -27,6 +27,9 @@ The last three commands build each example as a program that depends on alondra.
 
 `zig build test -Dtest-filter="limits"` runs only the tests with that text in their name.
 
+After a change to code that a `src/*_proofs.zig` covers, run `zig build prove -Dsapo`. It fetches sapo and a model
+checker, and takes a few minutes. `zig build prove -Dsapo -- heap_proofs` runs the proofs of one file.
+
 After a change to speed, compare with the commit before it. `bench/compare.sh` measures against starlark-rust and needs
 cargo. `zig build run-file -Doptimize=ReleaseSafe -- --times 5 <file>` measures one file.
 
@@ -70,6 +73,7 @@ A Starlark file passes through the parser in `src/syntax/`, the resolver in `src
 | [src/builtin/](src/builtin) | The global functions and the methods of the types |
 | [src/math/](src/math) | The functions of `math`, which use no math library of the system |
 | [src/value/](src/value) | The values, the heap that holds them, and the hash table of dicts and sets |
+| `src/*_proofs.zig` | The proofs, for `zig build prove -Dsapo` |
 | [test/](test) | The conformance tests, and the tests of the Zig API |
 | [bench/](bench) | The files that measure speed, and the comparison with starlark-rust |
 | [build/](build) and [tools/](tools) | The steps of the build, the linters, and the script that installs Zig in CI |

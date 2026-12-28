@@ -3,7 +3,7 @@ const builtin = @import("builtin");
 const std = @import("std");
 
 /// x86-64 and AArch64 CPUs always have vectors of 16 bytes.
-const block_len = 16;
+pub const block_len = 16;
 const Block = @Vector(block_len, u8);
 
 /// The position of the first byte that is one of `wanted`, an array, or null.
