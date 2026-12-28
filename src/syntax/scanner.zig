@@ -1,8 +1,9 @@
 //! Splits a source file into tokens. The scanner finds where a literal ends and checks nothing in it:
 //! `literal.zig` reads its value.
 const std = @import("std");
-const stdx = @import("stdx");
+const characters = @import("../value/characters.zig");
 const evaluator_module = @import("../run/evaluator.zig");
+const letters = @import("../value/letters.zig");
 const limits = @import("../limits.zig");
 const token_module = @import("token.zig");
 
@@ -330,29 +331,12 @@ const word_bytes: [256]bool = blk: {
     break :blk table;
 };
 
-/// Whether each code point beyond ASCII is a letter of Unicode. The parser has checked that the source is
-/// UTF-8.
+/// Whether each code point beyond ASCII is a letter of Unicode.
 fn is_identifier(text: []const u8) bool {
-    for (text) |byte| {
-        if (byte >= 0x80) break;
-    } else return true;
-    var at: usize = 0;
-    while (at < text.len) {
-        const len = std.unicode.utf8ByteSequenceLength(text[at]) catch return false;
-        const point = stdx.unicode.utf8.decode(text[at..][0..len]);
-        if (point >= 0x80 and !is_letter(point)) return false;
-        at += len;
+    if (characters.is_ascii(text)) return true;
+    var iterator: characters.Iterator = .{ .text = text };
+    while (iterator.next()) |found| {
+        if (found.value >= 0x80 and !letters.is_letter(found.value)) return false;
     }
     return true;
-}
-
-fn is_letter(point: u21) bool {
-    const letters = comptime stdx.unicode.property("L").?;
-    var low: usize = 0;
-    var high: usize = letters.len;
-    while (low < high) {
-        const middle = low + (high - low) / 2;
-        if (letters[middle].hi < point) low = middle + 1 else high = middle;
-    }
-    return low < letters.len and letters[low].lo <= point;
 }

@@ -4,7 +4,7 @@ const arguments_module = @import("../run/arguments.zig");
 const comparison = @import("../value/comparison.zig");
 const evaluator_module = @import("../run/evaluator.zig");
 const integer = @import("../value/integer.zig");
-const iteration = @import("../run/iteration.zig");
+const iteration = @import("../value/iteration.zig");
 const limits = @import("../limits.zig");
 const list_module = @import("../value/list.zig");
 const methods = @import("methods.zig");
@@ -22,8 +22,7 @@ const Value = value_module.Value;
 
 /// The iterable at `index` of the positional arguments.
 fn iterate(evaluator: *Evaluator, arguments: *const Arguments, index: usize) Error!iteration.Iterator {
-    const iterable = arguments.positional[index];
-    if (!iteration.is_iterable(iterable)) return arguments.refuse_type(evaluator, index, "iterable");
+    const iterable = try arguments.iterable(evaluator, index);
     return .init(evaluator, iterable, arguments.name());
 }
 
@@ -103,7 +102,7 @@ pub const functions = struct {
     pub fn list(evaluator: *Evaluator, arguments: *const Arguments) Error!Value {
         try arguments.expect(evaluator, 0, 1);
         const iterable = arguments.optional(0) orelse return list_module.create(&evaluator.heap, &.{});
-        if (!iteration.is_iterable(iterable)) return arguments.refuse_type(evaluator, 0, "iterable");
+        _ = try arguments.iterable(evaluator, 0);
         return .from_object(try collect(evaluator, iterable));
     }
 
@@ -122,8 +121,7 @@ pub const functions = struct {
 
     pub fn reversed(evaluator: *Evaluator, arguments: *const Arguments) Error!Value {
         try arguments.expect(evaluator, 1, 1);
-        const iterable = arguments.positional[0];
-        if (!iteration.is_iterable(iterable)) return arguments.refuse_type(evaluator, 0, "iterable");
+        const iterable = try arguments.iterable(evaluator, 0);
         const elements = try collect(evaluator, iterable);
         std.mem.reverse(Value, elements.slice());
         return .from_object(elements);
@@ -133,7 +131,7 @@ pub const functions = struct {
         try arguments.expect(evaluator, 0, 1);
         const made = try sets.create(evaluator, 0);
         const iterable = arguments.optional(0) orelse return .from_object(made);
-        if (!iteration.is_iterable(iterable)) return arguments.refuse_type(evaluator, 0, "iterable");
+        _ = try arguments.iterable(evaluator, 0);
         try sets.add_all(evaluator, made, iterable, "set");
         return .from_object(made);
     }
@@ -156,7 +154,7 @@ pub const functions = struct {
         try arguments.expect(evaluator, 0, 1);
         const iterable = arguments.optional(0) orelse return .from_object(try evaluator.heap.new_tuple(&.{}));
         if (iterable.is_kind(.tuple)) return iterable;
-        if (!iteration.is_iterable(iterable)) return arguments.refuse_type(evaluator, 0, "iterable");
+        _ = try arguments.iterable(evaluator, 0);
         if (iteration.slice_of(iterable)) |items| return .from_object(try evaluator.heap.new_tuple(items));
         var iterator: iteration.Iterator = try .init(evaluator, iterable, "tuple");
         defer iterator.end();

@@ -1,7 +1,7 @@
 //! The methods of a set.
 const arguments_module = @import("../run/arguments.zig");
 const evaluator_module = @import("../run/evaluator.zig");
-const iteration = @import("../run/iteration.zig");
+const iteration = @import("../value/iteration.zig");
 const keys = @import("../value/keys.zig");
 const object = @import("../value/object.zig");
 const sets = @import("../value/sets.zig");
@@ -21,8 +21,7 @@ inline fn receiver(arguments: *const Arguments) *Set {
 /// The one argument as a set.
 fn other_set(evaluator: *Evaluator, arguments: *const Arguments) Error!*Set {
     try arguments.expect(evaluator, 1, 1);
-    const iterable = arguments.positional[0];
-    if (!iteration.is_iterable(iterable)) return arguments.refuse_type(evaluator, 0, "iterable");
+    const iterable = try arguments.iterable(evaluator, 0);
     return sets.from_iterable(evaluator, iterable, arguments.name());
 }
 
@@ -76,7 +75,7 @@ pub const methods = struct {
 
     pub fn issuperset(evaluator: *Evaluator, arguments: *const Arguments) Error!Value {
         try arguments.expect(evaluator, 1, 1);
-        var iterator: iteration.Iterator = try .init(evaluator, arguments.positional[0], "issuperset: for parameter 1");
+        var iterator: iteration.Iterator = try .init(evaluator, try arguments.iterable(evaluator, 0), "issuperset");
         defer iterator.end();
         while (try iterator.next()) |element| {
             if (try keys.get(evaluator, &receiver(arguments).table, element) == null) return .false;
@@ -122,10 +121,7 @@ fn add_arguments(evaluator: *Evaluator, set: *Set, arguments: *const Arguments) 
     for (arguments.positional, 1..) |iterable, number| {
         if (!iteration.is_iterable(iterable)) return evaluator.fail("{s}: argument #{d} is not iterable: {s}", .{ arguments.name(), number, iterable.type_name() });
         if (iterable.as(Set)) |other| {
-            // A set that gets its own elements stays as it is, and a loop over it here cannot see a change.
-            for (other.table.all()) |entry| {
-                if (entry.key != .unbound) try keys.put_hashed(evaluator, &set.table, entry.hash, entry.key, .none);
-            }
+            try keys.put_all(evaluator, &set.table, &other.table);
         } else try sets.add_all(evaluator, set, iterable, arguments.name());
     }
 }

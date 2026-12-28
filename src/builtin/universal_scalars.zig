@@ -6,7 +6,7 @@ const characters = @import("../value/characters.zig");
 const evaluator_module = @import("../run/evaluator.zig");
 const integer = @import("../value/integer.zig");
 const interpolation = @import("interpolation.zig");
-const iteration = @import("../run/iteration.zig");
+const iteration = @import("../value/iteration.zig");
 const letters = @import("../value/letters.zig");
 const limits = @import("../limits.zig");
 const object = @import("../value/object.zig");
@@ -46,9 +46,7 @@ pub const functions = struct {
             return .from_object(try builder.finish_bytes());
         }
         if (!iteration.is_iterable(value)) return evaluator.fail("bytes: got {s}, want string, bytes, or iterable of ints", .{value.type_name()});
-        const len = iteration.count(value).?;
-        if (len > limits.string_bytes_max) return error.HeapFull;
-        const result = try evaluator.heap.create(object.Bytes, len, .{ .len = @intCast(len) });
+        const result = try evaluator.heap.new_bytes_buffer(iteration.count(value).?);
         var iterator: iteration.Iterator = try .init(evaluator, value, "bytes");
         defer iterator.end();
         for (@constCast(result.text()), 0..) |*byte, index| {
@@ -72,7 +70,7 @@ pub const functions = struct {
         if (number > 0x10ffff) return evaluator.fail("chr: Unicode code point U+{X} out of range (>0x10FFFF)", .{@as(u64, @intCast(number))});
         if (number < 0x80) return characters.one_byte(@intCast(number));
         var builder: TextBuilder = .init(&evaluator.heap);
-        try interpolation.append_code_point(&builder, @intCast(number));
+        try builder.append_code_point(@intCast(number));
         return .from_object(try builder.finish());
     }
 
@@ -198,22 +196,15 @@ fn write_all(builder: *TextBuilder, evaluator: *Evaluator, arguments: *const Arg
 
 /// Writes the text with U+FFFD in place of each byte that belongs to no code point.
 fn append_repaired(builder: *TextBuilder, text: []const u8) TextBuilder.Error!void {
-    var at: usize = 0;
-    while (at < text.len) {
-        const found = characters.first_code_point(text[at..]);
-        const is_valid = found.value != std.unicode.replacement_character;
-        try builder.append(if (is_valid) text[at..][0..found.len] else "\u{fffd}");
-        at += found.len;
-    }
+    var iterator: characters.Iterator = .{ .text = text };
+    while (iterator.next()) |found| try builder.append_code_point(found.value);
 }
 
 /// The `hashCode` of Java, over UTF-16.
 fn hash_java(text: []const u8) i32 {
     var state: i32 = 0;
-    var at: usize = 0;
-    while (at < text.len) {
-        const found = characters.first_code_point(text[at..]);
-        at += found.len;
+    var iterator: characters.Iterator = .{ .text = text };
+    while (iterator.next()) |found| {
         const offset = found.value -% 0x10000;
         const is_pair = found.value > 0xffff;
         if (is_pair) state = state *% 31 +% (0xd800 + @as(i32, offset >> 10));
@@ -258,29 +249,28 @@ fn parse_integer(evaluator: *Evaluator, text: []const u8, base_value: Value) Err
 
 const Literal = struct { digits: []const u8, base: u8, is_negative: bool, is_valid: bool = true };
 
-/// Zero when no base has the letter.
-fn base_of_prefix(letter: u8) u8 {
-    return switch (std.ascii.toLower(letter)) {
-        'o' => 8,
-        'x' => 16,
-        'b' => 2,
-        else => 0,
-    };
-}
-
 /// Takes the sign and the prefix, such as `0x`, from the text. Base zero stands for that of the prefix.
 fn read_prefix(text: []const u8, base: u8) Literal {
     const has_sign = text.len > 0 and (text[0] == '+' or text[0] == '-');
     const digits = if (has_sign) text[1..] else text;
-    var literal: Literal = .{ .digits = digits, .base = if (base == 0) 10 else base, .is_negative = has_sign and text[0] == '-' };
-    if (digits.len < 2 or digits[0] != '0') return literal;
-    const prefix_base = if (digits.len == 2) 0 else base_of_prefix(digits[1]);
-    if (prefix_base != 0 and (base == 0 or base == prefix_base)) {
-        literal.digits = digits[2..];
-        literal.base = prefix_base;
-    } else if (base == 0) {
-        // `010` would be an octal number in other languages, so only zeros may follow a zero.
-        literal.is_valid = std.mem.findNone(u8, digits, "0") == null;
+    const is_negative = has_sign and text[0] == '-';
+    if (base_of(digits)) |known| {
+        if (base == 0 or base == known) return .{ .digits = digits[2..], .base = known, .is_negative = is_negative };
     }
-    return literal;
+    return .{
+        .digits = digits,
+        .base = if (base == 0) 10 else base,
+        .is_negative = is_negative,
+        // `010` would be an octal number in other languages, so only zeros may follow a zero.
+        .is_valid = base != 0 or !is_zero_padded(digits),
+    };
+}
+
+/// The base that the prefix gives, when digits follow it.
+fn base_of(digits: []const u8) ?u8 {
+    return if (digits.len > 2 and digits[0] == '0') integer.base_of_prefix(digits[1]) else null;
+}
+
+fn is_zero_padded(digits: []const u8) bool {
+    return digits.len >= 2 and digits[0] == '0' and std.mem.findNone(u8, digits, "0") != null;
 }

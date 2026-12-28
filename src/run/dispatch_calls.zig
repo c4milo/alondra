@@ -11,7 +11,7 @@ const evaluator_module = @import("evaluator.zig");
 const function_call = @import("function_call.zig");
 const instruction_module = @import("../compile/instruction.zig");
 const integer = @import("../value/integer.zig");
-const iteration = @import("iteration.zig");
+const iteration = @import("../value/iteration.zig");
 const methods = @import("../builtin/methods.zig");
 const object = @import("../value/object.zig");
 const value_module = @import("../value/value.zig");
@@ -53,7 +53,7 @@ pub const handlers = struct {
         const receiver = registers + ip[0].b;
         const name: MethodName = @bitCast(ip[1]);
         const method = methods.find(receiver[0].kind(), name.method) orelse return dispatch.leave_to(call_attribute, ip, registers, constants, evaluator);
-        evaluator.stack_top = registers + evaluator.frame[0].code.registers_len;
+        evaluator.stack_top = free_registers(evaluator, registers);
         const arguments: Arguments = .{ .function = method, .receiver = receiver[0], .positional = receiver[1..][0..ip[0].c] };
         registers[ip[0].a] = method.call(evaluator, &arguments) catch |err| return dispatch.fail(err, ip, registers, evaluator);
         return dispatch.go(ip + 2, registers, constants, evaluator);
@@ -62,9 +62,13 @@ pub const handlers = struct {
     pub fn call_method_shape(ip: [*]const Instruction, registers: [*]Value, constants: [*]const Value, evaluator: *Evaluator) Status {
         const name: MethodName = @bitCast(ip[1]);
         const shape: CallShape = @bitCast(ip[2]);
-        const function = attributes.get(evaluator, registers[ip[0].b], constants[name.name].cast(object.String)) catch |err|
-            return dispatch.fail(err, ip, registers, evaluator);
-        return call_general(function, shape, 3, ip, registers, constants, evaluator);
+        const receiver = registers[ip[0].b];
+        const method = methods.find(receiver.kind(), name.method) orelse {
+            const function = get_attribute(ip, registers, constants[name.name], evaluator) catch |err| return dispatch.fail(err, ip, registers, evaluator);
+            return call_general(function, shape, 3, ip, registers, constants, evaluator);
+        };
+        registers[ip[0].a] = call_known(evaluator, method, shape, ip, registers, constants) catch |err| return dispatch.fail(err, ip, registers, evaluator);
+        return dispatch.go(ip + 3, registers, constants, evaluator);
     }
 
     pub fn length(ip: [*]const Instruction, registers: [*]Value, constants: [*]const Value, evaluator: *Evaluator) Status {
@@ -98,6 +102,12 @@ pub const handlers = struct {
     }
 };
 
+/// The registers above those of the running function. `stack_top` must be there before code outside the
+/// loop runs, because that code can call a function.
+pub inline fn free_registers(evaluator: *const Evaluator, registers: [*]Value) [*]Value {
+    return registers + evaluator.frame[0].code.registers_len;
+}
+
 pub inline fn clear_variables(code: *const code_module.Code, base: [*]Value) void {
     for (base[code.cleared_start..code.cleared_end]) |*register| register.* = .unbound;
 }
@@ -112,7 +122,7 @@ fn refuse_entry(ip: [*]const Instruction, registers: [*]Value, constants: [*]con
 fn call_builtin(ip: [*]const Instruction, registers: [*]Value, constants: [*]const Value, evaluator: *Evaluator) Status {
     const function = registers + ip[0].b;
     const builtin = function[0].as(object.Builtin) orelse return dispatch.leave_to(call_other, ip, registers, constants, evaluator);
-    evaluator.stack_top = registers + evaluator.frame[0].code.registers_len;
+    evaluator.stack_top = free_registers(evaluator, registers);
     const arguments: Arguments = .{ .function = builtin, .positional = function[1..][0..ip[0].c] };
     return dispatch.finish(builtin.call(evaluator, &arguments), ip, registers, constants, evaluator);
 }
@@ -126,9 +136,27 @@ fn call_other(ip: [*]const Instruction, registers: [*]Value, constants: [*]const
 /// A method call whose receiver has no such built-in method, but perhaps an attribute with a function.
 fn call_attribute(ip: [*]const Instruction, registers: [*]Value, constants: [*]const Value, evaluator: *Evaluator) Status {
     const name: MethodName = @bitCast(ip[1]);
-    const function = attributes.get(evaluator, registers[ip[0].b], constants[name.name].cast(object.String)) catch |err|
-        return dispatch.fail(err, ip, registers, evaluator);
+    const function = get_attribute(ip, registers, constants[name.name], evaluator) catch |err| return dispatch.fail(err, ip, registers, evaluator);
     return call_general(function, no_shape, 2, ip, registers, constants, evaluator);
+}
+
+/// The attribute of the receiver in register b. The host can compute it, and call functions meanwhile.
+fn get_attribute(ip: [*]const Instruction, registers: [*]Value, name: Value, evaluator: *Evaluator) Error!Value {
+    evaluator.stack_top = free_registers(evaluator, registers);
+    return attributes.get(evaluator, registers[ip[0].b], name.cast(object.String));
+}
+
+/// Calls the method of a built-in type with more than positional arguments.
+fn call_known(evaluator: *Evaluator, method: *const object.Builtin, shape: CallShape, ip: [*]const Instruction, registers: [*]Value, constants: [*]const Value) Error!Value {
+    evaluator.stack_top = free_registers(evaluator, registers);
+    const given = try function_call.gather(evaluator, registers + ip[0].b + 1, ip[0].c, shape, constants);
+    return method.call(evaluator, &.{
+        .function = method,
+        .receiver = registers[ip[0].b],
+        .positional = given.positional,
+        .names = given.names,
+        .named = given.named,
+    });
 }
 
 /// Every call that has no handler of its own. `len` is the number of the words of the instruction.
@@ -140,7 +168,7 @@ inline fn call_general(function: Value, shape: CallShape, len: usize, ip: [*]con
 
 /// Runs a built-in function and gives null, or enters a Starlark one, whose registers start at `stack_top`.
 fn begin_general(evaluator: *Evaluator, function: Value, shape: CallShape, len: usize, ip: [*]const Instruction, registers: [*]Value, constants: [*]const Value) Error!?*code_module.Code {
-    evaluator.stack_top = registers + evaluator.frame[0].code.registers_len;
+    evaluator.stack_top = free_registers(evaluator, registers);
     const given = try function_call.gather(evaluator, registers + ip[0].b + 1, ip[0].c, shape, constants);
     const starlark = function.as(object.Function) orelse {
         registers[ip[0].a] = try function_call.call_value(evaluator, function, given);

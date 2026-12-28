@@ -1,9 +1,10 @@
 //! The handlers that make lists, tuples and dicts, and that read and change the parts of a value.
 const std = @import("std");
 const attributes = @import("attributes.zig");
+const dispatch_calls = @import("dispatch_calls.zig");
 const dispatch = @import("dispatch.zig");
 const evaluator_module = @import("evaluator.zig");
-const iteration = @import("iteration.zig");
+const iteration = @import("../value/iteration.zig");
 const keys = @import("../value/keys.zig");
 const list_module = @import("../value/list.zig");
 const object = @import("../value/object.zig");
@@ -73,6 +74,7 @@ pub const handlers = struct {
 
     pub fn attribute(ip: [*]const Instruction, registers: [*]Value, constants: [*]const Value, evaluator: *Evaluator) Status {
         const name = constants[ip[0].c].cast(object.String);
+        evaluator.stack_top = dispatch_calls.free_registers(evaluator, registers);
         return dispatch.finish(attributes.get(evaluator, registers[ip[0].b], name), ip, registers, constants, evaluator);
     }
 

@@ -137,8 +137,6 @@ pub const Operation = enum(u8) {
     make_function,
     @"return",
     return_none,
-
-    pub const count = @typeInfo(Operation).@"enum".fields.len;
 };
 
 /// An iterable, a position and a limit.
@@ -168,10 +166,7 @@ pub const CallShape = packed struct(u64) {
     named_len: u16,
     has_rest: bool,
     has_options: bool,
-    /// The number of the method, for `call_method_shape`.
-    method: u8 = 0,
-    /// The rest of the bits.
-    padding: u6 = 0,
+    padding: u14 = 0,
 };
 
 /// The second word of a `call_method`.

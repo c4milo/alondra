@@ -111,6 +111,16 @@ pub fn calculate(evaluator: *Evaluator, comptime operation: Operation, left: Val
     return result.finish(evaluator);
 }
 
+/// The base that a letter after a leading zero stands for, as in `0x1f`.
+pub fn base_of_prefix(letter: u8) ?u8 {
+    return switch (std.ascii.toLower(letter)) {
+        'x' => 16,
+        'o' => 8,
+        'b' => 2,
+        else => null,
+    };
+}
+
 /// Zig 0.16 leaves limbs of the result unwritten when one operand is negative and longer than the other,
 /// unless the result starts as the longer one.
 fn bit_or(result: *Mutable, a: Const, b: Const) void {

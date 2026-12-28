@@ -59,7 +59,7 @@ fn is_integer_equal(left: Value, right: f64) bool {
     return !std.math.isNan(right) and integer.order_f64(left, right) == .eq;
 }
 
-pub fn is_string_equal(left: *object.String, right: *object.String) bool {
+fn is_string_equal(left: *object.String, right: *object.String) bool {
     if (left.len != right.len) return false;
     // Two known hashes that differ settle it. One that is not known costs more than the compare.
     const left_hash = @atomicLoad(u32, &left.hash, .monotonic);
@@ -227,8 +227,8 @@ fn order_slices(evaluator: *Evaluator, operator: Operator, left: []const Value, 
 pub fn contains(evaluator: *Evaluator, container: Value, item: Value) Error!bool {
     if (!container.is_object()) return no_membership(evaluator, container, item);
     return switch (container.header().kind) {
-        .list => in_slice(evaluator, container.cast(object.List).slice(), item),
-        .tuple => in_slice(evaluator, container.cast(object.Tuple).slice(), item),
+        .list => try find_in_slice(evaluator, container.cast(object.List).slice(), item) != null,
+        .tuple => try find_in_slice(evaluator, container.cast(object.Tuple).slice(), item) != null,
         .dict => try keys.get(evaluator, &container.cast(object.Dict).table, item) != null,
         .set => try keys.get(evaluator, &container.cast(object.Set).table, item) != null,
         .string => in_string(evaluator, container.cast(object.String).text(), item),
@@ -242,12 +242,13 @@ fn no_membership(evaluator: *Evaluator, container: Value, item: Value) Error {
     return evaluator.fail("unknown binary op: {s} in {s}", .{ item.type_name(), container.type_name() });
 }
 
-fn in_slice(evaluator: *Evaluator, items: []const Value, item: Value) Error!bool {
+/// The index of the first element that equals `item`, or null.
+pub fn find_in_slice(evaluator: *Evaluator, items: []const Value, item: Value) Error!?usize {
     try evaluator.spend(items.len);
-    for (items) |other| {
-        if (try is_equal(evaluator, other, item)) return true;
+    for (items, 0..) |other, index| {
+        if (try is_equal(evaluator, other, item)) return index;
     }
-    return false;
+    return null;
 }
 
 fn in_string(evaluator: *Evaluator, text: []const u8, item: Value) Error!bool {

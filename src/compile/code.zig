@@ -1,7 +1,7 @@
 //! What the compiler makes of one function: its instructions and what they need.
 const std = @import("std");
 const instruction_module = @import("instruction.zig");
-const iteration = @import("../run/iteration.zig");
+const iteration = @import("../value/iteration.zig");
 const object = @import("../value/object.zig");
 const value_module = @import("../value/value.zig");
 

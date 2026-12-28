@@ -1,6 +1,6 @@
 //! Values as text: what `repr` and `str` give, and what a failure shows.
 const std = @import("std");
-const evaluator_module = @import("../run/evaluator.zig");
+const characters = @import("characters.zig");
 const float_text = @import("float_text.zig");
 const integer = @import("integer.zig");
 const letters = @import("letters.zig");
@@ -34,7 +34,7 @@ pub fn write(builder: *TextBuilder, value: Value) Error!void {
 }
 
 fn write_inside(builder: *TextBuilder, value: Value, outer: ?*const Outer) Error!void {
-    if (value.is_small()) return builder.print("{d}", .{value.small()});
+    if (value.is_small()) return write_small(builder, value.small(), 10, .lower);
     switch (value.kind()) {
         .none => try builder.append("None"),
         .boolean => try builder.append(if (value == .true) "True" else "False"),
@@ -64,19 +64,9 @@ pub fn write_integer(builder: *TextBuilder, value: Value, base: u8, case: std.fm
 }
 
 fn write_small(builder: *TextBuilder, number: i64, base: u8, case: std.fmt.Case) Error!void {
-    const alphabet = if (case == .upper) "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ" else "0123456789abcdefghijklmnopqrstuvwxyz";
-    // In base 2, a digit is one bit.
-    var digits: [64]u8 = undefined;
-    var at = digits.len;
-    var rest = @abs(number);
-    for (0..digits.len) |_| {
-        at -= 1;
-        digits[at] = alphabet[@intCast(rest % base)];
-        rest /= base;
-        if (rest == 0) break;
-    }
-    if (number < 0) try builder.append_byte('-');
-    try builder.append(digits[at..]);
+    // In base 2, a digit is one bit, and the sign takes one more byte.
+    var digits: [65]u8 = undefined;
+    try builder.append(digits[0..std.fmt.printInt(&digits, number, base, case, .{})]);
 }
 
 /// The integer part of a finite float, with all its digits.
@@ -229,20 +219,17 @@ fn write_escaped(builder: *TextBuilder, text: []const u8) Error!usize {
         try write_escaped_ascii(builder, byte);
         return 1;
     }
-    const len = std.unicode.utf8ByteSequenceLength(byte) catch 1;
-    const code_point = if (len > 1 and len <= text.len) std.unicode.utf8Decode(text[0..len]) catch null else null;
-    const known = code_point orelse {
+    const found = characters.first_code_point(text);
+    if (found.len == 1) {
         try builder.print("\\x{x:0>2}", .{byte});
-        return 1;
-    };
-    if (letters.is_printable(known)) {
-        try builder.append(text[0..len]);
-    } else if (known <= 0xffff) {
-        try builder.print("\\u{x:0>4}", .{known});
+    } else if (letters.is_printable(found.value)) {
+        try builder.append(text[0..found.len]);
+    } else if (found.value <= 0xffff) {
+        try builder.print("\\u{x:0>4}", .{found.value});
     } else {
-        try builder.print("\\U{x:0>8}", .{known});
+        try builder.print("\\U{x:0>8}", .{found.value});
     }
-    return len;
+    return found.len;
 }
 
 fn write_escaped_ascii(builder: *TextBuilder, byte: u8) Error!void {

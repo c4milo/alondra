@@ -97,19 +97,8 @@ fn make_cell(compiler: *Compiler, binding: *const ast.Binding) Error!void {
 fn finish(compiler: *Compiler) Error!*Code {
     const heap = &compiler.evaluator.heap;
     const function = compiler.function;
-    const instructions = try heap.allocate_array(instruction_module.Instruction, compiler.instructions.len);
-    @memcpy(instructions, compiler.instructions.items[0..instructions.len]);
-    const positions = try heap.allocate_array(u32, instructions.len);
-    @memcpy(positions, compiler.positions.items[0..positions.len]);
-    const constants = try heap.allocate_array(Value, compiler.constants.len);
-    @memcpy(constants, compiler.constants.items[0..constants.len]);
-    const children = try heap.allocate_array(*Code, compiler.children.len);
-    @memcpy(children, compiler.children.items[0..children.len]);
     const captured = try heap.allocate_array(*object.String, function.captured.len);
-    for (captured, function.captured.items[0..captured.len]) |*name, binding| name.* = binding.symbol.name;
-    const held_loops = try heap.allocate_array(Code.HeldLoop, compiler.held_loops.len);
-    @memcpy(held_loops, compiler.held_loops.items[0..held_loops.len]);
-
+    for (captured, function.captured.all()) |*name, binding| name.* = binding.symbol.name;
     const shape = count_parameters(function);
     const has_default = try heap.allocate_array(bool, shape.plain);
     fill_defaults(function, has_default);
@@ -118,10 +107,10 @@ fn finish(compiler: *Compiler) Error!*Code {
     code.* = .{
         .name = if (function.symbol) |symbol| symbol.name else try compiler.evaluator.intern(if (compiler.is_file()) "<toplevel>" else "lambda"),
         .module = compiler.module,
-        .instructions = instructions,
-        .positions = positions,
-        .constants = constants,
-        .children = children,
+        .instructions = try compiler.instructions.keep(heap),
+        .positions = try compiler.positions.keep(heap),
+        .constants = try compiler.constants.keep(heap),
+        .children = try compiler.children.keep(heap),
         .parameters_len = shape.plain,
         .positional_len = shape.positional,
         .required_len = shape.required,
@@ -134,7 +123,7 @@ fn finish(compiler: *Compiler) Error!*Code {
         .local_names = try name_locals(compiler),
         .has_default = has_default,
         .captured_names = captured,
-        .held_loops = held_loops,
+        .held_loops = try compiler.held_loops.keep(heap),
     };
     return code;
 }
@@ -190,7 +179,7 @@ pub fn compile_nested(compiler: *Compiler, function: *const ast.Function, target
         try compiler_expression.compile_to(compiler, default, next);
         next += 1;
     }
-    for (function.captured.items[0..function.captured.len]) |binding| {
+    for (function.captured.all()) |binding| {
         try load_cell_itself(compiler, position, binding, next);
         next += 1;
     }

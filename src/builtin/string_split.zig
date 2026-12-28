@@ -112,7 +112,7 @@ pub fn rsplit(evaluator: *Evaluator, arguments: *const Arguments) Error!Value {
 }
 
 /// The bytes at the start of the text that are all white space, or all other characters.
-fn count_run(text: []const u8, is_space: bool) usize {
+pub fn count_run(text: []const u8, is_space: bool) usize {
     var at: usize = 0;
     while (at < text.len) {
         const found = characters.first_code_point(text[at..]);
@@ -122,7 +122,7 @@ fn count_run(text: []const u8, is_space: bool) usize {
     return at;
 }
 
-fn count_run_last(text: []const u8, is_space: bool) usize {
+pub fn count_run_last(text: []const u8, is_space: bool) usize {
     var end = text.len;
     while (end > 0) {
         const found = characters.last_code_point(text[0..end]);

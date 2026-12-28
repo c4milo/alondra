@@ -15,10 +15,16 @@ const Value = value_module.Value;
 const capacity_first = 4;
 
 pub fn create(heap: *Heap, items: []const Value) Heap.Error!Value {
-    const list = try create_with_capacity(heap, items.len);
-    for (list.items[0..items.len], items) |*slot, item| slot.* = item;
-    list.len = @intCast(items.len);
+    const list = try create_buffer(heap, items.len);
+    for (list.slice(), items) |*slot, item| slot.* = item;
     return .from_object(list);
+}
+
+/// A list whose elements the caller writes before any other code sees it.
+pub fn create_buffer(heap: *Heap, len: usize) Heap.Error!*List {
+    const list = try create_with_capacity(heap, len);
+    list.len = list.capacity;
+    return list;
 }
 
 /// An empty list with room for `capacity` elements.

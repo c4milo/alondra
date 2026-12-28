@@ -74,18 +74,20 @@ pub fn resolve(evaluator: *Evaluator, file: ast.File) Error!void {
     const statements = file.function.body.statements;
     try bind_statements(&resolver, 0, statements);
     file.function.globals_len = file.function.locals_len;
-    try resolve_statements(&resolver, statements);
+    for (statements) |statement| {
+        if (statement.data != .load) try resolve_statement(&resolver, statement);
+    }
 }
 
 // The names that a block binds.
 
 fn bind_statements(resolver: *Resolver, mark: usize, statements: []const *Statement) Error!void {
     for (statements) |statement| switch (statement.data) {
-        .assign => |assign| try bind_target(resolver, mark, assign.target),
-        .augment => |augment| try bind_target(resolver, mark, augment.target),
+        .assign => |assign| try bind_target(resolver, mark, .statement, assign.target),
+        .augment => |augment| try bind_target(resolver, mark, .statement, augment.target),
         .def => |function| function.binding = try bind_name(resolver, mark, function.symbol.?, function.position),
         .@"for" => |loop| {
-            try bind_target(resolver, mark, loop.target);
+            try bind_target(resolver, mark, .statement, loop.target);
             try bind_statements(resolver, mark, loop.body);
         },
         .@"if" => |branch| {
@@ -103,10 +105,14 @@ fn bind_statements(resolver: *Resolver, mark: usize, statements: []const *Statem
     };
 }
 
-fn bind_target(resolver: *Resolver, mark: usize, target: *const Expression) Error!void {
+/// The variables of a comprehension are local ones, also at the top of a file.
+fn bind_target(resolver: *Resolver, mark: usize, owner: enum { statement, comprehension }, target: *const Expression) Error!void {
     switch (target.data) {
-        .identifier => |identifier| _ = try bind_name(resolver, mark, identifier.symbol, target.position),
-        .tuple, .list => |items| for (items) |item| try bind_target(resolver, mark, item),
+        .identifier => |identifier| _ = switch (owner) {
+            .statement => try bind_name(resolver, mark, identifier.symbol, target.position),
+            .comprehension => try resolver.bind(mark, identifier.symbol, target.position, .local),
+        },
+        .tuple, .list => |items| for (items) |item| try bind_target(resolver, mark, owner, item),
         .index, .dot => {},
         else => return resolver.fail(target.position, "can't assign to {s}", .{describe(target)}),
     }
@@ -175,9 +181,8 @@ fn resolve_statement(resolver: *Resolver, statement: *Statement) Error!void {
             try resolve_statements(resolver, loop.body);
             resolver.loops -= 1;
         },
-        .load => {
-            if (!is_top_statement(resolver, statement)) return resolver.fail(statement.position, "load statement within a {s}", .{block_name(resolver)});
-        },
+        // `resolve` leaves out the ones at the top.
+        .load => return resolver.fail(statement.position, "load statement within a {s}", .{block_name(resolver)}),
         .@"break", .@"continue" => if (resolver.loops == 0) return resolver.fail(statement.position, "{t} not in a loop", .{statement.data}),
         .pass => {},
     }
@@ -192,14 +197,6 @@ fn check_top_level(resolver: *Resolver, position: u32, what: []const u8) Error!v
 fn block_name(resolver: *const Resolver) []const u8 {
     if (resolver.loops > 0) return "loop";
     return if (resolver.is_file()) "conditional" else "function";
-}
-
-fn is_top_statement(resolver: *const Resolver, statement: *const Statement) bool {
-    if (!resolver.is_file()) return false;
-    for (resolver.function.body.statements) |other| {
-        if (other == statement) return true;
-    }
-    return false;
 }
 
 fn resolve_function(resolver: *Resolver, function: *Function) Error!void {
@@ -286,7 +283,7 @@ fn resolve_comprehension(resolver: *Resolver, comprehension: *ast.Comprehension)
     try resolve_expression(resolver, comprehension.clauses[0].loop.iterable);
     const mark = resolver.bindings.len;
     for (comprehension.clauses) |clause| switch (clause) {
-        .loop => |loop| try bind_loop_target(resolver, mark, loop.target),
+        .loop => |loop| try bind_target(resolver, mark, .comprehension, loop.target),
         .condition => {},
     };
     const own = resolver.bindings.items[mark..resolver.bindings.len];
@@ -304,16 +301,6 @@ fn resolve_comprehension(resolver: *Resolver, comprehension: *ast.Comprehension)
     resolver.end_block(mark);
 }
 
-/// As `bind_target`, but the variables are local ones, also at the top of a file.
-fn bind_loop_target(resolver: *Resolver, mark: usize, target: *const Expression) Error!void {
-    switch (target.data) {
-        .identifier => |identifier| _ = try resolver.bind(mark, identifier.symbol, target.position, .local),
-        .tuple, .list => |items| for (items) |item| try bind_loop_target(resolver, mark, item),
-        .index, .dot => {},
-        else => return resolver.fail(target.position, "can't assign to {s}", .{describe(target)}),
-    }
-}
-
 fn find_binding(resolver: *Resolver, position: u32, symbol: *Symbol) Error!*Binding {
     const binding = symbol.binding orelse return find_predeclared(resolver, position, symbol);
     if (binding.kind == .local and binding.owner != resolver.function) try capture(resolver, binding);
@@ -325,7 +312,7 @@ fn capture(resolver: *Resolver, binding: *Binding) Error!void {
     binding.is_captured = true;
     var function = resolver.function;
     while (function != binding.owner.?) : (function = function.parent.?) {
-        const known = function.captured.items[0..function.captured.len];
+        const known = function.captured.all();
         if (std.mem.findScalar(*Binding, known, binding) != null) return;
         if (known.len == limits.parameters_max) return resolver.fail(binding.position, "a function shares more than {d} variables", .{limits.parameters_max});
         try function.captured.push(&resolver.evaluator.heap, binding);
@@ -349,7 +336,7 @@ fn find_predeclared(resolver: *Resolver, position: u32, symbol: *Symbol) Error!*
 fn refuse_undefined(resolver: *Resolver, position: u32, symbol: *const Symbol) Error {
     const text = symbol.text();
     var nearest: evaluator_module.Nearest = .init(text);
-    for (resolver.bindings.items[0..resolver.bindings.len]) |binding| nearest.consider(binding.symbol.text());
+    for (resolver.bindings.all()) |binding| nearest.consider(binding.symbol.text());
     resolver.evaluator.consider_predeclared(&nearest);
     if (nearest.found) |near| return resolver.fail(position, "undefined: {s} (did you mean {s}?)", .{ text, near });
     return resolver.fail(position, "undefined: {s}", .{text});

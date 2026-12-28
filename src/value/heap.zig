@@ -119,10 +119,15 @@ pub const Heap = struct {
     }
 
     pub fn new_bytes(heap: *Heap, text: []const u8) Error!*object.Bytes {
-        if (text.len > limits.string_bytes_max) return error.HeapFull;
-        const bytes = try heap.create(object.Bytes, text.len, .{ .len = @intCast(text.len) });
+        const bytes = try heap.new_bytes_buffer(text.len);
         @memcpy(@constCast(bytes.text()), text);
         return bytes;
+    }
+
+    /// As `new_string_buffer`, for a bytes value.
+    pub fn new_bytes_buffer(heap: *Heap, len: usize) Error!*object.Bytes {
+        if (len > limits.string_bytes_max) return error.HeapFull;
+        return heap.create(object.Bytes, len, .{ .len = @intCast(len) });
     }
 
     pub fn new_float(heap: *Heap, number: f64) Error!Value {

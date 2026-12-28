@@ -1,7 +1,7 @@
 //! The methods of a dict.
 const arguments_module = @import("../run/arguments.zig");
 const evaluator_module = @import("../run/evaluator.zig");
-const iteration = @import("../run/iteration.zig");
+const iteration = @import("../value/iteration.zig");
 const keys_module = @import("../value/keys.zig");
 const list_module = @import("../value/list.zig");
 const object = @import("../value/object.zig");
@@ -32,27 +32,11 @@ pub const methods = struct {
     }
 
     pub fn items(evaluator: *Evaluator, arguments: *const Arguments) Error!Value {
-        try arguments.expect(evaluator, 0, 0);
-        const table = &receiver(arguments).table;
-        const list = try list_module.create_with_capacity(&evaluator.heap, table.count);
-        for (table.all()) |entry| {
-            if (entry.key == .unbound) continue;
-            const pair = try evaluator.heap.new_tuple_buffer(2);
-            pair.slice()[0] = entry.key;
-            pair.slice()[1] = entry.value;
-            try list_module.append(&evaluator.heap, list, .from_object(pair));
-        }
-        return .from_object(list);
+        return list_entries(evaluator, arguments, .pair);
     }
 
     pub fn keys(evaluator: *Evaluator, arguments: *const Arguments) Error!Value {
-        try arguments.expect(evaluator, 0, 0);
-        const table = &receiver(arguments).table;
-        const list = try list_module.create_with_capacity(&evaluator.heap, table.count);
-        for (table.all()) |entry| {
-            if (entry.key != .unbound) try list_module.append(&evaluator.heap, list, entry.key);
-        }
-        return .from_object(list);
+        return list_entries(evaluator, arguments, .key);
     }
 
     pub fn pop(evaluator: *Evaluator, arguments: *const Arguments) Error!Value {
@@ -98,15 +82,25 @@ pub const methods = struct {
     }
 
     pub fn values(evaluator: *Evaluator, arguments: *const Arguments) Error!Value {
-        try arguments.expect(evaluator, 0, 0);
-        const table = &receiver(arguments).table;
-        const list = try list_module.create_with_capacity(&evaluator.heap, table.count);
-        for (table.all()) |entry| {
-            if (entry.key != .unbound) try list_module.append(&evaluator.heap, list, entry.value);
-        }
-        return .from_object(list);
+        return list_entries(evaluator, arguments, .value);
     }
 };
+
+fn list_entries(evaluator: *Evaluator, arguments: *const Arguments, comptime part: enum { key, value, pair }) Error!Value {
+    try arguments.expect(evaluator, 0, 0);
+    const heap = &evaluator.heap;
+    const table = &receiver(arguments).table;
+    const list = try list_module.create_with_capacity(heap, table.count);
+    for (table.all()) |entry| {
+        if (entry.key == .unbound) continue;
+        try list_module.append(heap, list, switch (part) {
+            .key => entry.key,
+            .value => entry.value,
+            .pair => .from_object(try heap.new_tuple(&.{ entry.key, entry.value })),
+        });
+    }
+    return .from_object(list);
+}
 
 /// Adds what `dict(…)` and `update(…)` take: a dict or an iterable of pairs, and named arguments.
 pub fn update_dict(evaluator: *Evaluator, dict: *object.Dict, arguments: *const Arguments) Error!void {
@@ -118,12 +112,7 @@ pub fn update_dict(evaluator: *Evaluator, dict: *object.Dict, arguments: *const 
 }
 
 fn add_source(evaluator: *Evaluator, dict: *object.Dict, source: Value, name: []const u8) Error!void {
-    if (source.as(object.Dict)) |other| {
-        for (other.table.all()) |entry| {
-            if (entry.key != .unbound) try keys_module.put_hashed(evaluator, &dict.table, entry.hash, entry.key, entry.value);
-        }
-        return;
-    }
+    if (source.as(object.Dict)) |other| return keys_module.put_all(evaluator, &dict.table, &other.table);
     var iterator: iteration.Iterator = try .init(evaluator, source, name);
     defer iterator.end();
     var index: usize = 0;

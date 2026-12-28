@@ -2,7 +2,7 @@
 const arguments_module = @import("../run/arguments.zig");
 const comparison = @import("../value/comparison.zig");
 const evaluator_module = @import("../run/evaluator.zig");
-const iteration = @import("../run/iteration.zig");
+const iteration = @import("../value/iteration.zig");
 const list_module = @import("../value/list.zig");
 const object = @import("../value/object.zig");
 const operators = @import("../run/operators.zig");
@@ -35,8 +35,7 @@ pub const methods = struct {
 
     pub fn extend(evaluator: *Evaluator, arguments: *const Arguments) Error!Value {
         try arguments.expect(evaluator, 1, 1);
-        const iterable = arguments.positional[0];
-        if (!iteration.is_iterable(iterable)) return arguments.refuse_type(evaluator, 0, "iterable");
+        const iterable = try arguments.iterable(evaluator, 0);
         try list_module.check_mutable(evaluator, receiver(arguments), "extend");
         try operators.extend(evaluator, receiver(arguments), iterable);
         return .none;
@@ -46,10 +45,8 @@ pub const methods = struct {
         try arguments.expect(evaluator, 1, 3);
         const list = receiver(arguments);
         const start, const end = try arguments.bounds(evaluator, 1, list.len);
-        for (list.items[start..end], start..) |item, position| {
-            if (try comparison.is_equal(evaluator, item, arguments.positional[0])) return .from_small(@intCast(position));
-        }
-        return evaluator.fail("index: value not in list", .{});
+        const found = try comparison.find_in_slice(evaluator, list.items[start..end], arguments.positional[0]);
+        return .from_small(@intCast(start + (found orelse return evaluator.fail("index: value not in list", .{}))));
     }
 
     pub fn insert(evaluator: *Evaluator, arguments: *const Arguments) Error!Value {
@@ -79,11 +76,8 @@ pub const methods = struct {
         try arguments.expect(evaluator, 1, 1);
         const list = receiver(arguments);
         try list_module.check_mutable(evaluator, list, "remove from");
-        for (list.slice(), 0..) |item, position| {
-            if (!try comparison.is_equal(evaluator, item, arguments.positional[0])) continue;
-            _ = list_module.remove(list, position);
-            return .none;
-        }
-        return evaluator.fail("remove: element not found", .{});
+        const found = try comparison.find_in_slice(evaluator, list.slice(), arguments.positional[0]);
+        _ = list_module.remove(list, found orelse return evaluator.fail("remove: element not found", .{}));
+        return .none;
     }
 };

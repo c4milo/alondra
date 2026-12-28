@@ -235,3 +235,30 @@ test "a file can have the line ends of Windows" {
     const module = try evaluator.evaluate("test.star", "x = 'abc\\\r\ndef'\r\nif_true = 1 + \\\r\n    1\r\n");
     try expect_string("abcdef", module.get("x").?.text().?);
 }
+
+/// An attribute whose value a function of the file computes.
+fn call_back(evaluator: *Evaluator, context: *anyopaque, name: []const u8) alondra.Error!?Value {
+    if (!std.mem.eql(u8, name, "total")) return null;
+    const function: *const Value = @ptrCast(@alignCast(context));
+    return try evaluator.call(function.*, &.{ .from_small(20), .from_small(22) });
+}
+
+test "an attribute of the host can call a function of the file" {
+    var fixture: Fixture = .{};
+    const evaluator = try fixture.init(.{});
+    defer fixture.deinit();
+    const module = try evaluator.evaluate("test.star",
+        \\def add(a, b):
+        \\    c = a + b
+        \\    return c
+        \\def use(ledger):
+        \\    x, y, z = 1, 2, 3
+        \\    first = ledger.total
+        \\    return [x, y, z, first, ledger.total]
+    );
+    var function = module.get("add").?;
+    const interface: alondra.object.Native.Interface = .{ .type_name = "ledger", .attribute = call_back };
+    const ledger = try evaluator.heap.create(alondra.object.Native, 0, .{ .interface = &interface, .pointer = &function });
+    const result = try evaluator.call(module.get("use").?, &.{.from_object(ledger)});
+    try expect_string("[1, 2, 3, 42, 42]", try evaluator.representation_of(result));
+}

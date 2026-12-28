@@ -1,6 +1,7 @@
 //! The arguments of one call of a function that Zig implements, and the checks that such functions share.
 const std = @import("std");
 const evaluator_module = @import("evaluator.zig");
+const iteration = @import("../value/iteration.zig");
 const object = @import("../value/object.zig");
 const subscript = @import("subscript.zig");
 const value_module = @import("../value/value.zig");
@@ -87,6 +88,12 @@ pub const Arguments = struct {
         if (argument.is_small()) return argument.small();
         if (argument.kind() != .integer) return arguments.refuse_type(evaluator, index, "int");
         return evaluator.fail("{s}: for parameter {d}: the integer is out of range", .{ arguments.name(), index + 1 });
+    }
+
+    /// The value at `index` of the positional arguments, when a loop can go through it.
+    pub fn iterable(arguments: *const Arguments, evaluator: *Evaluator, index: usize) Error!Value {
+        const argument = arguments.positional[index];
+        return if (iteration.is_iterable(argument)) argument else arguments.refuse_type(evaluator, index, "iterable");
     }
 
     /// The Boolean at `index` of the positional arguments, or false when the call has none.

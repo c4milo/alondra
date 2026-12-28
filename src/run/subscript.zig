@@ -3,7 +3,7 @@ const std = @import("std");
 const characters = @import("../value/characters.zig");
 const evaluator_module = @import("evaluator.zig");
 const integer = @import("../value/integer.zig");
-const iteration = @import("iteration.zig");
+const iteration = @import("../value/iteration.zig");
 const keys = @import("../value/keys.zig");
 const list_module = @import("../value/list.zig");
 const object = @import("../value/object.zig");
@@ -101,8 +101,7 @@ pub fn slice(evaluator: *Evaluator, collection: Value, start: Value, stop: Value
     const selection = try select(evaluator, @intCast(iteration.count(collection).?), start, stop, step);
     switch (collection.kind()) {
         .list => {
-            const list = try list_module.create_with_capacity(heap, selection.len);
-            list.len = @intCast(selection.len);
+            const list = try list_module.create_buffer(heap, selection.len);
             copy(Value, list.slice(), collection.cast(object.List).slice(), selection);
             return .from_object(list);
         },
@@ -113,7 +112,7 @@ pub fn slice(evaluator: *Evaluator, collection: Value, start: Value, stop: Value
         },
         .string => return slice_string(heap, collection.cast(object.String).text(), selection),
         .bytes => {
-            const bytes = try heap.create(object.Bytes, selection.len, .{ .len = @intCast(selection.len) });
+            const bytes = try heap.new_bytes_buffer(selection.len);
             copy(u8, @constCast(bytes.text()), collection.cast(object.Bytes).text(), selection);
             return .from_object(bytes);
         },

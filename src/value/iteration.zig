@@ -1,13 +1,13 @@
 //! Goes through the elements of a value: for the loops, and for the built-in functions that take any
 //! iterable.
 const std = @import("std");
-const characters = @import("../value/characters.zig");
-const evaluator_module = @import("evaluator.zig");
-const heap_module = @import("../value/heap.zig");
-const integer = @import("../value/integer.zig");
-const object = @import("../value/object.zig");
-const table_module = @import("../value/table.zig");
-const value_module = @import("../value/value.zig");
+const characters = @import("characters.zig");
+const evaluator_module = @import("../run/evaluator.zig");
+const heap_module = @import("heap.zig");
+const integer = @import("integer.zig");
+const object = @import("object.zig");
+const table_module = @import("table.zig");
+const value_module = @import("value.zig");
 
 const Error = evaluator_module.Error;
 const Evaluator = evaluator_module.Evaluator;
@@ -50,7 +50,7 @@ fn next_other(heap: *heap_module.Heap, iterable: Value, position: *u64) heap_mod
         .dict => next_key(&iterable.cast(object.Dict).table, position),
         .set => next_key(&iterable.cast(object.Set).table, position),
         .range => next_of_range(heap, iterable.cast(object.Range), position),
-        .string_view => characters.next(heap, iterable.cast(object.StringView), position),
+        .string_view => characters.next_of_view(heap, iterable.cast(object.StringView), position),
         else => unreachable,
     };
 }

@@ -24,7 +24,7 @@ pub fn run(evaluator: *Evaluator, name: []const u8, source: []const u8) Error!*M
     evaluator.load_depth += 1;
     defer evaluator.load_depth -= 1;
     const module = try compile(evaluator, name, source);
-    try add_module(evaluator, module);
+    try evaluator.modules.put_string(&evaluator.heap, try evaluator.intern(module.name), .from_object(module));
     errdefer module.state = .failed;
     // Everything runs before this file does, so no value of it exists while another module freezes.
     for (module.loads) |import| _ = try load(evaluator, module, import);
@@ -33,15 +33,6 @@ pub fn run(evaluator: *Evaluator, name: []const u8, source: []const u8) Error!*M
     module.state = .done;
     evaluator.heap.freeze();
     return module;
-}
-
-fn add_module(evaluator: *Evaluator, module: *Module) Error!void {
-    const name = try evaluator.intern(module.name);
-    if (evaluator.modules.find_text(name.hash, module.name)) |position| {
-        evaluator.modules.entries[position].value = @enumFromInt(@intFromPtr(module));
-        return;
-    }
-    try evaluator.modules.append(&evaluator.heap, name.hash, .from_object(name), @enumFromInt(@intFromPtr(module)));
 }
 
 fn find_module(evaluator: *const Evaluator, name: *object.String) ?*Module {
@@ -140,17 +131,15 @@ fn fail_at(evaluator: *Evaluator, module: *const Module, position: u32, comptime
 
 fn run_code(evaluator: *Evaluator, module: *Module) Error!void {
     const code = module.code;
-    const function = try evaluator.heap.create(object.Function, 0, .{ .defaults_len = 0, .code = code });
+    const function = (try function_call.create(evaluator, code, &.{})).cast(object.Function);
     const stack_top = evaluator.stack_top;
     // The built-in functions that the file calls move it.
     defer evaluator.stack_top = stack_top;
     const base = stack_top + 1;
-    if (!function_call.can_enter(evaluator, code, base)) return function_call.refuse_entry(evaluator, code);
-    (base - 1)[0] = .from_object(function);
+    try function_call.prepare(evaluator, function, .{ .positional = &.{} }, base);
     // The globals are the first registers while the file runs, and go to the heap at its end.
     module.globals = base;
     const globals = base[0..module.global_names.len];
-    for (base[code.cleared_start..code.cleared_end]) |*register| register.* = .unbound;
     for (module.loads) |import| base[import.index] = try load(evaluator, module, import);
     const kept = try evaluator.heap.allocate_array(Value, globals.len);
     // Also after a failure, because a function of the file can outlive it.

@@ -1,11 +1,13 @@
 //! Builds a string at the end of the heap, so its bytes are written once and never copied. No other object
-//! can be made before `finish` or `cancel`.
+//! can be made before `finish`.
 const std = @import("std");
+const stdx = @import("stdx");
 const heap_module = @import("heap.zig");
 const limits = @import("../limits.zig");
 const object = @import("object.zig");
 
 const Heap = heap_module.Heap;
+const utf8 = stdx.unicode.utf8;
 
 pub const TextBuilder = struct {
     heap: *Heap,
@@ -37,6 +39,13 @@ pub const TextBuilder = struct {
 
     pub inline fn append_byte(builder: *TextBuilder, byte: u8) Error!void {
         (try builder.reserve(1))[0] = byte;
+    }
+
+    /// Writes the code point in UTF-8. Half of a surrogate pair becomes U+FFFD.
+    pub fn append_code_point(builder: *TextBuilder, code_point: u21) Error!void {
+        const is_surrogate = code_point >= 0xd800 and code_point <= 0xdfff;
+        const written_point = if (is_surrogate) std.unicode.replacement_character else code_point;
+        _ = utf8.encode(written_point, try builder.reserve(utf8.encoded_len(written_point)));
     }
 
     pub fn print(builder: *TextBuilder, comptime format: []const u8, arguments: anytype) Error!void {

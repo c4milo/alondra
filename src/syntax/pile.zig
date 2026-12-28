@@ -25,6 +25,17 @@ pub fn Pile(comptime Item: type) type {
             pile.items = larger;
         }
 
+        pub fn all(pile: *const Self) []Item {
+            return pile.items[0..pile.len];
+        }
+
+        /// The items in memory that outlives the compilation.
+        pub fn keep(pile: *const Self, heap: *Heap) Heap.Error![]Item {
+            const kept = try heap.allocate_array(Item, pile.len);
+            @memcpy(kept, pile.all());
+            return kept;
+        }
+
         /// Takes the items above `mark`, an earlier `len`, as a list of their own.
         pub fn take(pile: *Self, heap: *Heap, mark: usize) Heap.Error![]Item {
             const taken = try heap.allocate_scratch(Item, pile.len - mark);

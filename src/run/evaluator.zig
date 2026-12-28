@@ -88,7 +88,7 @@ pub const Evaluator = struct {
     steps_left: u64,
     /// Where the free registers start, while a built-in function runs.
     stack_top: [*]Value,
-    /// The instruction and the registers of a function that failed or that called a built-in one.
+    /// The instruction and the registers of the function that failed.
     ip: [*]const dispatch.Instruction = undefined,
     registers: [*]Value = undefined,
     constants: [*]const Value = undefined,
@@ -106,18 +106,27 @@ pub const Evaluator = struct {
     compiled: ?*const Module = null,
     failure: Failure = .{},
 
-    const heap_alignment: std.mem.Alignment = .fromByteUnits(Heap.block_alignment);
+    /// The memory of the heap has its alignment, and a size that is a multiple of it.
+    const HeapBlock = extern struct { bytes: [Heap.block_alignment]u8 align(Heap.block_alignment) };
+
+    /// `Allocator.alloc` writes each byte in the safe modes, so it would touch every page. This does not.
+    fn allocate(comptime Item: type, gpa: Allocator, len: usize) Allocator.Error![]Item {
+        const memory = gpa.rawAlloc(len * @sizeOf(Item), .of(Item), @returnAddress()) orelse return error.OutOfMemory;
+        return @as([*]Item, @ptrCast(@alignCast(memory)))[0..len];
+    }
+
+    fn free(comptime Item: type, gpa: Allocator, items: []Item) void {
+        gpa.rawFree(@ptrCast(items), .of(Item), @returnAddress());
+    }
 
     pub fn init(evaluator: *Evaluator, gpa: Allocator, options: Options) Allocator.Error!void {
-        const stack = try gpa.alloc(Value, limits.stack_registers_max);
-        errdefer gpa.free(stack);
-        const frames = try gpa.alloc(Frame, limits.frames_max + 1);
-        errdefer gpa.free(frames);
-        // `alloc` writes each byte in the safe modes, so it would touch every page. The raw call does not.
-        const len = std.mem.alignForward(usize, options.heap_bytes, Heap.block_alignment);
-        const memory = gpa.rawAlloc(len, heap_alignment, @returnAddress()) orelse return error.OutOfMemory;
+        const stack = try allocate(Value, gpa, limits.stack_registers_max);
+        errdefer free(Value, gpa, stack);
+        const frames = try allocate(Frame, gpa, limits.frames_max + 1);
+        errdefer free(Frame, gpa, frames);
+        const blocks = try allocate(HeapBlock, gpa, std.math.divCeil(usize, options.heap_bytes, Heap.block_alignment) catch unreachable);
         evaluator.* = .{
-            .heap = .init(@as([*]align(Heap.block_alignment) u8, @alignCast(memory))[0..len]),
+            .heap = .init(std.mem.sliceAsBytes(blocks)),
             .options = options,
             .stack = stack,
             .frames = frames,
@@ -129,9 +138,9 @@ pub const Evaluator = struct {
     }
 
     pub fn deinit(evaluator: *Evaluator, gpa: Allocator) void {
-        gpa.rawFree(evaluator.heap.memory, heap_alignment, @returnAddress());
-        gpa.free(evaluator.frames);
-        gpa.free(evaluator.stack);
+        free(HeapBlock, gpa, @ptrCast(evaluator.heap.memory));
+        free(Frame, gpa, evaluator.frames);
+        free(Value, gpa, evaluator.stack);
         evaluator.* = undefined;
     }
 
@@ -149,12 +158,7 @@ pub const Evaluator = struct {
 
     /// Gives every later file a name with this value.
     pub fn define(evaluator: *Evaluator, name: []const u8, value: Value) Heap.Error!void {
-        const string = try evaluator.intern(name);
-        if (evaluator.defined.find_text(string.hash, name)) |position| {
-            evaluator.defined.entries[position].value = value;
-            return;
-        }
-        try evaluator.defined.append(&evaluator.heap, string.hash, .from_object(string), value);
+        try evaluator.defined.put_string(&evaluator.heap, try evaluator.intern(name), value);
     }
 
     pub fn predeclared(evaluator: *const Evaluator, name: []const u8) ?Value {

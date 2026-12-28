@@ -3,7 +3,7 @@ const std = @import("std");
 const evaluator_module = @import("evaluator.zig");
 const integer = @import("../value/integer.zig");
 const interpolation = @import("../builtin/interpolation.zig");
-const iteration = @import("iteration.zig");
+const iteration = @import("../value/iteration.zig");
 const keys = @import("../value/keys.zig");
 const limits = @import("../limits.zig");
 const list_module = @import("../value/list.zig");
@@ -129,16 +129,14 @@ fn join(evaluator: *Evaluator, left: Value, right: Value) Error!?Value {
         .bytes => {
             const first = left.cast(object.Bytes).text();
             const second = right.cast(object.Bytes).text();
-            if (first.len + second.len > limits.string_bytes_max) return error.HeapFull;
-            const bytes = try heap.create(object.Bytes, first.len + second.len, .{ .len = @intCast(first.len + second.len) });
+            const bytes = try heap.new_bytes_buffer(first.len + second.len);
             join_into(u8, @constCast(bytes.text()), first, second);
             return .from_object(bytes);
         },
         .list => {
             const first = left.cast(object.List).slice();
             const second = right.cast(object.List).slice();
-            const list = try list_module.create_with_capacity(heap, first.len + second.len);
-            list.len = list.capacity;
+            const list = try list_module.create_buffer(heap, first.len + second.len);
             join_into(Value, list.slice(), first, second);
             return .from_object(list);
         },
@@ -192,13 +190,12 @@ fn repeat(evaluator: *Evaluator, sequence: Value, count: Value) Error!?Value {
             return .from_object(string);
         },
         .bytes => {
-            const bytes = try heap.create(object.Bytes, total, .{ .len = @intCast(total) });
+            const bytes = try heap.new_bytes_buffer(total);
             fill(u8, @constCast(bytes.text()), sequence.cast(object.Bytes).text());
             return .from_object(bytes);
         },
         .list => {
-            const list = try list_module.create_with_capacity(heap, total);
-            list.len = @intCast(total);
+            const list = try list_module.create_buffer(heap, total);
             fill(Value, list.slice(), sequence.cast(object.List).slice());
             return .from_object(list);
         },
@@ -242,17 +239,9 @@ fn calculate_collections(evaluator: *Evaluator, comptime operator: Operator, lef
     const other = right.as(object.Dict) orelse return null;
     const result = try evaluator.heap.create(object.Dict, 0, .{});
     try result.table.reserve(&evaluator.heap, dict.table.count + other.table.count);
-    try add_entries(evaluator, result, dict);
-    try add_entries(evaluator, result, other);
+    try keys.put_all(evaluator, &result.table, &dict.table);
+    try keys.put_all(evaluator, &result.table, &other.table);
     return .from_object(result);
-}
-
-/// Gives the dict the entries of another one.
-pub fn add_entries(evaluator: *Evaluator, dict: *object.Dict, other: *const object.Dict) Error!void {
-    // A dict that gets its own entries stays as it is.
-    for (other.table.all()) |entry| {
-        if (entry.key != .unbound) try keys.put_hashed(evaluator, &dict.table, entry.hash, entry.key, entry.value);
-    }
 }
 
 /// `left ∘= right`. A list, a dict or a set changes in place, and other values give a new one.
@@ -278,7 +267,7 @@ fn add_to_dict(evaluator: *Evaluator, left: Value, right: Value) Error!bool {
     const dict = left.as(object.Dict) orelse return false;
     const other = right.as(object.Dict) orelse return false;
     try subscript.check_mutable(evaluator, dict, "apply |= to");
-    try add_entries(evaluator, dict, other);
+    try keys.put_all(evaluator, &dict.table, &other.table);
     return true;
 }
 

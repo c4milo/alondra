@@ -36,7 +36,7 @@ pub const keys = @import("value/keys.zig");
 /// `struct`, for a host that wants to give it to its files.
 pub const struct_constructor = @import("builtin/structures.zig").constructor;
 pub const create_struct = @import("builtin/structures.zig").create;
-pub const Iterator = @import("run/iteration.zig").Iterator;
+pub const Iterator = @import("value/iteration.zig").Iterator;
 pub const Heap = @import("value/heap.zig").Heap;
 pub const limits = @import("limits.zig");
 

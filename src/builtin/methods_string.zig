@@ -4,7 +4,7 @@ const std = @import("std");
 const arguments_module = @import("../run/arguments.zig");
 const characters = @import("../value/characters.zig");
 const evaluator_module = @import("../run/evaluator.zig");
-const iteration = @import("../run/iteration.zig");
+const iteration = @import("../value/iteration.zig");
 const letters = @import("../value/letters.zig");
 const limits = @import("../limits.zig");
 const object = @import("../value/object.zig");
@@ -112,8 +112,7 @@ pub const methods = struct {
 
     pub fn join(evaluator: *Evaluator, arguments: *const Arguments) Error!Value {
         try arguments.expect(evaluator, 1, 1);
-        const iterable = arguments.positional[0];
-        if (!iteration.is_iterable(iterable)) return arguments.refuse_type(evaluator, 0, "iterable");
+        const iterable = try arguments.iterable(evaluator, 0);
         if (iteration.slice_of(iterable)) |items| return join_items(evaluator, receiver(arguments), items);
         // The text of another iterable can take room in the heap while the result grows there. So the
         // elements come first.
@@ -247,19 +246,21 @@ fn trim(evaluator: *Evaluator, arguments: *const Arguments, is_left: bool, is_ri
     // No characters, or none given, stands for white space.
     const wanted = if (given == .none) "" else try arguments.string(evaluator, 0);
     const text = receiver(arguments);
+    if (wanted.len == 0) {
+        const start = if (is_left) string_split.count_run(text, true) else 0;
+        const end = if (is_right) text.len - string_split.count_run_last(text[start..], true) else text.len;
+        return part_of(evaluator, arguments, text[start..end]);
+    }
     const start = if (is_left) try count_trimmed(evaluator, text, wanted) else 0;
     const end = if (is_right) text.len - try count_trimmed_last(evaluator, text[start..], wanted) else text.len;
     return part_of(evaluator, arguments, text[start..end]);
 }
 
 fn is_trimmed(evaluator: *Evaluator, code_point: u21, wanted: []const u8) Error!bool {
-    if (wanted.len == 0) return letters.is_space(code_point);
     try evaluator.spend(wanted.len);
-    var at: usize = 0;
-    while (at < wanted.len) {
-        const found = characters.first_code_point(wanted[at..]);
+    var iterator: characters.Iterator = .{ .text = wanted };
+    while (iterator.next()) |found| {
         if (found.value == code_point) return true;
-        at += found.len;
     }
     return false;
 }

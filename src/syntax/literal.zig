@@ -19,13 +19,8 @@ pub fn read_integer(evaluator: *Evaluator, token: Token) Error!Value {
     var base: u8 = 10;
     var digits = text;
     if (text.len > 1 and text[0] == '0') {
-        base = switch (std.ascii.toLower(text[1])) {
-            'x' => 16,
-            'o' => 8,
-            'b' => 2,
-            else => return refuse_zeros(evaluator, token, text),
-        };
-        if (base != 10) digits = text[2..];
+        base = integer.base_of_prefix(text[1]) orelse return refuse_zeros(evaluator, token, text);
+        digits = text[2..];
     }
     return try integer.parse(evaluator, digits, base, false) orelse
         evaluator.fail_syntax(token.start, "invalid int literal", .{});

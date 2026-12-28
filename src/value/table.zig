@@ -99,6 +99,16 @@ pub const Table = extern struct {
         return null;
     }
 
+    /// Adds the string, whose hash is known, or changes its value.
+    pub fn put_string(table: *Table, heap: *Heap, string: *object.String, value: Value) Heap.Error!void {
+        std.debug.assert(string.hash != 0);
+        if (table.find_text(string.hash, string.text())) |position| {
+            table.entries[position].value = value;
+            return;
+        }
+        try table.append(heap, string.hash, .from_object(string), value);
+    }
+
     /// Adds a key that the table does not hold.
     pub fn append(table: *Table, heap: *Heap, hash: u32, key: Value, value: Value) Heap.Error!void {
         std.debug.assert(key != .unbound);

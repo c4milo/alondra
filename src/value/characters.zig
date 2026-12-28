@@ -76,15 +76,29 @@ pub fn last_code_point(text: []const u8) CodePoint {
     return .{ .value = std.unicode.replacement_character, .len = 1 };
 }
 
+/// Goes through the code points of a text.
+pub const Iterator = struct {
+    text: []const u8,
+    /// Where the next one starts.
+    at: usize = 0,
+
+    pub fn next(iterator: *Iterator) ?CodePoint {
+        if (iterator.at >= iterator.text.len) return null;
+        const found = first_code_point(iterator.text[iterator.at..]);
+        iterator.at += found.len;
+        return found;
+    }
+};
+
 pub fn count_code_points(text: []const u8) usize {
     var count: usize = 0;
-    var at: usize = 0;
-    while (at < text.len) : (count += 1) at += first_code_point(text[at..]).len;
+    var iterator: Iterator = .{ .text = text };
+    while (iterator.next()) |_| count += 1;
     return count;
 }
 
 /// The next element of a view. `position` counts bytes.
-pub fn next(heap: *Heap, view: *const object.StringView, position: *u64) Heap.Error!?Value {
+pub fn next_of_view(heap: *Heap, view: *const object.StringView, position: *u64) Heap.Error!?Value {
     const text = view.text();
     const at: usize = @intCast(position.*);
     if (at >= text.len) return null;

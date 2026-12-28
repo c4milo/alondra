@@ -135,6 +135,13 @@ pub fn put_hashed(evaluator: *Evaluator, table: *Table, hashed: u32, key: Value,
     try table.append(&evaluator.heap, hashed, key, value);
 }
 
+/// Puts every entry of another table, or of the same one, which then stays as it is.
+pub fn put_all(evaluator: *Evaluator, table: *Table, other: *const Table) Error!void {
+    for (other.all()) |entry| {
+        if (entry.key != .unbound) try put_hashed(evaluator, table, entry.hash, entry.key, entry.value);
+    }
+}
+
 /// Adds the key when the table does not hold it, and says whether it did.
 pub fn add(evaluator: *Evaluator, table: *Table, key: Value) Error!bool {
     const hashed = try hash(evaluator, key);

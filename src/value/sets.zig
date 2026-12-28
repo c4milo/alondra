@@ -1,6 +1,6 @@
 //! What two sets make together. The elements of the left one come first, each in its own order.
 const evaluator_module = @import("../run/evaluator.zig");
-const iteration = @import("../run/iteration.zig");
+const iteration = @import("iteration.zig");
 const keys = @import("keys.zig");
 const object = @import("object.zig");
 const value_module = @import("value.zig");
@@ -40,9 +40,7 @@ pub fn copy(evaluator: *Evaluator, set: *const Set, capacity: usize) Error!*Set 
 
 pub fn unite(evaluator: *Evaluator, left: *const Set, right: *const Set) Error!*Set {
     const result = try copy(evaluator, left, right.table.count);
-    for (right.table.all()) |*entry| {
-        if (entry.key != .unbound) try keys.put_hashed(evaluator, &result.table, entry.hash, entry.key, .none);
-    }
+    try keys.put_all(evaluator, &result.table, &right.table);
     return result;
 }
 

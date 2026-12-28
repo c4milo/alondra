@@ -123,12 +123,5 @@ fn write_character(builder: *TextBuilder, evaluator: *Evaluator, argument: Value
     if (argument.kind() != .integer) return evaluator.fail("%c format requires int or single-character string, not {s}", .{argument.type_name()});
     const number = integer.to_i64(argument) orelse -1;
     if (number < 0 or number > std.math.maxInt(u21) or number > 0x10ffff) return evaluator.fail_value("%c format requires a valid Unicode code point, got ", argument, "");
-    try append_code_point(builder, @intCast(number));
-}
-
-/// Writes the code point in UTF-8. Half of a surrogate pair becomes U+FFFD.
-pub fn append_code_point(builder: *TextBuilder, code_point: u21) TextBuilder.Error!void {
-    var storage: [4]u8 = undefined;
-    const len = std.unicode.utf8Encode(code_point, &storage) catch return builder.append("\u{fffd}");
-    try builder.append(storage[0..len]);
+    try builder.append_code_point(@intCast(number));
 }
