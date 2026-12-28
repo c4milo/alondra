@@ -64,8 +64,8 @@ pub fn define(evaluator: *Evaluator) !void {
 }
 
 fn refuse(evaluator: *Evaluator, comptime format: []const u8, arguments: anytype) void {
-    // The evaluator knows the instruction of a running call only without tail calls.
-    if (@import("builtin").mode != .Debug) return active_report.add(0, format, arguments);
+    // The evaluator knows the instruction of a running call only without tail calls, which the LLVM backend makes.
+    if (@import("builtin").zig_backend == .stage2_llvm) return active_report.add(0, format, arguments);
     const code = evaluator.frame[0].code;
     const position: alondra.Position = .find("", code.module.source, code.position_of(evaluator.ip));
     active_report.add(position.line, format, arguments);
