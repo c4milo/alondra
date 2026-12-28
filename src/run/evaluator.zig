@@ -229,7 +229,8 @@ pub const Evaluator = struct {
     }
 
     /// Gives every later file the name of a Zig type for its annotations. A struct also gets a function of that
-    /// name, which makes a value from its fields.
+    /// name, which makes a value from its fields. An `alondra.Handle(T)` gets the name of `T` and no function. The
+    /// call fails when the name already stands for another type.
     pub fn define_type(evaluator: *Evaluator, comptime Host: type) Error!void {
         return definition.define_type(evaluator, Host);
     }

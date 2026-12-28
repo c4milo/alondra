@@ -32,6 +32,7 @@ pub const Type = union(enum) {
     function: *const Signature,
     record: *const Record,
     choice: *const Choice,
+    handle: *const Handle,
     one_of: *const Union,
     placeholder: Placeholder,
 
@@ -80,6 +81,7 @@ pub const Type = union(enum) {
             .function => |signature| try signature.format(writer),
             .record => |record| try writer.writeAll(record.name),
             .choice => |choice| try writer.writeAll(choice.name),
+            .handle => |handle| try writer.writeAll(handle.name),
             .one_of => |found| try write_list(writer, "", found.members, " | ", ""),
             .placeholder => try writer.writeAll("typing.Any"),
         }
@@ -119,6 +121,8 @@ pub const Record = struct {
     fields: []const Field,
     /// Whether the checker made it from a call of `struct`.
     is_inferred: bool = false,
+    /// The record itself, for a struct of the host. See `Handle.self`.
+    self: ?*const Record = null,
 
     pub const Field = struct { name: []const u8, type: Type, is_required: bool = true };
 
@@ -134,6 +138,8 @@ pub const Record = struct {
 pub const Choice = struct {
     name: []const u8,
     texts: []const []const u8,
+    /// The choice itself. See `Handle.self`.
+    self: *const Choice,
 
     pub fn has(choice: *const Choice, text: []const u8) bool {
         for (choice.texts) |known| {
@@ -141,6 +147,15 @@ pub const Choice = struct {
         }
         return false;
     }
+};
+
+/// The type of the handles that stand for one kind of thing of the host. Two are the same type only when they are the
+/// same object.
+pub const Handle = struct {
+    name: []const u8,
+    /// The object itself, which makes its bytes unique. A release build can put two constants with the same bytes at one
+    /// address, and then two types of the host with the same name would be one.
+    self: *const Handle,
 };
 
 /// What a function takes and returns.

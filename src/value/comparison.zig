@@ -42,6 +42,7 @@ fn is_equal_other(evaluator: *Evaluator, left: Value, right: Value, depth: usize
         .range => is_range_equal(left.cast(object.Range), right.cast(object.Range)),
         .structure => is_structure_equal(evaluator, left.cast(object.Structure), right.cast(object.Structure), depth),
         .native => left.cast(object.Native).pointer == right.cast(object.Native).pointer,
+        .handle => left.cast(object.Handle).is_equal(right.cast(object.Handle)),
         // `None` and the booleans are equal only when their words are, and a function only to itself.
         .none, .boolean, .function, .builtin, .bound_method, .string_view, .cell => false,
     };

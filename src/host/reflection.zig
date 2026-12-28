@@ -19,6 +19,23 @@ pub fn Dict(comptime Key: type, comptime Item: type) type {
     };
 }
 
+/// Stands for something of the host, such as a resource that does not exist yet, or a secret. A file can pass it on and
+/// compare it. Only the host can read `index`, which says what the handle stands for.
+///
+/// Annotations and messages use the name of `Target`. Handles of different targets have different types.
+pub fn Handle(comptime Target: type) type {
+    return struct {
+        index: u32,
+
+        pub const is_handle = true;
+        pub const handle_type: type_module.Handle = .{ .name = name_of(Target), .self = &handle_type };
+    };
+}
+
+pub fn is_handle(comptime Host: type) bool {
+    return @typeInfo(Host) == .@"struct" and @hasDecl(Host, "is_handle");
+}
+
 pub fn is_dict(comptime Host: type) bool {
     return @typeInfo(Host) == .@"struct" and @hasDecl(Host, "is_dict");
 }
@@ -48,7 +65,12 @@ fn find_type(comptime Host: type, comptime direction: Direction) Type {
         .optional => |optional| optional_of(optional.child, direction),
         .pointer => list_of(Host, direction),
         .@"enum" => .{ .choice = &Choice(Host).choice },
-        .@"struct" => if (is_dict(Host)) .{ .dict = &entry_of(Host, direction) } else .{ .record = &Record(Host).record },
+        .@"struct" => if (is_handle(Host))
+            .{ .handle = &Host.handle_type }
+        else if (is_dict(Host))
+            .{ .dict = &entry_of(Host, direction) }
+        else
+            .{ .record = &Record(Host).record },
         else => refuse(Host),
     };
 }
@@ -81,9 +103,9 @@ fn entry_of(comptime Host: type, comptime direction: Direction) type_module.Entr
     return .{ .key = type_of(fields[0].type, direction), .value = type_of(fields[1].type, direction) };
 }
 
-/// The last part of the name of the type, such as `Check` for `main.Check`.
+/// The last part of the name of the type, such as `Check` for `main.Check`. A handle has the name of its target.
 pub fn name_of(comptime Host: type) []const u8 {
-    return comptime find_name(Host);
+    return comptime if (is_handle(Host)) Host.handle_type.name else find_name(Host);
 }
 
 fn find_name(comptime Host: type) []const u8 {
@@ -98,7 +120,7 @@ fn find_name(comptime Host: type) []const u8 {
 
 fn Choice(comptime Host: type) type {
     return struct {
-        const choice: type_module.Choice = .{ .name = name_of(Host), .texts = std.meta.fieldNames(Host) };
+        const choice: type_module.Choice = .{ .name = name_of(Host), .texts = std.meta.fieldNames(Host), .self = &choice };
     };
 }
 
@@ -108,7 +130,7 @@ pub fn Record(comptime Host: type) type {
     const members = @typeInfo(Host).@"struct".fields;
     if (members.len > limits.parameters_max) @compileError(@typeName(Host) ++ " has too many fields");
     return struct {
-        pub const record: type_module.Record = .{ .name = name_of(Host), .fields = &fields };
+        pub const record: type_module.Record = .{ .name = name_of(Host), .fields = &fields, .self = &record };
 
         const fields: [members.len]type_module.Record.Field = blk: {
             var made: [members.len]type_module.Record.Field = undefined;

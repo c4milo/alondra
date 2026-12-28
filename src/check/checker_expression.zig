@@ -214,7 +214,7 @@ fn check_logical(checker: *Checker, logical: ast.Logical, wanted: ?Type) Error!T
 fn can_be_left(is_and: bool, member: Type) bool {
     return switch (member) {
         .none => is_and,
-        .function, .callable, .record, .structure => !is_and,
+        .function, .callable, .record, .structure, .handle => !is_and,
         else => true,
     };
 }

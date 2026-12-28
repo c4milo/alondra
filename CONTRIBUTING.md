@@ -17,13 +17,14 @@ zig build test
 zig build test -Doptimize=ReleaseSafe
 (cd examples/sites && zig build run)
 (cd examples/alerts && zig build run)
+(cd examples/references && zig build run)
 (cd examples/language && zig build test)
 ```
 
-The first command runs the tests, the lint and the format check. It also checks the output of the `alerts` and
-`language` [examples](examples/README.md). The second command matters because the interpreter's loop can differ. On
-x86-64 Linux, Zig's Debug mode uses a compiler backend without tail calls, so a plain loop starts each instruction.
-The last three commands build each example as a program that depends on alondra.
+The first command runs the tests, the lint and the format check. It also checks the output of the `alerts`,
+`language` and `references` [examples](examples/README.md). The second command matters because the interpreter's loop
+can differ. On x86-64 Linux, Zig's Debug mode uses a compiler backend without tail calls, so a plain loop starts each
+instruction. The last four commands build each example as a program that depends on alondra.
 
 `zig build test -Dtest-filter="limits"` runs only the tests with that text in their name.
 
@@ -41,7 +42,8 @@ cargo. `zig build run-file -Doptimize=ReleaseSafe -- --times 5 <file>` measures 
   is about several errors in one run. A change of `Failure.render` goes into
   [test/failure_render_test.zig](test/failure_render_test.zig). A change of `capture_trace` goes into
   [test/stack_trace_test.zig](test/stack_trace_test.zig). A change of `define_function` or `define_type` goes into
-  [test/host_types_test.zig](test/host_types_test.zig). A change of a function of `math` goes into
+  [test/host_types_test.zig](test/host_types_test.zig), and a change of `Handle` into
+  [test/handle_test.zig](test/handle_test.zig). A change of a function of `math` goes into
   [test/math_test.zig](test/math_test.zig). [test/math_values.py](test/math_values.py) calculates the exact results that
   it compares with, and says how to run it.
 - **No I/O, no clock and no thread** in `src/`, and no allocation outside `Evaluator.init`. The lint refuses the parts

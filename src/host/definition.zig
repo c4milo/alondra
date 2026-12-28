@@ -5,6 +5,7 @@ const conversion = @import("conversion.zig");
 const evaluator_module = @import("../run/evaluator.zig");
 const object = @import("../value/object.zig");
 const reflection = @import("reflection.zig");
+const relations = @import("../types/relations.zig");
 const type_module = @import("../types/type.zig");
 
 const Arguments = arguments_module.Arguments;
@@ -24,8 +25,12 @@ pub fn define_type(evaluator: *Evaluator, comptime Host: type) Error!void {
     const Holder = struct {
         const self = reflection.type_of(Host, .to_file);
     };
+    if (evaluator.find_type(name)) |known| {
+        if (!relations.is_equal(known, Holder.self)) return evaluator.fail("define_type: {s} is already the name of another type", .{name});
+    }
     try evaluator.types.put_string(&evaluator.heap, try evaluator.intern(name), .from_object(&Holder.self));
-    if (@typeInfo(Host) == .@"struct") try define_builtin(evaluator, name, Constructor(Host).call, &Constructor(Host).signature, null);
+    // Only the host makes a handle.
+    if (@typeInfo(Host) == .@"struct" and comptime !reflection.is_handle(Host)) try define_builtin(evaluator, name, Constructor(Host).call, &Constructor(Host).signature, null);
 }
 
 fn define_builtin(evaluator: *Evaluator, name: []const u8, call: object.Builtin.Call, signature: *const Signature, context: ?*anyopaque) Error!void {

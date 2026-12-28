@@ -35,6 +35,7 @@ fn at_depth(heap: *Heap, value: Value, depth: usize) Heap.Error!Type {
         .builtin => if (value.cast(object.Builtin).signature) |signature| .{ .function = signature } else .callable,
         .function, .bound_method => .callable,
         .structure => of_structure(heap, value.cast(object.Structure), depth),
+        .handle => .{ .handle = value.cast(object.Handle).type },
         .native, .cell => .any,
     };
 }

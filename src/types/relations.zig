@@ -17,6 +17,7 @@ pub fn is_equal(left: Type, right: Type) bool {
         .function => |signature| signature == right.function,
         .record => |record| record == right.record or is_same_shape(record, right.record),
         .choice => |choice| choice == right.choice,
+        .handle => |handle| handle == right.handle,
         .one_of => |found| found.is_certain == right.one_of.is_certain and are_equal(found.members, right.one_of.members),
         .placeholder => |placeholder| placeholder == right.placeholder,
         else => true,
@@ -54,6 +55,7 @@ pub fn fits(given: Type, wanted: Type) bool {
         .callable, .function => fits_function(given, wanted),
         .structure, .record => fits_structure(given, wanted),
         .choice, .string => fits_text(given, wanted),
+        .handle => is_equal(given, wanted),
         else => std.meta.activeTag(given) == wanted,
     };
 }

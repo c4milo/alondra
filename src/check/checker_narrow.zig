@@ -175,6 +175,7 @@ const type_names: std.StaticStringMap(Type) = .initComptime(.{
 /// What `type` returns for each value of the type, or null when that can differ.
 fn name_of(member: Type) ?[]const u8 {
     if (member == .record) return member.record.name;
+    if (member == .handle) return member.handle.name;
     return if (checker_expression.kind_of(member)) |kind| kind.type_name() else null;
 }
 

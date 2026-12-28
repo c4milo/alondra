@@ -56,7 +56,7 @@ fn write_inside(evaluator: *Evaluator, builder: *TextBuilder, value: Value, oute
             try builder.print("<built-in method {s} of {s} value>", .{ bound.method.name(), bound.receiver.type_name() });
         },
         .string_view => try write_view(evaluator, builder, value.cast(object.StringView)),
-        .native => try builder.print("<{s}>", .{value.type_name()}),
+        .native, .handle => try builder.print("<{s}>", .{value.type_name()}),
         .cell => unreachable,
     }
 }

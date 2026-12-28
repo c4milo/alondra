@@ -55,6 +55,9 @@ pub const create_struct = @import("builtin/structures.zig").create;
 pub const Iterator = @import("value/iteration.zig").Iterator;
 /// A dict in the parameters of a function for `Evaluator.define_function`.
 pub const Dict = @import("host/reflection.zig").Dict;
+/// Stands for something of the host that a file can pass on but not read, such as a resource that does not exist yet, or
+/// a secret.
+pub const Handle = @import("host/reflection.zig").Handle;
 /// The memory of the values, `Evaluator.heap`. It makes strings, tuples, floats and other objects.
 pub const Heap = @import("value/heap.zig").Heap;
 pub const limits = @import("limits.zig");

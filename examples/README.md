@@ -6,6 +6,7 @@ Each folder is a Zig project of its own. The commands below need Zig 0.16.0.
 | --- | --- | --- |
 | [sites](sites) | The smallest host: it runs a file and reads a global variable | `zig build run` |
 | [alerts](alerts) | A host with its own types and functions, `load`, limits, a call from Zig to a function of the file, and a check after the run that shows where a wrong alert was declared | `zig build run` |
+| [references](references) | A host with `alondra.Handle`: a file uses a network before its ID exists, and a password that the file cannot read | `zig build run` |
 | [language](language) | The language and the types, in short Starlark files | `zig build run -- core/strings.star` |
 
 ## The language

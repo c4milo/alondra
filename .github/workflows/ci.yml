@@ -39,6 +39,7 @@ jobs:
         run: |
           (cd examples/sites && zig build run)
           (cd examples/alerts && zig build run)
+          (cd examples/references && zig build run)
           (cd examples/language && zig build test)
 
   prove:
