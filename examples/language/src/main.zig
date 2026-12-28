@@ -36,6 +36,8 @@ const Host = struct {
     /// Keeps each source until the evaluator is done with it.
     arena: Allocator,
     output: *Io.Writer,
+    /// The color mode for `Failure.render`. When it is null, a failure has the form `{f}`, as in the `#>` lines.
+    mode: ?Io.Terminal.Mode = null,
 
     fn read(host: *const Host, path: []const u8) ![]const u8 {
         return Io.Dir.cwd().readFileAlloc(host.io, path, host.arena, .limited(source_bytes_max));
@@ -68,7 +70,8 @@ fn run_file(gpa: Allocator, host: *Host, path: []const u8, source: []const u8, d
     try evaluator.define("math", try alondra.create_math(&evaluator));
 
     _ = evaluator.evaluate(path, source) catch {
-        try host.output.print("{f}", .{evaluator.failure});
+        const mode = host.mode orelse return host.output.print("{f}", .{evaluator.failure});
+        try evaluator.failure.render(.{ .writer = host.output, .mode = mode });
     };
 }
 
@@ -83,7 +86,9 @@ pub fn main(init: std.process.Init) !void {
 
     var buffer: [4096]u8 = undefined;
     var stdout = Io.File.stdout().writer(init.io, &buffer);
-    var host: Host = .{ .io = init.io, .arena = arena, .output = &stdout.interface };
+    const environment = init.environ_map;
+    const mode: Io.Terminal.Mode = try .detect(init.io, .stdout(), environment.contains("NO_COLOR"), environment.contains("CLICOLOR_FORCE"));
+    var host: Host = .{ .io = init.io, .arena = arena, .output = &stdout.interface, .mode = mode };
     try run_file(init.gpa, &host, path, try host.read(path), dialect);
     try stdout.interface.flush();
 }

@@ -324,7 +324,7 @@ fn string_prefix(text: []const u8) ?Kind {
     return null;
 }
 
-inline fn is_word_byte(byte: u8) bool {
+pub inline fn is_word_byte(byte: u8) bool {
     return word_bytes[byte];
 }
 

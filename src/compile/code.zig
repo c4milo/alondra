@@ -10,6 +10,9 @@ const Instruction = instruction_module.Instruction;
 const Type = type_module.Type;
 const Value = value_module.Value;
 
+/// The name of the function that holds the code of a whole file.
+pub const file_function_name = "<toplevel>";
+
 /// One file, while it runs and after it.
 pub const Module = struct {
     name: []const u8,

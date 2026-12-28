@@ -66,6 +66,7 @@ fn add_tests(b: *std.Build, step: *std.Build.Step, modules: Modules) void {
         .{ "hostile input", "test/hostile_input_test.zig" },
         .{ "types", "test/types_test.zig" },
         .{ "type errors", "test/type_errors_test.zig" },
+        .{ "failure render", "test/failure_render_test.zig" },
         .{ "host types", "test/host_types_test.zig" },
         .{ "math", "test/math_test.zig" },
         .{ "conformance", "test/conformance/conformance.zig" },

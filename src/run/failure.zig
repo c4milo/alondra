@@ -1,5 +1,6 @@
 //! What went wrong in a run, and where. The evaluator keeps the last one.
 const std = @import("std");
+const failure_render = @import("failure_render.zig");
 const limits = @import("../limits.zig");
 
 pub const Kind = enum {
@@ -24,14 +25,19 @@ pub const Position = struct {
     file: []const u8 = "",
     line: u32 = 0,
     column: u32 = 0,
+    /// The text of the line, without its line ending. It is a slice of the source that the host gave, and it is empty
+    /// when `line` is zero.
+    source_line: []const u8 = "",
 
     pub fn find(file: []const u8, source: []const u8, offset: usize) Position {
         const before = source[0..@min(offset, source.len)];
         const line_start = if (std.mem.findScalarLast(u8, before, '\n')) |newline| newline + 1 else 0;
+        const line_end = std.mem.findScalarPos(u8, source, before.len, '\n') orelse source.len;
         return .{
             .file = file,
             .line = @intCast(std.mem.countScalar(u8, before, '\n') + 1),
             .column = @intCast(before.len - line_start + 1),
+            .source_line = std.mem.trimEnd(u8, source[line_start..line_end], "\r"),
         };
     }
 };
@@ -89,6 +95,12 @@ pub const Failure = struct {
         }
     }
 
+    /// Writes the failure for a person to read: each error with its position, its source line, and a marker at its column.
+    /// `terminal.mode` turns colors on or off. Call it before `reset` or `deinit`, while the sources are still valid.
+    pub fn render(failure: *const Failure, terminal: std.Io.Terminal) std.Io.Terminal.SetColorError!void {
+        return failure_render.render(failure, terminal);
+    }
+
     fn write_type_errors(failure: *const Failure, writer: *std.Io.Writer) std.Io.Writer.Error!void {
         for (failure.type_errors) |found| try write_line(writer, found.position, found.message);
         if (failure.type_errors_omitted > 0) try writer.print("type errors not shown: {d}\n", .{failure.type_errors_omitted});
@@ -106,4 +118,5 @@ test "a position counts lines and columns from one" {
     const position: Position = .find("a.star", "ab\ncd\n", 4);
     try std.testing.expectEqual(@as(u32, 2), position.line);
     try std.testing.expectEqual(@as(u32, 2), position.column);
+    try std.testing.expectEqualStrings("cd", position.source_line);
 }

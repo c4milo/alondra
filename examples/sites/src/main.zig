@@ -15,10 +15,21 @@ pub fn main(init: std.process.Init) !void {
     try evaluator.define("struct", alondra.struct_constructor());
 
     const module = evaluator.evaluate("sites.star", source) catch {
-        std.debug.print("{f}", .{evaluator.failure});
-        return error.InvalidConfiguration;
+        try show_failure(init, &evaluator.failure);
+        std.process.exit(1);
     };
     try print_sites(&evaluator, module);
+}
+
+/// Colors the failure when standard error is a terminal and the user did not turn colors off.
+fn show_failure(init: std.process.Init, failure: *const alondra.Failure) !void {
+    const file: std.Io.File = .stderr();
+    var buffer: [1024]u8 = undefined;
+    var stderr = file.writer(init.io, &buffer);
+    const environment = init.environ_map;
+    const mode: std.Io.Terminal.Mode = try .detect(init.io, file, environment.contains("NO_COLOR"), environment.contains("CLICOLOR_FORCE"));
+    try failure.render(.{ .writer = &stderr.interface, .mode = mode });
+    try stderr.interface.flush();
 }
 
 fn print_sites(evaluator: *alondra.Evaluator, module: *alondra.Module) !void {

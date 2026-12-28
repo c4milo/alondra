@@ -11,7 +11,8 @@ Each folder is a Zig project of its own. The commands below need Zig 0.16.0.
 ## The language
 
 A line that starts with `#>` shows the output of the code above it. `zig build test` runs every file and compares its
-output with these lines.
+output with these lines. For a failure, `zig build run` also shows
+the line of code, and the `#>` lines have only the position and the message.
 
 | File in [language/core](language/core) | Shows |
 | --- | --- |
