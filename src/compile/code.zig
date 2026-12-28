@@ -1,0 +1,96 @@
+//! What the compiler makes of one function: its instructions and what they need.
+const std = @import("std");
+const instruction_module = @import("instruction.zig");
+const object = @import("../value/object.zig");
+const value_module = @import("../value/value.zig");
+
+const Instruction = instruction_module.Instruction;
+const Value = value_module.Value;
+
+/// One file, while it runs and after it.
+pub const Module = struct {
+    name: []const u8,
+    source: []const u8,
+    /// The values of the globals. While the file runs, they are the first registers of its code.
+    globals: [*]Value,
+    /// The name of each global.
+    global_names: []const *object.String,
+    /// Whether another file can load the global: not one that starts with `_`, and not a loaded one.
+    is_exported: []const bool,
+    code: *Code,
+    /// What the file loads. The values are there before it runs.
+    loads: []const Import = &.{},
+    state: State = .compiled,
+
+    pub const State = enum { compiled, running, done, failed };
+
+    /// The value of a global, or null when the file binds no such name or never came to it.
+    pub fn get(module: *const Module, name: []const u8) ?Value {
+        const index = module.find(name) orelse return null;
+        const value = module.globals[index];
+        return if (value == .unbound) null else value;
+    }
+
+    pub fn find(module: *const Module, name: []const u8) ?usize {
+        for (module.global_names, 0..) |known, i| {
+            if (std.mem.eql(u8, known.text(), name)) return i;
+        }
+        return null;
+    }
+};
+
+/// One name that a file loads from another one.
+pub const Import = struct {
+    module: *object.String,
+    original: *object.String,
+    position: u32,
+    /// The global that gets the value.
+    index: u32,
+};
+
+pub const Code = struct {
+    name: *object.String,
+    module: *Module,
+    instructions: []const Instruction,
+    /// The offset in the source of each instruction, for failures.
+    positions: []const u32,
+    constants: []const Value,
+    children: []const *Code,
+    /// The parameters that take one argument each: first those that can be positional, then the others.
+    parameters_len: u32,
+    /// How many of the parameters can be positional.
+    positional_len: u32,
+    /// How many of the positional ones have no default.
+    required_len: u32,
+    /// Whether an extra positional argument goes to `*rest`, whose register follows those of the parameters.
+    has_rest: bool,
+    has_options: bool,
+    /// A call with exactly its positional arguments needs nothing but them.
+    is_simple: bool,
+    /// Whether a call of the function has not returned. No function may call itself, also through others.
+    is_active: bool = false,
+    /// The registers from this one up to `cleared_end` can be read before the code sets them.
+    cleared_start: u32,
+    cleared_end: u32,
+    registers_len: u32,
+    /// The names of the parameters and of the other variables, by register.
+    local_names: []const *object.String,
+    /// For each parameter, whether it has a default. Those of the function object lie in this order.
+    has_default: []const bool,
+    captured_names: []const *object.String,
+
+    pub fn position_of(code: *const Code, instruction: [*]const Instruction) u32 {
+        const index = (@intFromPtr(instruction) - @intFromPtr(code.instructions.ptr)) / @sizeOf(Instruction);
+        return code.positions[@min(index, code.positions.len - 1)];
+    }
+
+    pub fn rest_register(code: *const Code) u32 {
+        std.debug.assert(code.has_rest);
+        return code.parameters_len;
+    }
+
+    pub fn options_register(code: *const Code) u32 {
+        std.debug.assert(code.has_options);
+        return code.parameters_len + @intFromBool(code.has_rest);
+    }
+};

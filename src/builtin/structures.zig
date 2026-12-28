@@ -1,0 +1,50 @@
+//! `struct(a = 1)`: named values that never change. The specification has no such function, so a host gives
+//! it to its files with `evaluator.define("struct", alondra.struct_constructor())`.
+const std = @import("std");
+const arguments_module = @import("../run/arguments.zig");
+const evaluator_module = @import("../run/evaluator.zig");
+const heap_module = @import("../value/heap.zig");
+const object = @import("../value/object.zig");
+const value_module = @import("../value/value.zig");
+
+const Arguments = arguments_module.Arguments;
+const Error = evaluator_module.Error;
+const Evaluator = evaluator_module.Evaluator;
+const Heap = heap_module.Heap;
+const Value = value_module.Value;
+
+const constructor_object: object.Builtin = .init("struct", construct);
+
+pub fn constructor() Value {
+    return .from_object(&constructor_object);
+}
+
+fn construct(evaluator: *Evaluator, arguments: *const Arguments) Error!Value {
+    if (arguments.positional.len != 0) return evaluator.fail("struct: unexpected positional arguments", .{});
+    return create(&evaluator.heap, arguments.names, arguments.named);
+}
+
+/// A struct with these fields. Each name is a string, and no two are equal.
+pub fn create(heap: *Heap, names: []const Value, values: []const Value) Heap.Error!Value {
+    std.debug.assert(names.len == values.len);
+    const trailing = 2 * names.len * @sizeOf(Value);
+    const structure = try heap.create(object.Structure, trailing, .{ .len = @intCast(names.len) });
+    @memcpy(structure.names(), names);
+    @memcpy(structure.values(), values);
+    std.sort.pdqContext(0, names.len, Fields{ .structure = structure });
+    return .from_object(structure);
+}
+
+const Fields = struct {
+    structure: *object.Structure,
+
+    pub fn lessThan(fields: Fields, left: usize, right: usize) bool {
+        const names = fields.structure.names();
+        return std.mem.order(u8, names[left].cast(object.String).text(), names[right].cast(object.String).text()) == .lt;
+    }
+
+    pub fn swap(fields: Fields, left: usize, right: usize) void {
+        std.mem.swap(Value, &fields.structure.names()[left], &fields.structure.names()[right]);
+        std.mem.swap(Value, &fields.structure.values()[left], &fields.structure.values()[right]);
+    }
+};

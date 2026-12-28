@@ -1,0 +1,53 @@
+//! Every limit of alondra. A program that needs less or more memory says so in `Options`; the limits here
+//! are those of the formats and of the recursion, so no input can pass them.
+
+/// The bytes of one source file.
+pub const source_bytes_max: usize = 16 << 20;
+/// How deep expressions, blocks and functions nest in the source. The parser, the resolver, the checker
+/// and the compiler call themselves once for each level, so this also bounds the stack of the host.
+pub const nesting_max: usize = 256;
+/// How high the tree of one expression is. Each operator of `a + b + c` adds a level.
+pub const expression_height_max: usize = 1000;
+/// The open blocks that the scanner tracks. Each one is a level of indentation.
+pub const indentation_max: usize = nesting_max;
+/// The parameters of one function, and the named arguments of one call.
+pub const parameters_max: usize = 255;
+/// The registers of one function: its variables and the values of its unfinished expressions.
+pub const registers_max: usize = 1 << 15;
+/// The global variables of one module. The code of a module keeps them in its registers.
+pub const globals_max: usize = 1 << 14;
+/// The constants of one function, and the functions nested in it.
+pub const constants_max: usize = 1 << 22;
+/// The instructions of one function. A jump has a signed offset of 24 bits.
+pub const instructions_max: usize = 1 << 22;
+
+/// How deep Starlark functions call each other.
+pub const frames_max: usize = 256;
+/// The registers of all the calls that have not returned.
+pub const stack_registers_max: usize = 1 << 17;
+/// How deep a built-in function, such as `sorted` with a key, calls back into Starlark.
+pub const reentries_max: usize = 16;
+
+/// The bits of one integer.
+pub const integer_bits_max: usize = 1 << 15;
+/// The left operand of `<<` moves by at most this many bits.
+pub const shift_max: usize = 512;
+/// How deep values nest when they are compared, hashed or printed.
+pub const value_depth_max: usize = 128;
+/// The bytes of one string, or of one bytes value.
+pub const string_bytes_max: usize = 1 << 30;
+/// The elements of one list, tuple, dict or set.
+pub const elements_max: usize = 1 << 28;
+
+/// The bytes of the message of a failure. A longer one is cut.
+pub const message_bytes_max: usize = 1024;
+/// The calls that a failure lists.
+pub const backtrace_max: usize = 32;
+
+/// The modules that load each other, one inside the other.
+pub const load_depth_max: usize = 64;
+
+comptime {
+    if (globals_max >= registers_max) @compileError("the globals of a module are registers of its code");
+    if (stack_registers_max < 2 * registers_max) @compileError("the stack must hold a call between the two largest functions");
+}
