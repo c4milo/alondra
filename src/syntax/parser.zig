@@ -11,6 +11,7 @@ const stack_module = @import("stack.zig");
 const scanner_module = @import("scanner.zig");
 const table_module = @import("../value/table.zig");
 const token_module = @import("token.zig");
+const type_module = @import("../types/type.zig");
 const value_module = @import("../value/value.zig");
 
 const Error = evaluator_module.Error;
@@ -35,6 +36,9 @@ pub const Parser = struct {
     parameters: Stack(*ast.Parameter) = .{},
     loads: Stack(*ast.Load) = .{},
     load_names: Stack(ast.Load.Name) = .{},
+    types: Stack(type_module.Type) = .{},
+    /// The names that the annotation has so far.
+    type_names: usize = 0,
 
     pub fn advance(parser: *Parser) Error!void {
         parser.token = try parser.scanner.next();

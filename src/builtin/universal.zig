@@ -2,6 +2,7 @@
 //! texts are in `universal_scalars.zig`, and those about collections in `universal_collections.zig`.
 const std = @import("std");
 const object = @import("../value/object.zig");
+const signatures = @import("signatures.zig");
 const universal_collections = @import("universal_collections.zig");
 const universal_scalars = @import("universal_scalars.zig");
 const value_module = @import("../value/value.zig");
@@ -23,6 +24,7 @@ const objects: [functions_len]Builtin = blk: {
     for (groups) |group| {
         for (@typeInfo(group).@"struct".decls) |declaration| {
             made[next] = .init(declaration.name, @field(group, declaration.name));
+            made[next].signature = &@field(signatures.functions, declaration.name);
             next += 1;
         }
     }

@@ -5,6 +5,8 @@ const limits = @import("../limits.zig");
 pub const Kind = enum {
     /// The file is not valid Starlark: its syntax, or the use of a name in it.
     syntax,
+    /// The checker found a value of the wrong type. The file did not run.
+    type,
     /// A statement failed, or the code called `fail`.
     evaluation,
     /// The run needs more memory than the host gave.

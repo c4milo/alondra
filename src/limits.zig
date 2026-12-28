@@ -46,6 +46,19 @@ pub const message_bytes_max: usize = 1024;
 /// The calls that a failure lists.
 pub const backtrace_max: usize = 32;
 
+/// The parts of one type, such as the three of `list[int | None]` without the union itself. The checker takes a
+/// larger one for `typing.Any`, and an annotation can have half as many names.
+pub const type_parts_max: usize = 512;
+/// The types of a union that the checker makes. It takes `typing.Any` for a variable that can have more.
+pub const union_members_max: usize = 16;
+/// The pairs of types that it tries for an operator with a union on each side, before it takes `typing.Any` for the
+/// result.
+pub const union_pairs_max: usize = 64;
+/// How often the checker reads the body of a loop to find the types that its variables have after some turns.
+pub const loop_passes_max: usize = 4;
+/// How deep the loops nest that it follows. The readings of the loops multiply.
+pub const loop_depth_max: usize = 5;
+
 /// The modules that load each other, one inside the other.
 pub const load_depth_max: usize = 64;
 

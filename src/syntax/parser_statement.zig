@@ -1,5 +1,6 @@
 //! The parser's half for statements.
 const std = @import("std");
+const annotation_module = @import("../types/annotation.zig");
 const ast = @import("ast.zig");
 const evaluator_module = @import("../run/evaluator.zig");
 const limits = @import("../limits.zig");
@@ -8,6 +9,7 @@ const object = @import("../value/object.zig");
 const parser_expression = @import("parser_expression.zig");
 const parser_module = @import("parser.zig");
 const token_module = @import("token.zig");
+const type_module = @import("../types/type.zig");
 
 const Error = evaluator_module.Error;
 const Parser = parser_module.Parser;
@@ -98,10 +100,10 @@ fn parse_annotated(parser: *Parser, target: *ast.Expression) Error!*ast.Statemen
 }
 
 /// The type after the colon or the arrow at the token.
-fn parse_annotation(parser: *Parser) Error!*ast.Expression {
-    if (!parser.evaluator.options.dialect.types) return parser.fail(parser.token.start, "this dialect has no type annotations", .{});
+fn parse_annotation(parser: *Parser) Error!type_module.Type {
+    if (parser.evaluator.options.dialect.types == .none) return parser.fail(parser.token.start, "this dialect has no type annotations", .{});
     try parser.advance();
-    return parser_expression.parse_test(parser);
+    return annotation_module.read(parser);
 }
 
 fn augmented_operator(kind: token_module.Kind) ?ast.Operator {

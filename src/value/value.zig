@@ -104,6 +104,7 @@ pub const Value = enum(u64) {
     pub fn type_name(value: Value) []const u8 {
         if (value.as(object.Native)) |native| return native.interface.type_name;
         if (value.as(object.StringView)) |view| return view.type_name();
+        if (value.as(object.Structure)) |structure| if (structure.record) |record| return record.name;
         return value.kind().type_name();
     }
 

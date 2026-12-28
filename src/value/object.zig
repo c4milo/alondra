@@ -3,6 +3,7 @@
 const std = @import("std");
 const code_module = @import("../compile/code.zig");
 const table_module = @import("table.zig");
+const type_module = @import("../types/type.zig");
 const value_module = @import("value.zig");
 const arguments_module = @import("../run/arguments.zig");
 const evaluator_module = @import("../run/evaluator.zig");
@@ -197,6 +198,8 @@ pub const Builtin = extern struct {
     implementation: *const anyopaque,
     /// A pointer for the host, which its function reads as `arguments.function.context`.
     context: ?*anyopaque = null,
+    /// What the function takes and returns, or null when the checker shall allow every call.
+    signature: ?*const type_module.Signature = null,
 
     pub const object_kind: Kind = .builtin;
     pub const Call = *const fn (evaluator: *Evaluator, arguments: *const arguments_module.Arguments) evaluator_module.Error!Value;
@@ -251,6 +254,8 @@ pub const StringView = extern struct {
 pub const Structure = extern struct {
     header: Header = .{ .kind = .structure },
     len: u32,
+    /// The type of the host that the struct has, or null for one that `struct` made.
+    record: ?*const type_module.Record = null,
 
     pub const object_kind: Kind = .structure;
 

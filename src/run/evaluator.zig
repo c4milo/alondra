@@ -4,6 +4,7 @@ const stdx = @import("stdx");
 const attributes = @import("attributes.zig");
 const code_module = @import("../compile/code.zig");
 const comparison = @import("../value/comparison.zig");
+const definition = @import("../host/definition.zig");
 const dispatch = @import("dispatch.zig");
 const failure_module = @import("failure.zig");
 const function_call = @import("function_call.zig");
@@ -16,6 +17,7 @@ const representation = @import("../value/representation.zig");
 const spelling = @import("spelling.zig");
 const table_module = @import("../value/table.zig");
 const text_builder = @import("../value/text_builder.zig");
+const type_module = @import("../types/type.zig");
 const universal = @import("../builtin/universal.zig");
 const value_module = @import("../value/value.zig");
 
@@ -26,6 +28,7 @@ const Heap = heap_module.Heap;
 const Module = code_module.Module;
 const Position = failure_module.Position;
 const String = object.String;
+const Type = type_module.Type;
 const Value = value_module.Value;
 
 /// After `Failed`, `Evaluator.failure` tells what went wrong. After `HeapFull`, the heap has no more room, and
@@ -37,12 +40,21 @@ pub const Nearest = spelling.Nearest;
 
 /// The parts of the language that the specification leaves to each program.
 pub const Dialect = struct {
-    /// Whether a file may write types, as in `def f(x: int) -> str:`.
-    types: bool = false,
+    types: Types = .none,
     /// Whether a file may give a global a second value.
     global_reassignment: bool = false,
     /// Whether `if` and `for` may stand outside a function.
     top_level_control: bool = false,
+
+    /// What a file may say about types, as in `def f(x: int) -> str:`.
+    pub const Types = enum {
+        /// An annotation is an error.
+        none,
+        /// The checker reads the file before it runs. It takes a value without an annotation as it is used.
+        optional,
+        /// Each `def` needs annotations too, and the checker trusts nothing that could be wrong.
+        required,
+    };
 };
 
 /// Gives the source of the modules that `load` names.
@@ -105,6 +117,8 @@ pub const Evaluator = struct {
     interned: table_module.Table = .{},
     defined: table_module.Table = .{},
     modules: table_module.Table = .{},
+    /// The types of the host that annotations can name, as addresses.
+    types: table_module.Table = .{},
     reentries: u32 = 0,
     load_depth: u32 = 0,
     /// The module that is compiled now.
@@ -156,6 +170,7 @@ pub const Evaluator = struct {
         evaluator.interned = .{};
         evaluator.defined = .{};
         evaluator.modules = .{};
+        evaluator.types = .{};
         evaluator.compiled = null;
         evaluator.unwind(evaluator.frames.ptr);
         evaluator.stack_top = evaluator.stack.ptr;
@@ -175,6 +190,30 @@ pub const Evaluator = struct {
     pub fn consider_predeclared(evaluator: *const Evaluator, near: *Nearest) void {
         for (evaluator.defined.all()) |entry| near.consider(entry.key.cast(String).text());
         for (universal.names) |name| near.consider(name);
+    }
+
+    /// Gives every later file a function in Zig: `fn (context, evaluator: *Evaluator, parameters: P) Error!R`, where
+    /// `context` is a pointer. The fields of the struct `P` are its parameters, which a call names. The checker knows
+    /// their types and that of the result, and every call checks the values.
+    pub fn define_function(evaluator: *Evaluator, name: []const u8, context: anytype, comptime function: anytype) Error!void {
+        return definition.define_function(evaluator, name, context, function);
+    }
+
+    /// Gives every later file the name of a Zig type for its annotations. A struct also gets a function of that
+    /// name, which makes a value from its fields.
+    pub fn define_type(evaluator: *Evaluator, comptime Host: type) Error!void {
+        return definition.define_type(evaluator, Host);
+    }
+
+    /// The type of the host with this name.
+    pub fn find_type(evaluator: *const Evaluator, name: []const u8) ?Type {
+        const position = evaluator.types.find_text(keys.hash_text(name), name) orelse return null;
+        const found: *const Type = @ptrFromInt(evaluator.types.entries[position].value.bits());
+        return found.*;
+    }
+
+    pub fn consider_types(evaluator: *const Evaluator, near: *Nearest) void {
+        for (evaluator.types.all()) |entry| near.consider(entry.key.cast(String).text());
     }
 
     // Texts.
@@ -227,6 +266,13 @@ pub const Evaluator = struct {
         evaluator.failure = .{ .kind = .syntax, .position = .find(evaluator.file_name(), evaluator.source(), at) };
         evaluator.failure.write_message(format, arguments);
         return error.Failed;
+    }
+
+    /// The checker found a wrong type at this offset of the file that is compiled now.
+    pub fn fail_type(evaluator: *Evaluator, at: u32, comptime format: []const u8, arguments: anytype) Error {
+        const failed = evaluator.fail_syntax(at, format, arguments);
+        evaluator.failure.kind = .type;
+        return failed;
     }
 
     /// Counts the elements that a built-in function reads, so that `steps_max` bounds it too.

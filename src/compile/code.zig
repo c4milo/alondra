@@ -3,9 +3,11 @@ const std = @import("std");
 const instruction_module = @import("instruction.zig");
 const iteration = @import("../value/iteration.zig");
 const object = @import("../value/object.zig");
+const type_module = @import("../types/type.zig");
 const value_module = @import("../value/value.zig");
 
 const Instruction = instruction_module.Instruction;
+const Type = type_module.Type;
 const Value = value_module.Value;
 
 /// One file, while it runs and after it.
@@ -21,9 +23,17 @@ pub const Module = struct {
     code: *Code,
     /// What the file loads. The values are there before it runs.
     loads: []const Import = &.{},
-    state: State = .compiled,
+    /// The type of each global, when the dialect has types.
+    global_types: []const Type = &.{},
+    state: State = .compiling,
 
-    pub const State = enum { compiled, running, done, failed };
+    pub const State = enum { compiling, compiled, running, done, failed };
+
+    /// The type of a global for a file that loads it.
+    pub fn type_of(module: *const Module, name: []const u8) Type {
+        const index = module.find(name) orelse return .any;
+        return if (index < module.global_types.len) module.global_types[index] else .any;
+    }
 
     /// The value of a global, or null when the file does not bind the name or has not set it.
     pub fn get(module: *const Module, name: []const u8) ?Value {
@@ -42,7 +52,7 @@ pub const Module = struct {
 
 /// One name that a file loads from another one.
 pub const Import = struct {
-    module: *object.String,
+    module: *Module,
     original: *object.String,
     position: u32,
     /// The global that gets the value.
