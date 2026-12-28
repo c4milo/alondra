@@ -224,16 +224,22 @@ fn parse_float(evaluator: *Evaluator, text: []const u8) Error!f64 {
     if (text.len == 0) return evaluator.fail("float: empty string", .{});
     const digits = if (text[0] == '+' or text[0] == '-') text[1..] else text;
     const sign: f64 = if (text[0] == '-') -1 else 1;
-    if (std.ascii.eqlIgnoreCase(digits, "inf") or std.ascii.eqlIgnoreCase(digits, "infinity")) return sign * std.math.inf(f64);
-    if (std.ascii.eqlIgnoreCase(digits, "nan")) return std.math.nan(f64);
-    // Zig also reads `_` between digits and the names above with other endings.
-    const is_plain = for (digits) |byte| {
-        if (byte == '_' or byte == '+' and digits.ptr == text.ptr) break false;
-    } else digits.len > 0 and (std.ascii.isDigit(digits[0]) or digits[0] == '.');
-    const number = if (is_plain) std.fmt.parseFloat(f64, digits) catch null else null;
-    const known = number orelse return evaluator.fail("invalid float literal: {s}", .{text});
-    if (std.math.isInf(known)) return evaluator.fail("floating-point number too large", .{});
-    return sign * known;
+    if (named_float(digits)) |named| return sign * named;
+    const number = parse_decimal(digits) orelse return evaluator.fail("invalid float literal: {s}", .{text});
+    if (std.math.isInf(number)) return evaluator.fail("floating-point number too large", .{});
+    return sign * number;
+}
+
+fn named_float(text: []const u8) ?f64 {
+    if (std.ascii.eqlIgnoreCase(text, "inf") or std.ascii.eqlIgnoreCase(text, "infinity")) return std.math.inf(f64);
+    return if (std.ascii.eqlIgnoreCase(text, "nan")) std.math.nan(f64) else null;
+}
+
+/// Zig also reads names, hexadecimal floats and `_` between digits, which Starlark does not.
+fn parse_decimal(text: []const u8) ?f64 {
+    if (text.len == 0 or !std.ascii.isDigit(text[0]) and text[0] != '.') return null;
+    if (std.mem.findNone(u8, text, "0123456789.eE+-") != null) return null;
+    return std.fmt.parseFloat(f64, text) catch null;
 }
 
 fn parse_integer(evaluator: *Evaluator, text: []const u8, base_value: Value) Error!Value {
@@ -250,18 +256,23 @@ fn parse_integer(evaluator: *Evaluator, text: []const u8, base_value: Value) Err
 
 const Literal = struct { digits: []const u8, base: u8, is_negative: bool, is_valid: bool = true };
 
+/// Zero when no base has the letter.
+fn base_of_prefix(letter: u8) u8 {
+    return switch (std.ascii.toLower(letter)) {
+        'o' => 8,
+        'x' => 16,
+        'b' => 2,
+        else => 0,
+    };
+}
+
 /// Takes the sign and the prefix, such as `0x`, from the text. Base zero stands for that of the prefix.
 fn read_prefix(text: []const u8, base: u8) Literal {
     const has_sign = text.len > 0 and (text[0] == '+' or text[0] == '-');
     const digits = if (has_sign) text[1..] else text;
     var literal: Literal = .{ .digits = digits, .base = if (base == 0) 10 else base, .is_negative = has_sign and text[0] == '-' };
     if (digits.len < 2 or digits[0] != '0') return literal;
-    const prefix_base: u8 = if (digits.len == 2) 0 else switch (std.ascii.toLower(digits[1])) {
-        'o' => 8,
-        'x' => 16,
-        'b' => 2,
-        else => 0,
-    };
+    const prefix_base = if (digits.len == 2) 0 else base_of_prefix(digits[1]);
     if (prefix_base != 0 and (base == 0 or base == prefix_base)) {
         literal.digits = digits[2..];
         literal.base = prefix_base;

@@ -23,7 +23,7 @@ pub const TextBuilder = struct {
     }
 
     /// Room for `len` more bytes, which the caller writes.
-    pub inline fn room(builder: *TextBuilder, len: usize) Error![]u8 {
+    pub inline fn reserve(builder: *TextBuilder, len: usize) Error![]u8 {
         const at = builder.bytes_start() + builder.len;
         const end = @min(builder.heap.scratch_start, builder.bytes_start() + limits.string_bytes_max);
         if (at > end or len > end - at) return error.HeapFull;
@@ -32,11 +32,11 @@ pub const TextBuilder = struct {
     }
 
     pub inline fn append(builder: *TextBuilder, text: []const u8) Error!void {
-        @memcpy(try builder.room(text.len), text);
+        @memcpy(try builder.reserve(text.len), text);
     }
 
     pub inline fn append_byte(builder: *TextBuilder, byte: u8) Error!void {
-        (try builder.room(1))[0] = byte;
+        (try builder.reserve(1))[0] = byte;
     }
 
     pub fn print(builder: *TextBuilder, comptime format: []const u8, arguments: anytype) Error!void {

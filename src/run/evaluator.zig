@@ -1,6 +1,7 @@
 //! One interpreter: its memory, its stack, and the modules that it has run. It uses one thread.
 const std = @import("std");
 const stdx = @import("stdx");
+const attributes = @import("attributes.zig");
 const code_module = @import("../compile/code.zig");
 const comparison = @import("../value/comparison.zig");
 const dispatch = @import("dispatch.zig");
@@ -277,7 +278,12 @@ pub const Evaluator = struct {
         return function_call.call_value(evaluator, function, .{ .positional = arguments });
     }
 
-    // What a host's function can ask of two values.
+    // What a host can ask of values.
+
+    /// `value.name`: a field of a struct or a method. It fails when the value has no such attribute.
+    pub fn attribute(evaluator: *Evaluator, value: Value, name: []const u8) Error!Value {
+        return attributes.get(evaluator, value, try evaluator.intern(name));
+    }
 
     pub fn is_equal(evaluator: *Evaluator, left: Value, right: Value) Error!bool {
         return comparison.is_equal(evaluator, left, right);

@@ -160,7 +160,7 @@ const Reader = struct {
         if (number > 0x10FFFF) return reader.fail("code point out of range: U+{X}, the maximum is U+10FFFF", .{number});
         if (number >= 0xD800 and number <= 0xDFFF) return reader.fail("invalid Unicode code point U+{X:0>4}", .{number});
         const point: u21 = @intCast(number);
-        utf8.encode(point, try reader.builder.room(utf8.encoded_len(point)));
+        utf8.encode(point, try reader.builder.reserve(utf8.encoded_len(point)));
         reader.at += 2 + len;
     }
 

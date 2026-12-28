@@ -114,7 +114,7 @@ fn changed(evaluator: *Evaluator, arguments: *const Arguments, comptime change: 
     var builder: text_builder.TextBuilder = .init(&evaluator.heap);
     const text = iterator.text;
     if (characters.is_ascii(text)) {
-        for (try builder.room(text.len), text) |*byte, original| byte.* = AsciiTable(change).bytes[original];
+        for (try builder.reserve(text.len), text) |*byte, original| byte.* = AsciiTable(change).bytes[original];
         return .from_object(try builder.finish());
     }
     while (iterator.next()) |code_point| try interpolation.append_code_point(&builder, change(code_point));

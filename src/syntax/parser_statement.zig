@@ -42,10 +42,10 @@ fn parse_statement(parser: *Parser) Error!void {
 }
 
 fn parse_simple_line(parser: *Parser) Error!void {
-    while (true) {
-        try parser.statements.push(&parser.evaluator.heap, try parse_simple(parser));
-        if (!try parser.accept(.semicolon)) break;
+    try parser.statements.push(&parser.evaluator.heap, try parse_simple(parser));
+    while (try parser.accept(.semicolon)) {
         if (parser.is_at(.newline) or parser.is_at(.end_of_file)) break;
+        try parser.statements.push(&parser.evaluator.heap, try parse_simple(parser));
     }
     // The file can end with no newline.
     if (!parser.is_at(.end_of_file)) _ = try parser.expect(.newline);
@@ -226,19 +226,32 @@ fn parse_parameter(parser: *Parser, end: token_module.Kind) Error!*ast.Parameter
 
 fn check_parameter(parser: *Parser, earlier: []const *ast.Parameter, parameter: *const ast.Parameter) Error!void {
     if (earlier.len == limits.parameters_max) return parser.fail(parameter.position, "a function has at most {d} parameters", .{limits.parameters_max});
-    var has_rest = false;
-    var has_default = false;
     for (earlier) |other| {
-        if (other.kind == .options and parameter.kind == .options) return parser.fail(parameter.position, "multiple ** parameters not allowed", .{});
-        if (other.kind == .options) return parser.fail(parameter.position, "{s}parameter may not follow **{s}", .{ if (parameter.kind == .rest) "* " else "", other.symbol.?.text() });
-        if (other.kind == .rest) has_rest = true;
-        if (other.default != null) has_default = true;
         if (other.symbol != null and other.symbol == parameter.symbol) return parser.fail(parameter.position, "duplicate parameter: {s}", .{parameter.symbol.?.text()});
     }
-    if (parameter.kind == .rest and has_rest) return parser.fail(parameter.position, "multiple * parameters not allowed", .{});
-    if (parameter.kind == .plain and parameter.default == null and has_default and !has_rest) {
-        return parser.fail(parameter.position, "required parameter may not follow optional", .{});
+    if (earlier.len == 0) return;
+    // `**options` comes last, so only the parameter before this one can be it.
+    const last = earlier[earlier.len - 1];
+    if (last.kind == .options) return refuse_after_options(parser, last, parameter);
+    if (has_rest(earlier)) {
+        if (parameter.kind == .rest) return parser.fail(parameter.position, "multiple * parameters not allowed", .{});
+        // A parameter after `*` has its name in each call, so it needs no order.
+        return;
     }
+    if (parameter.is_required() and !last.is_required()) return parser.fail(parameter.position, "required parameter may not follow optional", .{});
+}
+
+fn has_rest(parameters: []const *ast.Parameter) bool {
+    for (parameters) |parameter| {
+        if (parameter.kind == .rest) return true;
+    }
+    return false;
+}
+
+fn refuse_after_options(parser: *Parser, options: *const ast.Parameter, parameter: *const ast.Parameter) Error {
+    if (parameter.kind == .options) return parser.fail(parameter.position, "multiple ** parameters not allowed", .{});
+    const what: []const u8 = if (parameter.kind == .rest) "* " else "";
+    return parser.fail(parameter.position, "{s}parameter may not follow **{s}", .{ what, options.symbol.?.text() });
 }
 
 fn parse_load(parser: *Parser) Error!*ast.Statement {

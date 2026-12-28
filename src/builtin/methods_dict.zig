@@ -34,10 +34,10 @@ pub const methods = struct {
     pub fn items(evaluator: *Evaluator, arguments: *const Arguments) Error!Value {
         try arguments.expect(evaluator, 0, 0);
         const table = &receiver(arguments).table;
-        const list = try list_module.create_room(&evaluator.heap, table.count);
+        const list = try list_module.create_with_capacity(&evaluator.heap, table.count);
         for (table.all()) |entry| {
             if (entry.key == .unbound) continue;
-            const pair = try evaluator.heap.new_tuple_room(2);
+            const pair = try evaluator.heap.new_tuple_buffer(2);
             pair.slice()[0] = entry.key;
             pair.slice()[1] = entry.value;
             try list_module.append(&evaluator.heap, list, .from_object(pair));
@@ -48,7 +48,7 @@ pub const methods = struct {
     pub fn keys(evaluator: *Evaluator, arguments: *const Arguments) Error!Value {
         try arguments.expect(evaluator, 0, 0);
         const table = &receiver(arguments).table;
-        const list = try list_module.create_room(&evaluator.heap, table.count);
+        const list = try list_module.create_with_capacity(&evaluator.heap, table.count);
         for (table.all()) |entry| {
             if (entry.key != .unbound) try list_module.append(&evaluator.heap, list, entry.key);
         }
@@ -100,7 +100,7 @@ pub const methods = struct {
     pub fn values(evaluator: *Evaluator, arguments: *const Arguments) Error!Value {
         try arguments.expect(evaluator, 0, 0);
         const table = &receiver(arguments).table;
-        const list = try list_module.create_room(&evaluator.heap, table.count);
+        const list = try list_module.create_with_capacity(&evaluator.heap, table.count);
         for (table.all()) |entry| {
             if (entry.key != .unbound) try list_module.append(&evaluator.heap, list, entry.value);
         }

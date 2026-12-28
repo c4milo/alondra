@@ -214,6 +214,11 @@ pub const Parameter = struct {
     binding: ?*Binding = null,
 
     pub const Kind = enum { plain, rest, options };
+
+    /// Whether each call must give it a value.
+    pub fn is_required(parameter: *const Parameter) bool {
+        return parameter.kind == .plain and parameter.default == null;
+    }
 };
 
 /// A `def`, a `lambda`, or the code of the file itself.

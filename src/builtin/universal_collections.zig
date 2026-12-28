@@ -43,7 +43,7 @@ fn collect(evaluator: *Evaluator, iterable: Value) Error!*object.List {
     if (iteration.slice_of(iterable)) |items| return (try list_module.create(&evaluator.heap, items)).cast(object.List);
     var iterator: iteration.Iterator = try .init(evaluator, iterable, "list");
     defer iterator.end();
-    const elements = try list_module.create_room(&evaluator.heap, iterator.len());
+    const elements = try list_module.create_with_capacity(&evaluator.heap, iterator.len());
     while (try iterator.next()) |element| try list_module.append(&evaluator.heap, elements, element);
     return elements;
 }
@@ -66,7 +66,7 @@ pub const functions = struct {
     pub fn dir(evaluator: *Evaluator, arguments: *const Arguments) Error!Value {
         try arguments.expect(evaluator, 1, 1);
         const value = arguments.positional[0];
-        const names = try list_module.create_room(&evaluator.heap, 0);
+        const names = try list_module.create_with_capacity(&evaluator.heap, 0);
         if (value.as(object.Structure)) |structure| {
             try list_module.extend(&evaluator.heap, names, structure.names());
         } else for (methods.names_of(value.kind())) |name| {
@@ -81,10 +81,10 @@ pub const functions = struct {
         const start = if (arguments.positional.len > 1) try arguments.integer(evaluator, 1) else 0;
         var iterator = try iterate(evaluator, arguments, 0);
         defer iterator.end();
-        const pairs = try list_module.create_room(&evaluator.heap, iterator.len());
+        const pairs = try list_module.create_with_capacity(&evaluator.heap, iterator.len());
         while (try iterator.next()) |element| {
             const number = try integer.from_i64(&evaluator.heap, start + @as(i64, pairs.len));
-            const pair = try evaluator.heap.new_tuple_room(2);
+            const pair = try evaluator.heap.new_tuple_buffer(2);
             pair.slice()[0] = number;
             pair.slice()[1] = element;
             pairs.items[pairs.len] = .from_object(pair);
@@ -160,7 +160,7 @@ pub const functions = struct {
         if (iteration.slice_of(iterable)) |items| return .from_object(try evaluator.heap.new_tuple(items));
         var iterator: iteration.Iterator = try .init(evaluator, iterable, "tuple");
         defer iterator.end();
-        const made = try evaluator.heap.new_tuple_room(iterator.len());
+        const made = try evaluator.heap.new_tuple_buffer(iterator.len());
         for (made.slice()) |*slot| slot.* = (try iterator.next()).?;
         return .from_object(made);
     }
@@ -171,9 +171,9 @@ pub const functions = struct {
         var positions: [limits.parameters_max]u64 = @splat(0);
         if (columns.len > positions.len) return evaluator.fail("zip: more than {d} arguments", .{positions.len});
         const rows = try count_rows(evaluator, columns);
-        const made = try list_module.create_room(&evaluator.heap, rows);
+        const made = try list_module.create_with_capacity(&evaluator.heap, rows);
         for (0..rows) |_| {
-            const row = try evaluator.heap.new_tuple_room(columns.len);
+            const row = try evaluator.heap.new_tuple_buffer(columns.len);
             for (row.slice(), columns, positions[0..columns.len]) |*slot, column, *position| {
                 slot.* = (try iteration.next(&evaluator.heap, column, position)).?;
             }

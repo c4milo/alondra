@@ -62,6 +62,14 @@ fn sort_by(evaluator: *Evaluator, comptime Item: type, comptime order: Order, it
     if (source.ptr != items.ptr) @memcpy(items, source);
 }
 
+inline fn is_less(evaluator: *Evaluator, comptime order: Order, left: Value, right: Value) Error!bool {
+    return switch (order) {
+        .small => left.small() < right.small(),
+        .text => comparison.order_text(left.cast(object.String).text(), right.cast(object.String).text()) == .lt,
+        .any => comparison.compare(evaluator, .less, left, right),
+    };
+}
+
 fn Sorter(comptime Item: type, comptime order: Order) type {
     return struct {
         evaluator: *Evaluator,
@@ -71,25 +79,20 @@ fn Sorter(comptime Item: type, comptime order: Order) type {
 
         /// Whether `right` must come before `left`, which stands before it now.
         inline fn is_out_of_order(sorter: Self, left: Item, right: Item) Error!bool {
-            const before = key_of(Item, if (sorter.is_reversed) left else right);
-            const after = key_of(Item, if (sorter.is_reversed) right else left);
-            return switch (order) {
-                .small => before.small() < after.small(),
-                .text => comparison.order_text(before.cast(object.String).text(), after.cast(object.String).text()) == .lt,
-                .any => comparison.compare(sorter.evaluator, .less, before, after),
-            };
+            const keys = [2]Value{ key_of(Item, right), key_of(Item, left) };
+            return is_less(sorter.evaluator, order, keys[@intFromBool(sorter.is_reversed)], keys[@intFromBool(!sorter.is_reversed)]);
         }
 
         fn insert_all(sorter: Self, items: []Item) Error!void {
-            for (1..@max(items.len, 1)) |i| {
-                const item = items[i];
-                var at = i;
-                while (at > 0) : (at -= 1) {
-                    if (!try sorter.is_out_of_order(items[at - 1], item)) break;
-                    items[at] = items[at - 1];
-                }
-                items[at] = item;
-            }
+            for (1..@max(items.len, 1)) |i| try sorter.insert_last(items[0 .. i + 1]);
+        }
+
+        /// Moves the last item to its place among the others, which are sorted.
+        fn insert_last(sorter: Self, items: []Item) Error!void {
+            var at = items.len - 1;
+            const item = items[at];
+            while (at > 0 and try sorter.is_out_of_order(items[at - 1], item)) : (at -= 1) items[at] = items[at - 1];
+            items[at] = item;
         }
 
         /// Merges each pair of sorted runs of `len` items.

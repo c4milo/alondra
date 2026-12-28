@@ -10,9 +10,9 @@ const Evaluator = evaluator_module.Evaluator;
 const Set = object.Set;
 const Value = value_module.Value;
 
-pub fn create(evaluator: *Evaluator, room: usize) Error!*Set {
+pub fn create(evaluator: *Evaluator, capacity: usize) Error!*Set {
     const set = try evaluator.heap.create(Set, 0, .{});
-    if (room > 0) try set.table.reserve(&evaluator.heap, room);
+    if (capacity > 0) try set.table.reserve(&evaluator.heap, capacity);
     return set;
 }
 
@@ -30,8 +30,8 @@ pub fn add_all(evaluator: *Evaluator, set: *Set, iterable: Value, what: []const 
     while (try iterator.next()) |element| _ = try keys.add(evaluator, &set.table, element);
 }
 
-pub fn copy(evaluator: *Evaluator, set: *const Set, room: usize) Error!*Set {
-    const result = try create(evaluator, set.table.count + room);
+pub fn copy(evaluator: *Evaluator, set: *const Set, capacity: usize) Error!*Set {
+    const result = try create(evaluator, set.table.count + capacity);
     for (set.table.all()) |*entry| {
         if (entry.key != .unbound) try result.table.append(&evaluator.heap, entry.hash, entry.key, .none);
     }

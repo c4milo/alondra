@@ -116,7 +116,7 @@ pub const methods = struct {
         if (iteration.slice_of(iterable)) |items| return join_items(evaluator, receiver(arguments), items);
         // The text of another iterable can take room in the heap while the result grows there. So the
         // elements come first.
-        const items = try evaluator.heap.new_tuple_room(iteration.count(iterable).?);
+        const items = try evaluator.heap.new_tuple_buffer(iteration.count(iterable).?);
         var iterator: iteration.Iterator = try .init(evaluator, iterable, "join");
         defer iterator.end();
         for (items.slice()) |*item| item.* = (try iterator.next()).?;
@@ -224,7 +224,7 @@ fn join_items(evaluator: *Evaluator, separator: []const u8, items: []const Value
         len += string.len;
     }
     if (len > limits.string_bytes_max) return error.HeapFull;
-    const result = try evaluator.heap.new_string_room(len);
+    const result = try evaluator.heap.new_string_buffer(len);
     const target = @constCast(result.text());
     var at: usize = 0;
     for (items, 0..) |item, i| {

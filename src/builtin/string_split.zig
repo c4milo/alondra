@@ -23,7 +23,7 @@ const Parts = struct {
     list: *object.List,
 
     fn init(evaluator: *Evaluator) Error!Parts {
-        return .{ .evaluator = evaluator, .list = try list_module.create_room(&evaluator.heap, 0) };
+        return .{ .evaluator = evaluator, .list = try list_module.create_with_capacity(&evaluator.heap, 0) };
     }
 
     fn add(parts: Parts, text: []const u8) Error!void {
@@ -74,12 +74,12 @@ pub fn split(evaluator: *Evaluator, arguments: *const Arguments) Error!Value {
         try parts.add(rest);
         return parts.finish();
     }
-    while (true) {
-        rest = rest[count_run(rest, true)..];
-        if (rest.len == 0 or parts.list.len == options.max) break;
+    rest = rest[count_run(rest, true)..];
+    while (rest.len > 0 and parts.list.len != options.max) {
         const word = count_run(rest, false);
         try parts.add(rest[0..word]);
         rest = rest[word..];
+        rest = rest[count_run(rest, true)..];
     }
     // The part after the last cut keeps the space at its end.
     if (rest.len > 0) try parts.add(rest);
@@ -99,12 +99,12 @@ pub fn rsplit(evaluator: *Evaluator, arguments: *const Arguments) Error!Value {
         try parts.add(rest);
         return parts.finish_reversed();
     }
-    while (true) {
-        rest = rest[0 .. rest.len - count_run_last(rest, true)];
-        if (rest.len == 0 or parts.list.len == options.max) break;
+    rest = rest[0 .. rest.len - count_run_last(rest, true)];
+    while (rest.len > 0 and parts.list.len != options.max) {
         const word = count_run_last(rest, false);
         try parts.add(rest[rest.len - word ..]);
         rest = rest[0 .. rest.len - word];
+        rest = rest[0 .. rest.len - count_run_last(rest, true)];
     }
     if (rest.len > 0) try parts.add(rest);
     return parts.finish_reversed();

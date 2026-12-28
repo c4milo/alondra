@@ -228,8 +228,6 @@ pub const Scanner = struct {
     }
 
     fn sign(scanner: *Scanner) Error!Token {
-        const second = scanner.peek(1);
-        const third = scanner.peek(2);
         return switch (scanner.peek(0)) {
             '(' => scanner.open(.left_parenthesis),
             '[' => scanner.open(.left_bracket),
@@ -242,28 +240,45 @@ pub const Scanner = struct {
             ';' => scanner.take(.semicolon, 1),
             ':' => scanner.take(.colon, 1),
             '~' => scanner.take(.tilde, 1),
-            '+' => scanner.with_equal(second, .plus, .plus_equal),
-            '-' => if (second == '>') scanner.take(.arrow, 2) else scanner.with_equal(second, .minus, .minus_equal),
-            '%' => scanner.with_equal(second, .percent, .percent_equal),
-            '&' => scanner.with_equal(second, .ampersand, .ampersand_equal),
-            '|' => scanner.with_equal(second, .bar, .bar_equal),
-            '^' => scanner.with_equal(second, .caret, .caret_equal),
-            '=' => scanner.with_equal(second, .equal, .equal_equal),
-            '*' => if (second == '*') scanner.take(.star_star, 2) else scanner.with_equal(second, .star, .star_equal),
-            '/' => if (second == '/') scanner.double(third, .slash_slash, .slash_slash_equal) else scanner.with_equal(second, .slash, .slash_equal),
-            '<' => if (second == '<') scanner.double(third, .less_less, .less_less_equal) else scanner.with_equal(second, .less, .less_equal),
-            '>' => if (second == '>') scanner.double(third, .greater_greater, .greater_greater_equal) else scanner.with_equal(second, .greater, .greater_equal),
-            '!' => if (second == '=') scanner.take(.bang_equal, 2) else scanner.unexpected(),
+            else => scanner.operator(),
+        };
+    }
+
+    /// A sign of one to three characters. Most of them have a form that ends in `=`.
+    fn operator(scanner: *Scanner) Error!Token {
+        const first = scanner.peek(0);
+        if (first == scanner.peek(1)) if (scanner.doubled(first)) |token| return token;
+        return switch (first) {
+            '+' => scanner.with_equal(1, .plus, .plus_equal),
+            '-' => if (scanner.peek(1) == '>') scanner.take(.arrow, 2) else scanner.with_equal(1, .minus, .minus_equal),
+            '%' => scanner.with_equal(1, .percent, .percent_equal),
+            '&' => scanner.with_equal(1, .ampersand, .ampersand_equal),
+            '|' => scanner.with_equal(1, .bar, .bar_equal),
+            '^' => scanner.with_equal(1, .caret, .caret_equal),
+            '=' => scanner.with_equal(1, .equal, .equal_equal),
+            '*' => scanner.with_equal(1, .star, .star_equal),
+            '/' => scanner.with_equal(1, .slash, .slash_equal),
+            '<' => scanner.with_equal(1, .less, .less_equal),
+            '>' => scanner.with_equal(1, .greater, .greater_equal),
+            '!' => if (scanner.peek(1) == '=') scanner.take(.bang_equal, 2) else scanner.unexpected(),
             else => scanner.unexpected(),
         };
     }
 
-    fn with_equal(scanner: *Scanner, second: u8, plain: Kind, equal: Kind) Token {
-        return if (second == '=') scanner.take(equal, 2) else scanner.take(plain, 1);
+    /// The sign that starts with this character twice, or null when there is none.
+    fn doubled(scanner: *Scanner, character: u8) ?Token {
+        return switch (character) {
+            '*' => scanner.take(.star_star, 2),
+            '/' => scanner.with_equal(2, .slash_slash, .slash_slash_equal),
+            '<' => scanner.with_equal(2, .less_less, .less_less_equal),
+            '>' => scanner.with_equal(2, .greater_greater, .greater_greater_equal),
+            else => null,
+        };
     }
 
-    fn double(scanner: *Scanner, third: u8, plain: Kind, equal: Kind) Token {
-        return if (third == '=') scanner.take(equal, 3) else scanner.take(plain, 2);
+    /// The sign of `len` characters, or the longer one with a `=` after it.
+    fn with_equal(scanner: *Scanner, len: u32, plain: Kind, equal: Kind) Token {
+        return if (scanner.peek(len) == '=') scanner.take(equal, len + 1) else scanner.take(plain, len);
     }
 
     fn open(scanner: *Scanner, kind: Kind) Token {

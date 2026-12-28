@@ -240,10 +240,7 @@ fn resolve_expression(resolver: *Resolver, expression: *Expression) Error!void {
         .identifier => |*identifier| identifier.binding = try find_binding(resolver, expression.position, identifier.symbol),
         .constant => {},
         .list, .tuple => |items| for (items) |item| try resolve_expression(resolver, item),
-        .dict => |entries| for (entries) |entry| {
-            try resolve_expression(resolver, entry.key);
-            try resolve_expression(resolver, entry.value);
-        },
+        .dict => |entries| for (entries) |entry| try resolve_pair(resolver, entry.key, entry.value),
         .comprehension => |comprehension| try resolve_comprehension(resolver, comprehension),
         .conditional => |conditional| {
             try resolve_expression(resolver, conditional.condition);
@@ -257,7 +254,9 @@ fn resolve_expression(resolver: *Resolver, expression: *Expression) Error!void {
         .dot => |dot| try resolve_expression(resolver, dot.object),
         .slice => |slice| {
             try resolve_expression(resolver, slice.object);
-            for ([_]?*Expression{ slice.start, slice.stop, slice.step }) |bound| try resolve_optional(resolver, bound);
+            try resolve_optional(resolver, slice.start);
+            try resolve_optional(resolver, slice.stop);
+            try resolve_optional(resolver, slice.step);
         },
         .call => |call| try resolve_call(resolver, call),
         .lambda => |function| try resolve_function(resolver, function),

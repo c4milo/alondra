@@ -109,9 +109,9 @@ fn index_constant_other(ip: [*]const Instruction, registers: [*]Value, constants
     return dispatch.finish(subscript.get(evaluator, registers[ip[0].b], constants[ip[0].c]), ip, registers, constants, evaluator);
 }
 
-fn create_dict(evaluator: *Evaluator, room: usize) Error!Value {
+fn create_dict(evaluator: *Evaluator, capacity: usize) Error!Value {
     const dict = try evaluator.heap.create(object.Dict, 0, .{});
-    if (room > 0) try dict.table.reserve(&evaluator.heap, room);
+    if (capacity > 0) try dict.table.reserve(&evaluator.heap, capacity);
     return .from_object(dict);
 }
 

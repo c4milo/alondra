@@ -86,7 +86,12 @@ fn parse_lambda(parser: *Parser, allows_conditional: bool) Error!*Expression {
     return parser.new_expression(position, .{ .lambda = function });
 }
 
-const Level = struct { precedence: u8, operator: union(enum) { binary: ast.Operator, logical_and, logical_or, not_in } };
+const Level = struct {
+    precedence: u8,
+    operator: Operator,
+
+    const Operator = union(enum) { binary: ast.Operator, logical_and, logical_or, not_in };
+};
 
 const comparison_precedence = 3;
 const not_precedence = 2;
@@ -129,28 +134,36 @@ fn parse_binary(parser: *Parser, minimum: u8) Error!*Expression {
         if (level.precedence < minimum) break;
         const position = parser.token.start;
         try parser.advance();
-        const operator: ast.Operator = switch (level.operator) {
-            .logical_and, .logical_or => {
-                const right = try parse_binary(parser, level.precedence + 1);
-                left = try parser.new_expression(position, .{ .logical = .{ .is_and = level.operator == .logical_and, .left = left, .right = right } });
-                compared = null;
-                continue;
-            },
-            .not_in => blk: {
-                if (!parser.is_at(.keyword_in)) return parser.unexpected("in");
-                try parser.advance();
-                break :blk .not_in;
-            },
-            .binary => |binary| binary,
-        };
-        if (operator.is_comparison()) {
-            if (compared) |first| return refuse_chain(parser, position, first, operator);
-            compared = operator;
-        }
+        const operator = try binary_operator(parser, level.operator);
+        compared = try check_chain(parser, position, compared, operator);
         const right = try parse_binary(parser, level.precedence + 1);
-        left = try parser.new_expression(position, .{ .binary = .{ .operator = operator, .left = left, .right = right } });
+        left = try parser.new_expression(position, if (operator) |known|
+            .{ .binary = .{ .operator = known, .left = left, .right = right } }
+        else
+            .{ .logical = .{ .is_and = level.operator == .logical_and, .left = left, .right = right } });
     }
     return left;
+}
+
+/// The operator of two values, or null for `and` and `or`. The first word of `not in` has been taken.
+fn binary_operator(parser: *Parser, operator: Level.Operator) Error!?ast.Operator {
+    switch (operator) {
+        .logical_and, .logical_or => return null,
+        .binary => |binary| return binary,
+        .not_in => {
+            if (!parser.is_at(.keyword_in)) return parser.unexpected("in");
+            try parser.advance();
+            return .not_in;
+        },
+    }
+}
+
+/// The last comparison after `next`, which may not follow another one: `a < b < c` is no Starlark.
+fn check_chain(parser: *Parser, position: u32, compared: ?ast.Operator, next: ?ast.Operator) Error!?ast.Operator {
+    const operator = next orelse return null;
+    if (!operator.is_comparison()) return compared;
+    if (compared) |first| return refuse_chain(parser, position, first, operator);
+    return operator;
 }
 
 fn refuse_chain(parser: *Parser, position: u32, first: ast.Operator, second: ast.Operator) Error {
@@ -180,20 +193,24 @@ fn parse_unary(parser: *Parser) Error!*Expression {
 /// An operand with the calls, fields and subscripts after it.
 fn parse_primary(parser: *Parser) Error!*Expression {
     var expression = try parse_operand(parser);
-    while (true) {
-        const position = parser.token.start;
-        expression = switch (parser.token.kind) {
-            .dot => blk: {
-                try parser.advance();
-                const symbol = try parser.expect_identifier();
-                break :blk try parser.new_expression(position, .{ .dot = .{ .object = expression, .symbol = symbol } });
-            },
-            .left_bracket => try parse_subscript(parser, expression),
-            .left_parenthesis => try parse_call(parser, expression),
-            else => break,
-        };
-    }
+    // Each turn takes at least one token of the file.
+    while (try parse_suffix(parser, expression)) |longer| expression = longer;
     return expression;
+}
+
+/// The expression with the next call, field or subscript, or null when none follows.
+fn parse_suffix(parser: *Parser, expression: *Expression) Error!?*Expression {
+    const position = parser.token.start;
+    switch (parser.token.kind) {
+        .dot => {
+            try parser.advance();
+            const symbol = try parser.expect_identifier();
+            return try parser.new_expression(position, .{ .dot = .{ .object = expression, .symbol = symbol } });
+        },
+        .left_bracket => return try parse_subscript(parser, expression),
+        .left_parenthesis => return try parse_call(parser, expression),
+        else => return null,
+    }
 }
 
 fn parse_operand(parser: *Parser) Error!*Expression {

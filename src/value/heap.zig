@@ -107,13 +107,13 @@ pub const Heap = struct {
     }
 
     pub fn new_string(heap: *Heap, text: []const u8) Error!*object.String {
-        const string = try heap.new_string_room(text.len);
+        const string = try heap.new_string_buffer(text.len);
         @memcpy(@constCast(string.text()), text);
         return string;
     }
 
     /// A string whose bytes the caller writes before any other code sees it.
-    pub fn new_string_room(heap: *Heap, len: usize) Error!*object.String {
+    pub fn new_string_buffer(heap: *Heap, len: usize) Error!*object.String {
         if (len > limits.string_bytes_max) return error.HeapFull;
         return heap.create(object.String, len, .{ .len = @intCast(len) });
     }
@@ -130,13 +130,13 @@ pub const Heap = struct {
     }
 
     /// A tuple whose elements the caller writes before any other code sees it.
-    pub fn new_tuple_room(heap: *Heap, len: usize) Error!*object.Tuple {
+    pub fn new_tuple_buffer(heap: *Heap, len: usize) Error!*object.Tuple {
         if (len > limits.elements_max) return error.HeapFull;
         return heap.create(object.Tuple, len * @sizeOf(Value), .{ .len = @intCast(len) });
     }
 
     pub fn new_tuple(heap: *Heap, items: []const Value) Error!*object.Tuple {
-        const tuple = try heap.new_tuple_room(items.len);
+        const tuple = try heap.new_tuple_buffer(items.len);
         for (tuple.slice(), items) |*slot, item| slot.* = item;
         return tuple;
     }

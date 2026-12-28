@@ -7,6 +7,7 @@
 //! | `000` | A pointer to an object, which lies on 8 bytes. All zeros is a variable without a value |
 //! | `010` | `None`, `False` or `True` |
 const std = @import("std");
+const integer = @import("integer.zig");
 const object = @import("object.zig");
 
 const Kind = object.Kind;
@@ -52,6 +53,16 @@ pub const Value = enum(u64) {
     pub inline fn small(value: Value) i64 {
         std.debug.assert(value.is_small());
         return @as(i64, @bitCast(value.bits())) >> 1;
+    }
+
+    /// The integer, or null for another value and for an integer of more than 64 bits.
+    pub fn to_i64(value: Value) ?i64 {
+        return if (value.kind() == .integer) integer.to_i64(value) else null;
+    }
+
+    /// The text of a string, or null for another value.
+    pub fn text(value: Value) ?[]const u8 {
+        return if (value.as(object.String)) |string| string.text() else null;
     }
 
     pub inline fn is_object(value: Value) bool {

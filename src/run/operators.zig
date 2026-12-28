@@ -137,7 +137,7 @@ fn join(evaluator: *Evaluator, left: Value, right: Value) Error!?Value {
         .list => {
             const first = left.cast(object.List).slice();
             const second = right.cast(object.List).slice();
-            const list = try list_module.create_room(heap, first.len + second.len);
+            const list = try list_module.create_with_capacity(heap, first.len + second.len);
             list.len = list.capacity;
             join_into(Value, list.slice(), first, second);
             return .from_object(list);
@@ -145,7 +145,7 @@ fn join(evaluator: *Evaluator, left: Value, right: Value) Error!?Value {
         .tuple => {
             const first = left.cast(object.Tuple).slice();
             const second = right.cast(object.Tuple).slice();
-            const tuple = try heap.new_tuple_room(first.len + second.len);
+            const tuple = try heap.new_tuple_buffer(first.len + second.len);
             join_into(Value, tuple.slice(), first, second);
             return .from_object(tuple);
         },
@@ -156,7 +156,7 @@ fn join(evaluator: *Evaluator, left: Value, right: Value) Error!?Value {
 fn join_strings(evaluator: *Evaluator, left: *object.String, right: *object.String) Error!Value {
     if (left.len == 0) return .from_object(right);
     if (right.len == 0) return .from_object(left);
-    const string = try evaluator.heap.new_string_room(@as(usize, left.len) + right.len);
+    const string = try evaluator.heap.new_string_buffer(@as(usize, left.len) + right.len);
     join_into(u8, @constCast(string.text()), left.text(), right.text());
     return .from_object(string);
 }
@@ -187,7 +187,7 @@ fn repeat(evaluator: *Evaluator, sequence: Value, count: Value) Error!?Value {
     const heap = &evaluator.heap;
     switch (sequence.kind()) {
         .string => {
-            const string = try heap.new_string_room(total);
+            const string = try heap.new_string_buffer(total);
             fill(u8, @constCast(string.text()), sequence.cast(object.String).text());
             return .from_object(string);
         },
@@ -197,13 +197,13 @@ fn repeat(evaluator: *Evaluator, sequence: Value, count: Value) Error!?Value {
             return .from_object(bytes);
         },
         .list => {
-            const list = try list_module.create_room(heap, total);
+            const list = try list_module.create_with_capacity(heap, total);
             list.len = @intCast(total);
             fill(Value, list.slice(), sequence.cast(object.List).slice());
             return .from_object(list);
         },
         .tuple => {
-            const tuple = try heap.new_tuple_room(total);
+            const tuple = try heap.new_tuple_buffer(total);
             fill(Value, tuple.slice(), sequence.cast(object.Tuple).slice());
             return .from_object(tuple);
         },
@@ -257,24 +257,38 @@ pub fn add_entries(evaluator: *Evaluator, dict: *object.Dict, other: *const obje
 
 /// `left ∘= right`. A list, a dict or a set changes in place, and other values give a new one.
 pub fn change(evaluator: *Evaluator, comptime operator: Operator, left: Value, right: Value) Error!Value {
-    if (operator == .add) if (left.as(object.List)) |list| if (iteration.is_iterable(right)) {
-        try list_module.check_mutable(evaluator, list, "apply += to");
-        try extend(evaluator, list, right);
-        return left;
+    const is_changed = switch (operator) {
+        .add => try add_to_list(evaluator, left, right),
+        .bit_or => try add_to_dict(evaluator, left, right) or try change_set(evaluator, operator, left, right),
+        .bit_and, .bit_xor, .subtract => try change_set(evaluator, operator, left, right),
+        else => false,
     };
-    if (operator == .bit_or) if (left.as(object.Dict)) |dict| if (right.as(object.Dict)) |other| {
-        try subscript.check_mutable(evaluator, dict, "apply |= to");
-        try add_entries(evaluator, dict, other);
-        return left;
-    };
-    if (operator != .add) if (left.as(object.Set)) |set| if (right.is_kind(.set)) {
-        const verb = "apply " ++ comptime operator.text() ++ "= to";
-        try subscript.check_mutable(evaluator, set, verb);
-        const result = (try calculate_collections(evaluator, operator, left, right)).?;
-        set.table = result.cast(object.Set).table;
-        return left;
-    };
-    return calculate(evaluator, operator, left, right);
+    return if (is_changed) left else calculate(evaluator, operator, left, right);
+}
+
+fn add_to_list(evaluator: *Evaluator, left: Value, right: Value) Error!bool {
+    const list = left.as(object.List) orelse return false;
+    if (!iteration.is_iterable(right)) return false;
+    try list_module.check_mutable(evaluator, list, "apply += to");
+    try extend(evaluator, list, right);
+    return true;
+}
+
+fn add_to_dict(evaluator: *Evaluator, left: Value, right: Value) Error!bool {
+    const dict = left.as(object.Dict) orelse return false;
+    const other = right.as(object.Dict) orelse return false;
+    try subscript.check_mutable(evaluator, dict, "apply |= to");
+    try add_entries(evaluator, dict, other);
+    return true;
+}
+
+fn change_set(evaluator: *Evaluator, comptime operator: Operator, left: Value, right: Value) Error!bool {
+    const set = left.as(object.Set) orelse return false;
+    if (!right.is_kind(.set)) return false;
+    try subscript.check_mutable(evaluator, set, "apply " ++ comptime operator.text() ++ "= to");
+    const result = (try calculate_collections(evaluator, operator, left, right)).?;
+    set.table = result.cast(object.Set).table;
+    return true;
 }
 
 /// Adds every element of the iterable to the list.

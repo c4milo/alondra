@@ -14,6 +14,7 @@ const CallShape = instruction_module.CallShape;
 const Compiler = compiler_module.Compiler;
 const Error = evaluator_module.Error;
 const MethodName = instruction_module.MethodName;
+const Operation = instruction_module.Operation;
 
 pub fn compile_call(compiler: *Compiler, position: u32, call: *const ast.Call, target: u16) Error!void {
     if (is_call_of(call, "len") and call.positional.len == 1) {
@@ -27,20 +28,26 @@ pub fn compile_call(compiler: *Compiler, position: u32, call: *const ast.Call, t
     // For a method the first register holds the receiver.
     try compiler_expression.compile_to(compiler, if (is_method) call.function.data.dot.object else call.function, function);
     try compile_arguments(compiler, call, function + 1);
-    const shape: ?CallShape = if (count == call.positional.len) null else .{
-        .names = try names_constant(compiler, position, call),
-        .named_len = @intCast(call.named.len),
-        .has_rest = call.rest != null,
-        .has_options = call.options != null,
-    };
+    const shape = if (count == call.positional.len) null else try shape_of(compiler, position, call);
+    const plain: Operation = if (is_method) .call_method else .call;
+    const shaped: Operation = if (is_method) .call_method_shape else .call_shape;
     try compiler.emit(position, .{
-        .operation = if (is_method) (if (shape == null) .call_method else .call_method_shape) else (if (shape == null) .call else .call_shape),
+        .operation = if (shape == null) plain else shaped,
         .a = target,
         .b = function,
         .c = @intCast(call.positional.len),
     });
     if (is_method) try compiler.emit(position, .from_word(try method_name(compiler, position, call.function.data.dot)));
     if (shape) |known| try compiler.emit(position, .from_word(known));
+}
+
+fn shape_of(compiler: *Compiler, position: u32, call: *const ast.Call) Error!CallShape {
+    return .{
+        .names = try names_constant(compiler, position, call),
+        .named_len = @intCast(call.named.len),
+        .has_rest = call.rest != null,
+        .has_options = call.options != null,
+    };
 }
 
 /// Whether the call has only positional arguments, and its function is the built-in one of this name.
@@ -68,7 +75,7 @@ fn compile_arguments(compiler: *Compiler, call: *const ast.Call, first: u16) Err
 }
 
 fn names_constant(compiler: *Compiler, position: u32, call: *const ast.Call) Error!u24 {
-    const names = try compiler.evaluator.heap.new_tuple_room(call.named.len);
+    const names = try compiler.evaluator.heap.new_tuple_buffer(call.named.len);
     for (names.slice(), call.named) |*slot, argument| slot.* = .from_object(argument.symbol.name);
     return compiler.constant(position, .from_object(names));
 }

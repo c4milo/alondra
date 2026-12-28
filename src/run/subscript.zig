@@ -101,13 +101,13 @@ pub fn slice(evaluator: *Evaluator, collection: Value, start: Value, stop: Value
     const selection = try select(evaluator, @intCast(iteration.count(collection).?), start, stop, step);
     switch (collection.kind()) {
         .list => {
-            const list = try list_module.create_room(heap, selection.len);
+            const list = try list_module.create_with_capacity(heap, selection.len);
             list.len = @intCast(selection.len);
             copy(Value, list.slice(), collection.cast(object.List).slice(), selection);
             return .from_object(list);
         },
         .tuple => {
-            const tuple = try heap.new_tuple_room(selection.len);
+            const tuple = try heap.new_tuple_buffer(selection.len);
             copy(Value, tuple.slice(), collection.cast(object.Tuple).slice(), selection);
             return .from_object(tuple);
         },
@@ -128,7 +128,7 @@ pub fn slice(evaluator: *Evaluator, collection: Value, start: Value, stop: Value
 fn slice_string(heap: anytype, text: []const u8, selection: Selection) Error!Value {
     if (selection.step == 1) return characters.string_of(heap, text[@intCast(selection.start)..][0..selection.len]);
     if (selection.len == 0) return characters.empty();
-    const string = try heap.new_string_room(selection.len);
+    const string = try heap.new_string_buffer(selection.len);
     copy(u8, @constCast(string.text()), text, selection);
     return .from_object(string);
 }

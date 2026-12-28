@@ -139,7 +139,7 @@ fn compile_tuple(compiler: *Compiler, position: u32, items: []const *Expression,
     for (items) |item| {
         if (constant_value(item) == null) return compile_items(compiler, position, items, .make_tuple, target);
     }
-    const tuple = try compiler.evaluator.heap.new_tuple_room(items.len);
+    const tuple = try compiler.evaluator.heap.new_tuple_buffer(items.len);
     for (tuple.slice(), items) |*slot, item| slot.* = constant_value(item).?;
     try compiler.emit_constant(position, target, .from_object(tuple));
 }

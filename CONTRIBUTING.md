@@ -1,0 +1,60 @@
+# Contributing
+
+Bug reports, questions and pull requests are welcome.
+
+## Before you write code
+
+- **A small fix** needs no issue. Open the pull request.
+- **A change of a public name, a limit, the language or a dependency** needs an issue first.
+- **A security bug** goes through the private route of [SECURITY.md](SECURITY.md), and never through an issue
+  or a pull request.
+
+## Check a change
+
+You need Zig 0.16.0 and git. The first build fetches the other tools.
+
+```sh
+zig build test
+zig build test -Doptimize=ReleaseSafe
+(cd examples/sites && zig build run)
+```
+
+The first command runs the tests, the lint and the format check. The second one matters because the interpreter's
+loop differs: Zig's Debug mode has no tail calls, so there a plain loop starts each instruction. `zig build test
+-Dtest-filter="limits"` runs only the tests with that text in their name.
+
+After a change to speed, compare with the commit before it. `bench/compare.sh` measures against starlark-rust and needs
+cargo. `zig build run-file -Doptimize=ReleaseSafe -- --times 5 <file>` measures one file.
+
+## What a change needs
+
+- **A test that fails without it.** A change of the language goes into the conformance tests, and a change of the Zig
+  API into [test/library_test.zig](test/library_test.zig).
+- **No I/O, no clock, no thread and no allocator** in `src/`. The lint checks this. Only `Evaluator.init` allocates.
+- **A limit with a name** in [src/limits.zig](src/limits.zig) for each recursion and each buffer.
+- **Small pieces.** A function scores 15 or less on cognitive complexity, and a file has 500 lines or fewer.
+  Split it, and do not raise the limit.
+
+## Commits
+
+- The subject is `type: description` or `type(scope): description`, in 72 columns or fewer, such as
+  `fix: refuse a float in the base of int`.
+- The type is `feat`, `fix`, `docs`, `test`, `refactor`, `perf`, `build`, `ci` or `chore`.
+- The body says why.
+- A message names no AI tool, and it has no `Co-Authored-By` line.
+- `zig build hooks` makes git check the messages and run the lint before each push.
+
+## Where things are
+
+A file passes through these directories from top to bottom:
+
+| Path | Holds |
+| --- | --- |
+| [src/syntax/](src/syntax) | The scanner and the parser, which make a syntax tree |
+| [src/compile/](src/compile) | The resolver, which finds the variable behind each name, and the compiler to instructions |
+| [src/run/](src/run) | The evaluator, the handler of each instruction, and the operators |
+| [src/builtin/](src/builtin) | The global functions and the methods of the types |
+| [src/value/](src/value) | The values, the heap that holds them, and the hash table of dicts and sets |
+| [test/](test) | The conformance tests, and the tests of the Zig API |
+| [bench/](bench) | The files that measure speed, and the comparison with starlark-rust |
+| [build/](build) and [tools/](tools) | The steps of the build, the linters, and the install script of CI |

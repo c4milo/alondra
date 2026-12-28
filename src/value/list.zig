@@ -15,14 +15,14 @@ const Value = value_module.Value;
 const capacity_first = 4;
 
 pub fn create(heap: *Heap, items: []const Value) Heap.Error!Value {
-    const list = try create_room(heap, items.len);
+    const list = try create_with_capacity(heap, items.len);
     for (list.items[0..items.len], items) |*slot, item| slot.* = item;
     list.len = @intCast(items.len);
     return .from_object(list);
 }
 
 /// An empty list with room for `capacity` elements.
-pub fn create_room(heap: *Heap, capacity: usize) Heap.Error!*List {
+pub fn create_with_capacity(heap: *Heap, capacity: usize) Heap.Error!*List {
     if (capacity > limits.elements_max) return error.HeapFull;
     // The elements follow the list itself, so a new list takes one block.
     const list = try heap.create(List, capacity * @sizeOf(Value), .{ .capacity = @intCast(capacity) });

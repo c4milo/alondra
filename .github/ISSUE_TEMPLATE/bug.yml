@@ -1,0 +1,30 @@
+name: Bug
+description: A file gives a wrong value or a wrong failure, or the library does.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Do not report a vulnerability here. [SECURITY.md](https://github.com/c4milo/alondra/blob/main/SECURITY.md) says where to send it.
+  - type: textarea
+    id: file
+    attributes:
+      label: The Starlark file
+      description: The smallest file that shows it, and the Zig code of the host when that matters.
+      render: python
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened
+      description: What you expected, and what happened. Another interpreter that gives your answer helps most.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Versions
+      description: The commit of alondra, the output of `zig version`, and your system.
+    validations:
+      required: true
