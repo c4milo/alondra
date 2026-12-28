@@ -86,13 +86,20 @@ pub inline fn go(ip: [*]const Instruction, registers: [*]Value, constants: [*]co
 }
 
 /// Leaves the rest of an instruction to another handler, which its common case does not need.
-pub inline fn leave_to(comptime handler: anytype, ip: [*]const Instruction, registers: [*]Value, constants: [*]const Value, evaluator: *Evaluator) Status {
+pub inline fn leave_to(comptime handler: Handler, ip: [*]const Instruction, registers: [*]Value, constants: [*]const Value, evaluator: *Evaluator) Status {
     if (!has_tail_calls) return handler(ip, registers, constants, evaluator);
-    return @call(.always_tail, handler, .{ ip, registers, constants, evaluator });
+    const Slot = struct {
+        // Nothing writes to it. Zig itself would read a constant when it compiles.
+        var pointer: Handler = handler;
+    };
+    // The volatile read hides which handler it is. If LLVM knew, it would put that code back into this
+    // handler, and the common case would save registers for it.
+    const hidden = @as(*const volatile Handler, &Slot.pointer).*;
+    return @call(.always_tail, hidden, .{ ip, registers, constants, evaluator });
 }
 
 /// Ends the run with a failure of the instruction at `ip`.
-pub fn fail(err: Error, ip: [*]const Instruction, registers: [*]Value, evaluator: *Evaluator) Status {
+pub noinline fn fail(err: Error, ip: [*]const Instruction, registers: [*]Value, evaluator: *Evaluator) Status {
     @branchHint(.cold);
     evaluator.explain(err) catch {};
     evaluator.ip = ip;

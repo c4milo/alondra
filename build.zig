@@ -5,7 +5,7 @@ pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
     const stdx = b.dependency("stdx", .{ .target = target, .release = optimize != .Debug });
-    const alondra = b.addModule("alondra", .{ .root_source_file = b.path("src/alondra.zig"), .target = target, .optimize = optimize });
+    const alondra = b.addModule("alondra", .{ .root_source_file = b.path("src/alondra.zig"), .target = target, .optimize = optimize, .omit_frame_pointer = optimize != .Debug });
     alondra.addImport("stdx", stdx.module("stdx"));
     const filters = b.option([]const []const u8, "test-filter", "Run only the tests whose name has this text") orelse &.{};
     const units = b.addTest(.{ .name = "alondra", .root_module = alondra, .filters = filters });
@@ -20,7 +20,7 @@ pub fn build(b: *std.Build) void {
     conformance.root_module.addImport("stdx", stdx.module("stdx"));
     test_step.dependOn(&b.addRunArtifact(conformance).step);
 
-    const runner = b.addExecutable(.{ .name = "run-file", .root_module = b.createModule(.{ .root_source_file = b.path("bench/run_file.zig"), .target = target, .optimize = optimize }) });
+    const runner = b.addExecutable(.{ .name = "run-file", .root_module = b.createModule(.{ .root_source_file = b.path("bench/run_file.zig"), .target = target, .optimize = optimize, .omit_frame_pointer = optimize != .Debug }) });
     runner.root_module.addImport("alondra", alondra);
     runner.root_module.addImport("stdx", stdx.module("stdx"));
     b.installArtifact(runner);
