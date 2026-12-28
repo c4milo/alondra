@@ -36,7 +36,9 @@ cargo. `zig build run-file -Doptimize=ReleaseSafe -- --times 5 <file>` measures 
   API into [test/library_test.zig](test/library_test.zig). A change of the type checker goes into
   [test/types_test.zig](test/types_test.zig), or into [test/type_errors_test.zig](test/type_errors_test.zig) when it
   is about several errors in one run. A change of `define_function` or `define_type` goes into
-  [test/host_types_test.zig](test/host_types_test.zig).
+  [test/host_types_test.zig](test/host_types_test.zig). A change of a function of `math` goes into
+  [test/math_test.zig](test/math_test.zig). [test/math_values.py](test/math_values.py) calculates the exact results that
+  it compares with, and says how to run it.
 - **No I/O, no clock and no thread** in `src/`, and no allocation outside `Evaluator.init`. The lint refuses the parts
   of Zig's `std` for these.
 - **A limit with a name** in [src/limits.zig](src/limits.zig) for each recursion and each buffer.
@@ -66,6 +68,7 @@ A Starlark file passes through the parser in `src/syntax/`, the resolver in `src
 | [src/host/](src/host) | The conversion between Zig values and Starlark values, for `define_function` and `define_type` |
 | [src/run/](src/run) | The evaluator, the handler of each instruction, and the operators |
 | [src/builtin/](src/builtin) | The global functions and the methods of the types |
+| [src/math/](src/math) | The functions of `math`, which use no math library of the system |
 | [src/value/](src/value) | The values, the heap that holds them, and the hash table of dicts and sets |
 | [test/](test) | The conformance tests, and the tests of the Zig API |
 | [bench/](bench) | The files that measure speed, and the comparison with starlark-rust |

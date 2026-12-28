@@ -67,6 +67,7 @@ fn add_tests(b: *std.Build, step: *std.Build.Step, modules: Modules) void {
         .{ "types", "test/types_test.zig" },
         .{ "type errors", "test/type_errors_test.zig" },
         .{ "host types", "test/host_types_test.zig" },
+        .{ "math", "test/math_test.zig" },
         .{ "conformance", "test/conformance/conformance.zig" },
     };
     for (suites) |suite| {

@@ -32,14 +32,14 @@ pub const Given = struct {
 pub inline fn can_enter(evaluator: *const Evaluator, code: *const Code, base: [*]Value) bool {
     const stack_end = @intFromPtr(evaluator.stack.ptr) + limits.stack_registers_max * @sizeOf(Value);
     const frames_end = evaluator.frames.ptr + limits.frames_max;
-    return !code.is_active and evaluator.frame != frames_end and evaluator.steps_left != 0 and
+    return !code.is_active and evaluator.frame != frames_end and !evaluator.must_stop() and
         @intFromPtr(base) + @as(usize, code.registers_len) * @sizeOf(Value) <= stack_end;
 }
 
 pub fn refuse_entry(evaluator: *Evaluator, code: *const Code) Error {
     @branchHint(.cold);
     if (code.is_active) return evaluator.fail("function {s} called recursively", .{code.name.text()});
-    if (evaluator.steps_left == 0) return evaluator.fail_steps();
+    if (evaluator.must_stop()) return evaluator.fail_steps();
     return evaluator.fail("stack overflow: the calls nest too deep", .{});
 }
 

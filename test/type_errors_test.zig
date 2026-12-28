@@ -196,6 +196,29 @@ test "a failure counts the type errors that it has no room for" {
     try std.testing.expect(std.mem.endsWith(u8, text, "\ntype errors not shown: 3\n"));
 }
 
+/// Cancels the run at its second module. The first one has a type error.
+fn find_and_cancel(context: ?*anyopaque, name: []const u8) ?[]const u8 {
+    const evaluator: *alondra.Evaluator = @ptrCast(@alignCast(context.?));
+    if (std.mem.eql(u8, name, "faulty.star")) return "x = 1 + \"a\"\n";
+    evaluator.cancel();
+    return "y = 1\n";
+}
+
+test "a cancelled run does not report its type errors" {
+    var evaluator: alondra.Evaluator = undefined;
+    try evaluator.init(std.testing.allocator, .{
+        .heap_bytes = 1 << 20,
+        .dialect = .{ .types = .optional },
+        .loader = .{ .context = &evaluator, .find = find_and_cancel },
+    });
+    defer evaluator.deinit(std.testing.allocator);
+    const source = "load(\"faulty.star\", \"x\")\nload(\"other.star\", \"y\")\n";
+    try std.testing.expectError(error.Failed, evaluator.evaluate("test.star", source));
+    try std.testing.expect(evaluator.failure.kind == .cancelled);
+    try expect_string("the run was cancelled", evaluator.failure.message());
+    try std.testing.expectEqual(0, evaluator.failure.type_errors.len);
+}
+
 test "a check that ends at a limit keeps the type errors before it" {
     const first = "x = 1 + \"a\"\n";
     const source = first ++ "y = [" ++ "struct(a = 1), " ** 200 ++ "]\nz = -\"a\"\n";

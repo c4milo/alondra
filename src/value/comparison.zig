@@ -15,6 +15,9 @@ const Order = std.math.Order;
 const Table = table_module.Table;
 const Value = value_module.Value;
 
+/// The bytes of two texts that a comparison reads before it counts them.
+const block_bytes = 512;
+
 pub inline fn is_equal(evaluator: *Evaluator, left: Value, right: Value) Error!bool {
     if (left == right) return true;
     if (Value.are_small(left, right)) return false;
@@ -25,13 +28,13 @@ fn is_equal_other(evaluator: *Evaluator, left: Value, right: Value, depth: usize
     if (left == right) return true;
     const left_kind = left.kind();
     const right_kind = right.kind();
-    if (left_kind != right_kind) return is_number_equal(left, right, left_kind, right_kind);
+    if (left_kind != right_kind) return is_number_equal(evaluator, left, right, left_kind, right_kind);
     if (depth == limits.value_depth_max) return too_deep(evaluator);
     return switch (left_kind) {
-        .integer => integer.order(left, right) == .eq,
+        .integer => try order_integers(evaluator, left, right) == .eq,
         .float => order_f64(left.cast(object.Float).number, right.cast(object.Float).number) == .eq,
-        .string => is_string_equal(left.cast(object.String), right.cast(object.String)),
-        .bytes => std.mem.eql(u8, left.cast(object.Bytes).text(), right.cast(object.Bytes).text()),
+        .string => is_string_equal(evaluator, left.cast(object.String), right.cast(object.String)),
+        .bytes => is_text_equal(evaluator, left.cast(object.Bytes).text(), right.cast(object.Bytes).text()),
         .list => is_slice_equal(evaluator, left.cast(object.List).slice(), right.cast(object.List).slice(), depth),
         .tuple => is_slice_equal(evaluator, left.cast(object.Tuple).slice(), right.cast(object.Tuple).slice(), depth),
         .dict => is_dict_equal(evaluator, &left.cast(object.Dict).table, &right.cast(object.Dict).table, depth),
@@ -49,24 +52,45 @@ fn too_deep(evaluator: *Evaluator) Error {
     return evaluator.fail("comparison exceeded maximum recursion depth", .{});
 }
 
-fn is_number_equal(left: Value, right: Value, left_kind: object.Kind, right_kind: object.Kind) bool {
-    if (left_kind == .integer and right_kind == .float) return is_integer_equal(left, right.cast(object.Float).number);
-    if (left_kind == .float and right_kind == .integer) return is_integer_equal(right, left.cast(object.Float).number);
+fn is_number_equal(evaluator: *Evaluator, left: Value, right: Value, left_kind: object.Kind, right_kind: object.Kind) Error!bool {
+    if (left_kind == .integer and right_kind == .float) return try order_integer_float(evaluator, left, right.cast(object.Float).number) == .eq;
+    if (left_kind == .float and right_kind == .integer) return try order_integer_float(evaluator, right, left.cast(object.Float).number) == .eq;
     return false;
 }
 
-fn is_integer_equal(left: Value, right: f64) bool {
-    return !std.math.isNan(right) and integer.order_f64(left, right) == .eq;
+/// A large integer can have hundreds of limbs, so a comparison of two takes a step.
+inline fn order_integers(evaluator: *Evaluator, left: Value, right: Value) Error!Order {
+    if (!Value.are_small(left, right)) try evaluator.spend(1);
+    return integer.order(left, right);
 }
 
-fn is_string_equal(left: *object.String, right: *object.String) bool {
+fn is_string_equal(evaluator: *Evaluator, left: *object.String, right: *object.String) Error!bool {
     if (left.len != right.len) return false;
     // Different hashes mean different texts. A hash of zero is not known yet, and to compute it costs more than
     // to compare the texts.
     const left_hash = @atomicLoad(u32, &left.hash, .monotonic);
     const right_hash = @atomicLoad(u32, &right.hash, .monotonic);
     if (left_hash != right_hash and left_hash != 0 and right_hash != 0) return false;
-    return std.mem.eql(u8, left.text(), right.text());
+    return is_text_equal(evaluator, left.text(), right.text());
+}
+
+/// Most texts that differ do so near the start, so this counts only the blocks that it reads.
+fn is_text_equal(evaluator: *Evaluator, left: []const u8, right: []const u8) Error!bool {
+    if (left.len != right.len) return false;
+    const at = if (left.len > block_bytes) try skip_equal_blocks(evaluator, left, right) else 0;
+    const end = @min(at + block_bytes, left.len);
+    return std.mem.eql(u8, left[at..end], right[at..end]);
+}
+
+/// The start of the first block that differs, or of the last block when all blocks before it are equal.
+fn skip_equal_blocks(evaluator: *Evaluator, left: []const u8, right: []const u8) Error!usize {
+    const shared = @min(left.len, right.len);
+    var at: usize = 0;
+    while (shared - at > block_bytes) : (at += block_bytes) {
+        if (!std.mem.eql(u8, left[at..][0..block_bytes], right[at..][0..block_bytes])) break;
+        try evaluator.spend_bytes(block_bytes);
+    }
+    return at;
 }
 
 fn is_slice_equal(evaluator: *Evaluator, left: []const Value, right: []const Value, depth: usize) Error!bool {
@@ -119,8 +143,15 @@ fn is_structure_equal(evaluator: *Evaluator, left: *const object.Structure, righ
         try is_slice_equal(evaluator, left.values(), right.values(), depth);
 }
 
-/// The order of two texts by their bytes.
-pub fn order_text(left: []const u8, right: []const u8) Order {
+/// The order of two texts by their bytes. This counts the bytes that are equal.
+pub inline fn order_text(evaluator: *Evaluator, left: []const u8, right: []const u8) Error!Order {
+    if (@min(left.len, right.len) <= block_bytes) return order_block(left, right);
+    const at = try skip_equal_blocks(evaluator, left, right);
+    return order_block(left[at..], right[at..]);
+}
+
+/// The order of two texts that differ in their first block, or end there.
+fn order_block(left: []const u8, right: []const u8) Order {
     const shared = @min(left.len, right.len);
     var at: usize = 0;
     // Eight bytes, read as a big-endian number, have the order of that number.
@@ -136,9 +167,12 @@ pub fn order_text(left: []const u8, right: []const u8) Order {
 }
 
 test "texts have the order of their bytes" {
-    const texts = [_][]const u8{ "", "a", "ab", "abcdefgh", "abcdefghi", "abcdefgi", "b", "\xff" };
+    var evaluator: Evaluator = undefined;
+    try evaluator.init(std.testing.allocator, .{ .heap_bytes = 1 << 10 });
+    defer evaluator.deinit(std.testing.allocator);
+    const texts = [_][]const u8{ "", "a", "a" ** 600, "a" ** 1024, "a" ** 1024 ++ "b", "a" ** 600 ++ "b", "ab", "abcdefgh", "abcdefghi", "abcdefgi", "b", "\xff" };
     for (texts, 0..) |left, i| {
-        for (texts, 0..) |right, j| try std.testing.expectEqual(std.math.order(i, j), order_text(left, right));
+        for (texts, 0..) |right, j| try std.testing.expectEqual(std.math.order(i, j), order_text(&evaluator, left, right));
     }
 }
 
@@ -188,10 +222,10 @@ fn order_other(evaluator: *Evaluator, operator: Operator, left: Value, right: Va
     if (left_kind != right_kind) return order_numbers(evaluator, operator, left, right);
     if (depth == limits.value_depth_max) return too_deep(evaluator);
     return switch (left_kind) {
-        .integer => integer.order(left, right),
+        .integer => order_integers(evaluator, left, right),
         .float => order_f64(left.cast(object.Float).number, right.cast(object.Float).number),
-        .string => order_text(left.cast(object.String).text(), right.cast(object.String).text()),
-        .bytes => order_text(left.cast(object.Bytes).text(), right.cast(object.Bytes).text()),
+        .string => order_text(evaluator, left.cast(object.String).text(), right.cast(object.String).text()),
+        .bytes => order_text(evaluator, left.cast(object.Bytes).text(), right.cast(object.Bytes).text()),
         .boolean => std.math.order(@intFromBool(left == .true), @intFromBool(right == .true)),
         .list => order_slices(evaluator, operator, left.cast(object.List).slice(), right.cast(object.List).slice(), depth),
         .tuple => order_slices(evaluator, operator, left.cast(object.Tuple).slice(), right.cast(object.Tuple).slice(), depth),
@@ -202,12 +236,13 @@ fn order_other(evaluator: *Evaluator, operator: Operator, left: Value, right: Va
 fn order_numbers(evaluator: *Evaluator, operator: Operator, left: Value, right: Value) Error!Order {
     const left_kind = left.kind();
     const right_kind = right.kind();
-    if (left_kind == .integer and right_kind == .float) return order_integer(left, right.cast(object.Float).number);
-    if (left_kind == .float and right_kind == .integer) return order_integer(right, left.cast(object.Float).number).invert();
+    if (left_kind == .integer and right_kind == .float) return order_integer_float(evaluator, left, right.cast(object.Float).number);
+    if (left_kind == .float and right_kind == .integer) return (try order_integer_float(evaluator, right, left.cast(object.Float).number)).invert();
     return no_order(evaluator, operator, left, right);
 }
 
-fn order_integer(left: Value, right: f64) Order {
+fn order_integer_float(evaluator: *Evaluator, left: Value, right: f64) Error!Order {
+    if (!left.is_small()) try evaluator.spend(1);
     return if (std.math.isNan(right)) .lt else integer.order_f64(left, right);
 }
 

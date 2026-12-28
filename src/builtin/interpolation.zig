@@ -75,8 +75,8 @@ fn convert(builder: *TextBuilder, source: *Source, format: []const u8) Error![]c
 
 fn write_converted(builder: *TextBuilder, evaluator: *Evaluator, conversion: u8, argument: Value) Error!void {
     switch (conversion) {
-        's' => try representation.write_plain(builder, argument),
-        'r' => try representation.write(builder, argument),
+        's' => try representation.write_plain(evaluator, builder, argument),
+        'r' => try representation.write(evaluator, builder, argument),
         'd', 'i', 'o', 'x', 'X' => try write_integer(builder, evaluator, conversion, argument),
         'e', 'f', 'g', 'E', 'F', 'G' => {
             const kind = argument.kind();
@@ -99,7 +99,7 @@ fn write_integer(builder: *TextBuilder, evaluator: *Evaluator, conversion: u8, a
         },
         else => return evaluator.fail("%{c} format requires integer: cannot convert {s} to int", .{ conversion, argument.type_name() }),
     };
-    try representation.write_integer(builder, whole, base_of(conversion), if (conversion == 'X') .upper else .lower);
+    try representation.write_integer(evaluator, builder, whole, base_of(conversion), if (conversion == 'X') .upper else .lower);
 }
 
 pub fn name_of(number: f64) []const u8 {

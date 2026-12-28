@@ -21,6 +21,9 @@ comment `### "regex"` means that its line must fail with a message that matches.
 - The tests of `hasfields` and `fibonacci`, two types that starlark-go's test program defines in Go, are gone or use
   `struct`.
 - The files about starlark-go's own modules and types, such as `json.star`, `time.star` and `module.star`, are not here.
+  `math.star` is here, because Alondra has that module.
+- An integer that is too large for a float is an error for each function of `math` except `ceil` and `floor`. In
+  starlark-go, the function reads it as infinity.
 - The tests of a second `load` of one name, and of `load` after a use of its names, are gone. Alondra runs each `load`
   first.
 

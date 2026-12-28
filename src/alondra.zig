@@ -43,6 +43,8 @@ pub const list = @import("value/list.zig");
 pub const keys = @import("value/keys.zig");
 /// The function `struct`, for `Evaluator.define`.
 pub const struct_constructor = @import("builtin/structures.zig").constructor;
+/// Makes the module `math`, for `Evaluator.define`.
+pub const create_math = @import("builtin/math_module.zig").create;
 /// Makes a struct from Zig.
 pub const create_struct = @import("builtin/structures.zig").create;
 /// Goes through the elements of a list, a dict or another iterable value.

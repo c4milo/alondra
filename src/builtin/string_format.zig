@@ -55,8 +55,8 @@ const Formatter = struct {
         if (specification.len > 0) {
             return evaluator.fail("format spec features not supported in replacement fields: {s}", .{specification});
         }
-        if (std.mem.eql(u8, conversion, "s")) return representation.write_plain(&formatter.builder, argument);
-        if (std.mem.eql(u8, conversion, "r")) return representation.write(&formatter.builder, argument);
+        if (std.mem.eql(u8, conversion, "s")) return representation.write_plain(evaluator, &formatter.builder, argument);
+        if (std.mem.eql(u8, conversion, "r")) return representation.write(evaluator, &formatter.builder, argument);
         return evaluator.fail("format: unknown conversion \"{s}\"", .{conversion});
     }
 
@@ -73,6 +73,7 @@ const Formatter = struct {
             formatter.numbering = .manual;
             return formatter.positional(index);
         }
+        try evaluator.spend(formatter.arguments.names.len);
         for (formatter.arguments.names, formatter.arguments.named) |known, argument| {
             if (std.mem.eql(u8, known.cast(object.String).text(), name)) return argument;
         }

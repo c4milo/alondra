@@ -91,10 +91,134 @@ test "a file loads the values of another one, which are frozen" {
     try expect_failure(.{}, "load(\"zones.star\", \"zones\")\n", "load not implemented by this application");
 }
 
+fn find_large_module(_: ?*anyopaque, _: []const u8) ?[]const u8 {
+    return "x = [" ++ "1, " ** 200_000 ++ "]\n";
+}
+
+test "a full heap names the file that filled it" {
+    var fixture: Fixture = .{};
+    const evaluator = try fixture.init(.{ .loader = .{ .find = find_large_module } });
+    defer fixture.deinit();
+    try std.testing.expectError(error.Failed, evaluator.evaluate("test.star", "load(\"large.star\", \"x\")\n"));
+    try expect(evaluator.failure.kind == .heap_full);
+    try expect_string("large.star", evaluator.failure.position.file);
+}
+
 test "a run ends at the limits of the host" {
     try expect_failure(.{ .steps_max = 100 }, "x = [i for i in range(1000)]\n", "the limit of 100 steps was reached");
+    try expect_failure(.{ .steps_max = 100 }, "x = [abs(n) for n in range(60)]\n", "the limit of 100 steps was reached");
+    // To read the range and to sort the short runs takes 200 steps. Each of the four merges takes 100 more.
+    try expect_failure(.{ .steps_max = 500 }, "x = sorted(range(100))\n", "the limit of 500 steps was reached");
     try expect_failure(.{}, "x = \"abcdefgh\" * 1000000\n", "the heap of 1048576 bytes is full");
     try expect_failure(.{}, "def f(n):\n    return f(n - 1)\nf(3)\n", "function f called recursively");
+}
+
+test "the steps have a limit unless the host turns it off" {
+    var fixture: Fixture = .{};
+    const evaluator = try fixture.init(.{});
+    defer fixture.deinit();
+    const loops = "def f():\n    for i in range(1 << 40):\n        pass\nf()\n";
+    try std.testing.expectError(error.Failed, evaluator.evaluate("test.star", loops));
+    try expect(evaluator.failure.kind == .step_limit);
+    // Without a limit, one operation can still need more steps than a counter holds.
+    const huge = "r = range(1 << 61)\nx = zip(r, r, r, r, r, r, r, r, r)\n";
+    try expect_failure(.{ .steps_max = null }, huge, "the limit of 18446744073709551615 steps was reached");
+}
+
+test "the steps bound the time that one operation takes" {
+    const texts = "s = \"a\" * 100000 + \"b\"\nt = \"a\" * 100000 + \"c\"\n";
+    const large = "a = 1 << 512\nb = a * a\nc = b * b\nd = c * c\ne = d * d\nn = e * e\n";
+    const sources = [_][]const u8{
+        texts ++ "x = t in [s] * 1000\n",
+        texts ++ "x = [bytes(t)] * 1000 == [bytes(s)] * 1000 or [bytes(t)] in [[bytes(s)]] * 1000\n",
+        texts ++ "x = sorted([s, t] * 500)\n",
+        texts ++ "x = sorted([(s, 1), (t, 1)] * 500)\n",
+        texts ++ "x = {(bytes(s),) * 1000: 1}\n",
+        texts ++ "x = s.startswith((t,) * 1000)\n",
+        large ++ "x = str([n] * 500)\n",
+        large ++ "x = \"%d\" * 500 % ((n,) * 500)\n",
+        large ++ "x = (\"{0}\" * 500).format(n)\n",
+    };
+    for (sources) |source| {
+        try expect_failure(.{ .steps_max = 100_000 }, source, "the limit of 100000 steps was reached");
+    }
+    // These texts differ at once, so their comparisons are cheap.
+    var fixture: Fixture = .{};
+    const evaluator = try fixture.init(.{ .steps_max = 10_000 });
+    defer fixture.deinit();
+    _ = try evaluator.evaluate("test.star", "x = \"b\" + \"a\" * 100000 in [\"c\" + \"a\" * 100000] * 1000\n");
+}
+
+/// Cancels the run that calls it, as another thread could at this moment.
+fn cancel_run(evaluator: *Evaluator, arguments: *const alondra.Arguments) alondra.Error!Value {
+    _ = arguments;
+    evaluator.cancel();
+    return .none;
+}
+
+test "a cancelled run ends at its next operation" {
+    const sources = [_][]const u8{
+        "stop()\n",
+        "x = [stop() for i in range(3)]\n",
+        "x = [n for n in range(1 << 40) if n == 9 and stop()]\n",
+        "x = sorted([1, 2], key = lambda x: stop())\n",
+    };
+    const builtin: alondra.object.Builtin = .init("stop", cancel_run);
+    for (sources) |source| {
+        var fixture: Fixture = .{};
+        const evaluator = try fixture.init(.{ .steps_max = null });
+        defer fixture.deinit();
+        try evaluator.define("stop", .from_object(&builtin));
+        try std.testing.expectError(error.Failed, evaluator.evaluate("test.star", source));
+        try expect(evaluator.failure.kind == .cancelled);
+        try expect_string("the run was cancelled", evaluator.failure.message());
+        try std.testing.expectEqual(@as(u32, 1), evaluator.failure.position.line);
+    }
+}
+
+test "a cancel ends a built-in function that calls others" {
+    const builtin: alondra.object.Builtin = .init("stop", cancel_run);
+    var fixture: Fixture = .{};
+    const evaluator = try fixture.init(.{});
+    defer fixture.deinit();
+    try evaluator.define("stop", .from_object(&builtin));
+    try std.testing.expectError(error.Failed, evaluator.evaluate("test.star", "x = sorted([0] * 10000, key = stop)\n"));
+    try expect(evaluator.failure.kind == .cancelled);
+    // To read the list takes 10,000 steps, and the calls of `stop` would take as many again.
+    try expect(evaluator.options.steps_max.? - evaluator.steps_left < 15_000);
+}
+
+test "an evaluator stays cancelled until its reset" {
+    for ([_]alondra.Dialect.Types{ .none, .optional }) |types| {
+        var fixture: Fixture = .{};
+        const evaluator = try fixture.init(.{ .dialect = .{ .types = types } });
+        defer fixture.deinit();
+        const module = try evaluator.evaluate("test.star", "def f():\n    return 1\n");
+        evaluator.cancel();
+        try std.testing.expectError(error.Failed, evaluator.call(module.get("f").?, &.{}));
+        try std.testing.expectError(error.Failed, evaluator.evaluate("next.star", "x = 1\n"));
+        try expect(evaluator.failure.kind == .cancelled);
+        try expect_string("next.star", evaluator.failure.position.file);
+        evaluator.reset();
+        _ = try evaluator.evaluate("next.star", "x = 1\n");
+    }
+}
+
+test "another thread can cancel a run without a limit" {
+    var fixture: Fixture = .{};
+    const evaluator = try fixture.init(.{ .steps_max = null });
+    defer fixture.deinit();
+    const Canceller = struct {
+        fn run(target: *Evaluator) void {
+            std.testing.io.sleep(.fromMilliseconds(10), .awake) catch {};
+            target.cancel();
+        }
+    };
+    const thread = try std.Thread.spawn(.{}, Canceller.run, .{evaluator});
+    defer thread.join();
+    const loops = "def f():\n    for i in range(1 << 60):\n        pass\nf()\n";
+    try std.testing.expectError(error.Failed, evaluator.evaluate("test.star", loops));
+    try expect(evaluator.failure.kind == .cancelled);
 }
 
 test "deep nesting fails, and does not end the process" {

@@ -206,6 +206,8 @@ fn has_affix(evaluator: *Evaluator, arguments: *const Arguments, is_prefix: bool
     for (affixes.slice(), 0..) |item, i| {
         const affix = item.as(object.String) orelse
             return evaluator.fail("{s}: want string, got {s}, for element {d}", .{ arguments.name(), item.type_name(), i });
+        try evaluator.spend(1);
+        try evaluator.spend_bytes(@min(affix.len, text.len));
         if (is_affix(text, affix.text(), is_prefix)) return .true;
     }
     return .false;

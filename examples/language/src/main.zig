@@ -65,6 +65,7 @@ fn run_file(gpa: Allocator, host: *Host, path: []const u8, source: []const u8, d
     });
     defer evaluator.deinit(gpa);
     try evaluator.define("struct", alondra.struct_constructor());
+    try evaluator.define("math", try alondra.create_math(&evaluator));
 
     _ = evaluator.evaluate(path, source) catch {
         try host.output.print("{f}", .{evaluator.failure});

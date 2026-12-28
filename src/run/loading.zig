@@ -47,7 +47,7 @@ fn remove_refused(evaluator: *Evaluator) void {
 fn has_other_failure(evaluator: *const Evaluator, compiled: Error!*Module) bool {
     _ = compiled catch return switch (evaluator.failure.kind) {
         .heap_full, .step_limit => false,
-        .syntax, .type, .evaluation => true,
+        .syntax, .type, .evaluation, .cancelled => true,
     };
     return false;
 }
@@ -60,15 +60,15 @@ fn run_module(evaluator: *Evaluator, module: *Module) Error!void {
         if (import.module.state == .failed) return refuse_failed(evaluator, module, import.position, import.module.name);
     }
     module.state = .running;
-    try run_code(evaluator, module);
+    run_code(evaluator, module) catch |err| return fail_in(evaluator, module.name, err);
     module.state = .done;
     evaluator.heap.freeze();
 }
 
-/// Names the file in a failure that has no place in it, such as a heap that the compiler filled.
+/// Adds the name of the file to a failure without one, such as when the heap fills while a file is compiled.
 fn fail_in(evaluator: *Evaluator, name: []const u8, err: Error) Error {
     const failed = evaluator.explain(err);
-    if (evaluator.failure.position.line == 0) evaluator.failure.position.file = name;
+    if (evaluator.failure.position.file.len == 0) evaluator.failure.position.file = name;
     return failed;
 }
 

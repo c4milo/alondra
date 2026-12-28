@@ -27,8 +27,7 @@ pub const handlers = struct {
         const list = registers[ip[0].a].as(object.List) orelse return dispatch.leave_to(next_other, ip, registers, constants, evaluator);
         const position = registers[ip[0].a + 1].bits();
         if (position >= list.len) return dispatch.go(ip + 1, registers, constants, evaluator);
-        if (evaluator.steps_left == 0) return dispatch.leave_to(refuse_step, ip, registers, constants, evaluator);
-        evaluator.steps_left -= 1;
+        if (!evaluator.take_step()) return dispatch.leave_to(refuse_step, ip, registers, constants, evaluator);
         registers[ip[0].a + 1] = @enumFromInt(position + 1);
         registers[ip[0].b] = list.items[position];
         return dispatch.go(dispatch_jumps.after(ip, true), registers, constants, evaluator);
@@ -56,8 +55,7 @@ pub const handlers = struct {
         const state = registers + ip[0].a;
         const left = state[1].bits();
         if (left == 0) return dispatch.go(ip + 1, registers, constants, evaluator);
-        if (evaluator.steps_left == 0) return dispatch.leave_to(refuse_step, ip, registers, constants, evaluator);
-        evaluator.steps_left -= 1;
+        if (!evaluator.take_step()) return dispatch.leave_to(refuse_step, ip, registers, constants, evaluator);
         const number = state[0];
         state[1] = @enumFromInt(left - 1);
         // After the last number this word can overflow, but then nothing reads it.
@@ -76,8 +74,7 @@ fn next_other(ip: [*]const Instruction, registers: [*]Value, constants: [*]const
     const element = iteration.next(&evaluator.heap, registers[ip[0].a], &position) catch |err| return dispatch.fail(err, ip, registers, evaluator);
     registers[ip[0].a + 1] = @enumFromInt(position);
     const found = element orelse return dispatch.go(ip + 1, registers, constants, evaluator);
-    if (evaluator.steps_left == 0) return dispatch.leave_to(refuse_step, ip, registers, constants, evaluator);
-    evaluator.steps_left -= 1;
+    if (!evaluator.take_step()) return dispatch.leave_to(refuse_step, ip, registers, constants, evaluator);
     registers[ip[0].b] = found;
     return dispatch.go(dispatch_jumps.after(ip, true), registers, constants, evaluator);
 }
@@ -87,7 +84,7 @@ fn refuse_iterable(ip: [*]const Instruction, registers: [*]Value, constants: [*]
     return dispatch.fail(evaluator.fail("{s} value is not iterable", .{registers[ip[0].b].type_name()}), ip, registers, evaluator);
 }
 
-/// The run has used all the steps that the host allows.
+/// The run has used all the steps that the host allows, or the host has cancelled it.
 pub fn refuse_step(ip: [*]const Instruction, registers: [*]Value, constants: [*]const Value, evaluator: *Evaluator) Status {
     _ = constants;
     return dispatch.fail(evaluator.fail_steps(), ip, registers, evaluator);
