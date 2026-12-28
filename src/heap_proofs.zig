@@ -1,8 +1,9 @@
-//! The proofs of the heap, for a block of any size at any address (`zig build prove -Dsapo`).
+//! The proofs of the heap and of `TextBuilder`, for a block of any size at any address (`zig build prove -Dsapo`).
 //!
-//! Each proof starts from any state that `is_valid` takes, makes one call, and requires a valid state again.
-//! So the rules hold after any number of calls. These proofs compute with addresses only. The last one also writes
-//! two strings to a small block.
+//! A new heap is valid. The proofs of `allocate`, `allocate_scratch`, `extend`, `shrink` and `freeze` start from any
+//! valid heap and require a valid heap after the call, so these calls keep it valid in any order. `release_scratch`
+//! is proved only directly after its `allocate_scratch`, and `allocate_scratch` only for bytes and limbs. The proofs
+//! compute with addresses only, except the last one, which writes two strings to a small block.
 const std = @import("std");
 const limits = @import("limits.zig");
 const object = @import("value/object.zig");

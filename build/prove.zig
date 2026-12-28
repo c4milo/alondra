@@ -5,16 +5,18 @@ const std = @import("std");
 const proof_files = [_][]const u8{
     "src/byte_search_proofs.zig",
     "src/characters_proofs.zig",
-    "src/dispatch_proofs.zig",
     "src/heap_proofs.zig",
+    "src/instruction_proofs.zig",
     "src/list_proofs.zig",
     "src/range_proofs.zig",
+    "src/small_integers_proofs.zig",
     "src/subscript_proofs.zig",
     "src/table_proofs.zig",
     "src/value_proofs.zig",
 };
 
-/// The most memory of one proof, in MiB. The default of sapo, 4096, lets fewer proofs run at the same time.
+/// The most memory of a proof whose options set no limit, in MiB. The default of sapo, 4096, lets fewer proofs run at
+/// the same time.
 const memory_mib = 1024;
 
 /// `build_file` is `build.zig` itself, whose manifest names sapo.

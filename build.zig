@@ -3,7 +3,7 @@
 //! - `zig build test` runs the tests, the lint and the format check.
 //! - `zig build run-file -- <path>` runs one Starlark file.
 //! - `zig build lint` scores cognitive complexity and runs the rules of tools/lint.zig.
-//! - `zig build prove -Dsapo` proves the rules that `src/*_proofs.zig` states, for every input.
+//! - `zig build prove -Dsapo` checks the proofs in `src/*_proofs.zig`, for every input inside their bounds.
 //! - `zig build lint-commits` checks the commit messages that this branch adds.
 //! - `zig build hooks` makes git run .githooks/pre-push before each push.
 const std = @import("std");
