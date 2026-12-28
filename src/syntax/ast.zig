@@ -88,7 +88,7 @@ pub fn height_of(data: Expression.Data) u32 {
         .dot => |dot| dot.object.height,
         .index => |index| @max(index.object.height, index.index.height),
         .slice => |slice| @max(slice.object.height, height_or_zero(slice.start), height_or_zero(slice.stop), height_or_zero(slice.step)),
-        .lambda => |function| function.body.expression.height,
+        .lambda => |function| height_of_lambda(function),
     };
 }
 
@@ -108,13 +108,20 @@ fn height_of_call(call: *const Call) u32 {
     return height;
 }
 
+fn height_of_lambda(function: *const Function) u32 {
+    var height = function.body.expression.height;
+    for (function.parameters) |parameter| height = @max(height, height_or_zero(parameter.default), height_or_zero(parameter.annotation));
+    return height;
+}
+
+/// Each clause lies inside the one before it, so each one adds a level.
 fn height_of_comprehension(comprehension: *const Comprehension) u32 {
     var height = @max(comprehension.value.height, height_or_zero(comprehension.key));
     for (comprehension.clauses) |clause| height = @max(height, switch (clause) {
         .loop => |loop| @max(loop.target.height, loop.iterable.height),
         .condition => |condition| condition.height,
     });
-    return height;
+    return height + @as(u32, @intCast(comprehension.clauses.len));
 }
 
 pub const Identifier = struct { symbol: *Symbol, binding: ?*Binding = null };

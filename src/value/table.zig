@@ -154,9 +154,11 @@ pub const Table = extern struct {
         if (wanted > limits.elements_max) return error.HeapFull;
         const capacity = std.math.ceilPowerOfTwoAssert(usize, @max(wanted, capacity_first));
         const entries = try heap.allocate_array(Entry, capacity);
+        // The table changes only when it has both blocks, because a host can read it after a full heap.
+        const places: []Place = if (capacity > linear_max) try heap.allocate_array(Place, capacity * 2) else &.{};
         const old = table.all();
         table.entries = entries.ptr;
-        if (capacity > linear_max) table.places = (try heap.allocate_array(Place, capacity * 2)).ptr;
+        table.places = places.ptr;
         table.capacity = @intCast(capacity);
         table.take(old);
     }

@@ -69,6 +69,8 @@ pub fn is_string_equal(left: *object.String, right: *object.String) bool {
 
 fn is_slice_equal(evaluator: *Evaluator, left: []const Value, right: []const Value, depth: usize) Error!bool {
     if (left.len != right.len) return false;
+    // Values that share their elements can hold far more of them than the heap does.
+    try evaluator.spend(left.len);
     for (left, right) |a, b| {
         if (!try is_equal_other(evaluator, a, b, depth + 1)) return false;
     }
@@ -77,6 +79,7 @@ fn is_slice_equal(evaluator: *Evaluator, left: []const Value, right: []const Val
 
 fn is_dict_equal(evaluator: *Evaluator, left: *const Table, right: *const Table, depth: usize) Error!bool {
     if (left.count != right.count) return false;
+    try evaluator.spend(left.count);
     for (left.all(), 0..) |*entry, i| {
         if (entry.key == .unbound) continue;
         const position = try find_near(evaluator, right, entry, i) orelse return false;
@@ -87,6 +90,7 @@ fn is_dict_equal(evaluator: *Evaluator, left: *const Table, right: *const Table,
 
 fn is_set_equal(evaluator: *Evaluator, left: *const Table, right: *const Table) Error!bool {
     if (left.count != right.count) return false;
+    try evaluator.spend(left.count);
     for (left.all(), 0..) |*entry, i| {
         if (entry.key == .unbound) continue;
         if (try find_near(evaluator, right, entry, i) == null) return false;
@@ -209,7 +213,9 @@ fn no_order(evaluator: *Evaluator, operator: Operator, left: Value, right: Value
 }
 
 fn order_slices(evaluator: *Evaluator, operator: Operator, left: []const Value, right: []const Value, depth: usize) Error!Order {
-    for (left[0..@min(left.len, right.len)], right[0..@min(left.len, right.len)]) |a, b| {
+    const shared = @min(left.len, right.len);
+    try evaluator.spend(shared);
+    for (left[0..shared], right[0..shared]) |a, b| {
         if (try is_equal_other(evaluator, a, b, depth + 1)) continue;
         return order_other(evaluator, operator, a, b, depth + 1);
     }
@@ -236,6 +242,7 @@ fn no_membership(evaluator: *Evaluator, container: Value, item: Value) Error {
 }
 
 fn in_slice(evaluator: *Evaluator, items: []const Value, item: Value) Error!bool {
+    try evaluator.spend(items.len);
     for (items) |other| {
         if (try is_equal(evaluator, other, item)) return true;
     }

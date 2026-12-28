@@ -29,6 +29,6 @@ The library in `src/`. For example:
 ## Out of scope
 
 - `bench/`, `test/`, `tools/` and `examples/`, which are not part of the package.
-- One step that takes long because the host gave a large heap, such as a sort of a very long list. `steps_max` counts
-  calls and loop turns, and not the work inside a built-in function.
+- A step that takes long because the host gave a large heap, such as the sort of a very long list. The time of one step
+  grows with the heap, and the host chooses its size.
 - A function of the host. What it does with its arguments is up to the host.

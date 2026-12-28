@@ -119,9 +119,11 @@ pub const Scanner = struct {
                 '\r' => {},
                 '\t' => {
                     if (!scanner.is_blank_line()) return scanner.fail(scanner.at, "a tab in the indentation, use spaces", .{});
+                    scanner.skip_line();
+                    continue;
                 },
                 '#' => {
-                    scanner.skip_comment();
+                    scanner.skip_line();
                     continue;
                 },
                 else => return column,
@@ -138,7 +140,7 @@ pub const Scanner = struct {
         return text.len == 0 or text[0] == '#';
     }
 
-    fn skip_comment(scanner: *Scanner) void {
+    fn skip_line(scanner: *Scanner) void {
         const rest = scanner.source[scanner.at..];
         scanner.at += @intCast(std.mem.findScalar(u8, rest, '\n') orelse rest.len);
     }
@@ -150,7 +152,7 @@ pub const Scanner = struct {
                 '\n' => if (scanner.depth > 0) {
                     scanner.at += 1;
                 } else return,
-                '#' => scanner.skip_comment(),
+                '#' => scanner.skip_line(),
                 '\\' => try scanner.skip_continuation(),
                 else => return,
             }
@@ -208,23 +210,32 @@ pub const Scanner = struct {
     /// Finds the end of a string whose quote is at `at`. `start` is where its prefix began.
     fn string(scanner: *Scanner, start: u32, kind: Kind) Error!Token {
         const quote = scanner.peek(0);
-        const is_triple = scanner.peek(1) == quote and scanner.peek(2) == quote;
+        const is_triple = scanner.is_tripled(quote);
         const quote_len: u32 = if (is_triple) 3 else 1;
         scanner.at += quote_len;
         while (!scanner.is_at_end()) {
             const byte = scanner.peek(0);
             if (byte == '\\') {
-                scanner.at += 2;
+                scanner.at += scanner.escape_len();
                 continue;
             }
             if (byte == '\n' and !is_triple) return scanner.fail(start, "unexpected newline in string", .{});
-            if (byte == quote and (!is_triple or (scanner.peek(1) == quote and scanner.peek(2) == quote))) {
+            if (byte == quote and (!is_triple or scanner.is_tripled(quote))) {
                 scanner.at += quote_len;
                 return .{ .kind = kind, .start = start, .end = scanner.at };
             }
             scanner.at += 1;
         }
         return scanner.fail(start, "unexpected end of file in string", .{});
+    }
+
+    fn is_tripled(scanner: *const Scanner, quote: u8) bool {
+        return scanner.peek(1) == quote and scanner.peek(2) == quote;
+    }
+
+    /// The bytes of the backslash at `at` and of what it escapes, which can be a line end of two bytes.
+    fn escape_len(scanner: *const Scanner) u32 {
+        return if (scanner.peek(1) == '\r' and scanner.peek(2) == '\n') 3 else 2;
     }
 
     fn sign(scanner: *Scanner) Error!Token {

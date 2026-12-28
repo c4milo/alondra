@@ -6,7 +6,8 @@ pub const source_bytes_max: usize = 16 << 20;
 /// How deep expressions, blocks and functions nest in the source. The parser, the resolver, the checker
 /// and the compiler call themselves once for each level, so this also bounds the stack of the host.
 pub const nesting_max: usize = 256;
-/// How high the tree of one expression is. Each operator of `a + b + c` adds a level.
+/// How high the tree of one expression is. Each operator of `a + b + c` adds a level, and so does each
+/// clause of a comprehension.
 pub const expression_height_max: usize = 1000;
 /// The open blocks that the scanner tracks. Each one is a level of indentation.
 pub const indentation_max: usize = nesting_max;

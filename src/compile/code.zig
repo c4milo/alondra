@@ -1,6 +1,7 @@
 //! What the compiler makes of one function: its instructions and what they need.
 const std = @import("std");
 const instruction_module = @import("instruction.zig");
+const iteration = @import("../run/iteration.zig");
 const object = @import("../value/object.zig");
 const value_module = @import("../value/value.zig");
 
@@ -78,10 +79,26 @@ pub const Code = struct {
     /// For each parameter, whether it has a default. Those of the function object lie in this order.
     has_default: []const bool,
     captured_names: []const *object.String,
+    held_loops: []const HeldLoop,
+
+    /// A loop over a collection. While an instruction from `start` up to `end` runs, the loop refuses
+    /// changes of the collection in the register `state`.
+    pub const HeldLoop = struct { start: u32, end: u32, state: u16 };
+
+    fn index_of(code: *const Code, instruction: [*]const Instruction) usize {
+        return (@intFromPtr(instruction) - @intFromPtr(code.instructions.ptr)) / @sizeOf(Instruction);
+    }
+
+    /// Allows changes again of the collections whose loops a failure at this instruction ends.
+    pub fn end_loops(code: *const Code, instruction: [*]const Instruction, registers: [*]Value) void {
+        const index = code.index_of(instruction);
+        for (code.held_loops) |loop| {
+            if (index >= loop.start and index < loop.end) iteration.unlock(registers[loop.state]);
+        }
+    }
 
     pub fn position_of(code: *const Code, instruction: [*]const Instruction) u32 {
-        const index = (@intFromPtr(instruction) - @intFromPtr(code.instructions.ptr)) / @sizeOf(Instruction);
-        return code.positions[@min(index, code.positions.len - 1)];
+        return code.positions[@min(code.index_of(instruction), code.positions.len - 1)];
     }
 
     pub fn rest_register(code: *const Code) u32 {

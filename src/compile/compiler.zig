@@ -43,6 +43,7 @@ pub const Compiler = struct {
     positions: Pile(u32) = .{},
     constants: Pile(Value) = .{},
     children: Pile(*code_module.Code) = .{},
+    held_loops: Pile(code_module.Code.HeldLoop) = .{},
     /// The place in `constants` of the last constant with each hash. It saves most repeats.
     recent: [256]u32 = @splat(0),
     /// The first register above the unfinished expressions.

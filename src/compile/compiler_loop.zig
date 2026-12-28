@@ -24,6 +24,8 @@ const Frame = struct {
     /// The jump from the start to the instruction that takes the first element.
     entry: Jumps,
     body: u24,
+    /// The first instruction after the start.
+    start: u24 = 0,
 };
 
 /// Emits the start of a loop, up to its body. The first instructions of the body give the element to the target.
@@ -44,6 +46,7 @@ fn begin(compiler: *Compiler, position: u32, target: *const ast.Expression, iter
     } else {
         const collection = try compiler_expression.compile(compiler, iterable);
         try compiler.emit_jump(iterable.position, .{ .operation = .loop_begin, .a = state, .b = collection }, &frame.entry);
+        frame.start = compiler.here();
     }
     if (direct_register(compiler, target)) |register| {
         frame.element = register;
@@ -79,6 +82,11 @@ fn end(compiler: *Compiler, frame: Frame) Error!void {
     }, frame.body);
 }
 
+fn release_collection(compiler: *Compiler, frame: Frame) Error!void {
+    try compiler.held_loops.push(&compiler.evaluator.heap, .{ .start = frame.start, .end = compiler.here(), .state = frame.state });
+    try compiler.emit(frame.position, .{ .operation = .loop_end, .a = frame.state });
+}
+
 pub fn compile_for(compiler: *Compiler, position: u32, statement: *const ast.For) Error!void {
     const mark = compiler.top;
     defer compiler.release(mark);
@@ -92,7 +100,7 @@ pub fn compile_for(compiler: *Compiler, position: u32, statement: *const ast.For
     compiler.land(loop.continues);
     try end(compiler, frame);
     compiler.land(loop.breaks);
-    if (loop.held) |state| try compiler.emit(position, .{ .operation = .loop_end, .a = state });
+    if (!frame.is_range) try release_collection(compiler, frame);
     compiler.restore_flow(flow);
 }
 
@@ -141,7 +149,7 @@ fn compile_clauses(compiler: *Compiler, position: u32, comprehension: *const ast
             const frame = try begin(compiler, loop.position, loop.target, loop.iterable);
             try compile_clauses(compiler, position, comprehension, at + 1, result);
             try end(compiler, frame);
-            if (!frame.is_range) try compiler.emit(loop.position, .{ .operation = .loop_end, .a = frame.state });
+            if (!frame.is_range) try release_collection(compiler, frame);
         },
     }
 }

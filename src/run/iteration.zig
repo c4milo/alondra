@@ -107,6 +107,7 @@ pub const Iterator = struct {
     }
 
     pub inline fn next(iterator: *Iterator) Error!?Value {
+        try iterator.evaluator.spend(1);
         return iteration_next(&iterator.evaluator.heap, iterator.iterable, &iterator.position);
     }
 

@@ -83,7 +83,7 @@ pub const functions = struct {
         defer iterator.end();
         const pairs = try list_module.create_with_capacity(&evaluator.heap, iterator.len());
         while (try iterator.next()) |element| {
-            const number = try integer.from_i64(&evaluator.heap, start + @as(i64, pairs.len));
+            const number = try integer.from_i64(&evaluator.heap, std.math.add(i64, start, pairs.len) catch return evaluator.fail("enumerate: a number has more than 64 bits", .{}));
             const pair = try evaluator.heap.new_tuple_buffer(2);
             pair.slice()[0] = number;
             pair.slice()[1] = element;
@@ -97,7 +97,7 @@ pub const functions = struct {
         try arguments.expect(evaluator, 1, 1);
         const value = arguments.positional[0];
         const count = iteration.count(value) orelse return evaluator.fail("len: value of type {s} has no len", .{value.type_name()});
-        return .from_small(@intCast(count));
+        return integer.from_u64(&evaluator.heap, count);
     }
 
     pub fn list(evaluator: *Evaluator, arguments: *const Arguments) Error!Value {

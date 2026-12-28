@@ -141,7 +141,10 @@ fn fail_at(evaluator: *Evaluator, module: *const Module, position: u32, comptime
 fn run_code(evaluator: *Evaluator, module: *Module) Error!void {
     const code = module.code;
     const function = try evaluator.heap.create(object.Function, 0, .{ .defaults_len = 0, .code = code });
-    const base = evaluator.stack_top + 1;
+    const stack_top = evaluator.stack_top;
+    // The built-in functions that the file calls move it.
+    defer evaluator.stack_top = stack_top;
+    const base = stack_top + 1;
     if (!function_call.can_enter(evaluator, code, base)) return function_call.refuse_entry(evaluator, code);
     (base - 1)[0] = .from_object(function);
     // The globals are the first registers while the file runs, and go to the heap at its end.

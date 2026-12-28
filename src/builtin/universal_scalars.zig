@@ -46,7 +46,9 @@ pub const functions = struct {
             return .from_object(try builder.finish_bytes());
         }
         if (!iteration.is_iterable(value)) return evaluator.fail("bytes: got {s}, want string, bytes, or iterable of ints", .{value.type_name()});
-        const result = try evaluator.heap.create(object.Bytes, iteration.count(value).?, .{ .len = @intCast(iteration.count(value).?) });
+        const len = iteration.count(value).?;
+        if (len > limits.string_bytes_max) return error.HeapFull;
+        const result = try evaluator.heap.create(object.Bytes, len, .{ .len = @intCast(len) });
         var iterator: iteration.Iterator = try .init(evaluator, value, "bytes");
         defer iterator.end();
         for (@constCast(result.text()), 0..) |*byte, index| {

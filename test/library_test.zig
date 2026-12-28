@@ -163,3 +163,75 @@ test "a run gives the same text each time" {
     const again = try evaluator.evaluate("test.star", text);
     try expect_string(first[0..len], try evaluator.representation_of(again.get("d").?));
 }
+
+test "an evaluator runs any number of files" {
+    var fixture: Fixture = .{};
+    const evaluator = try fixture.init(.{});
+    defer fixture.deinit();
+    for (0..20_000) |_| {
+        evaluator.reset();
+        _ = try evaluator.evaluate("test.star", "x = str(1)\ny = [str(2), str(3)]\n");
+    }
+}
+
+test "a failure in a loop leaves its collection free to change" {
+    var fixture: Fixture = .{};
+    const evaluator = try fixture.init(.{});
+    defer fixture.deinit();
+    const module = try evaluator.evaluate("test.star",
+        \\def stop(items):
+        \\    for x in items:
+        \\        for y in items:
+        \\            [fail("stop") for z in items if z]
+        \\def add(items):
+        \\    items.append(1)
+        \\    return len(items)
+        \\def make():
+        \\    return [1]
+    );
+    const items = try evaluator.call(module.get("make").?, &.{});
+    try std.testing.expectError(error.Failed, evaluator.call(module.get("stop").?, &.{items}));
+    try std.testing.expectEqual(@as(i64, 2), (try evaluator.call(module.get("add").?, &.{items})).small());
+}
+
+fn evaluate_another(evaluator: *Evaluator, arguments: *const alondra.Arguments) alondra.Error!Value {
+    _ = arguments;
+    return (try evaluator.evaluate("other.star", "v = 1\n")).get("v").?;
+}
+
+test "a function of the host cannot evaluate a file while another one runs" {
+    var fixture: Fixture = .{};
+    const evaluator = try fixture.init(.{});
+    defer fixture.deinit();
+    const include: alondra.object.Builtin = .init("include", evaluate_another);
+    try evaluator.define("include", .from_object(&include));
+    try std.testing.expectError(error.Failed, evaluator.evaluate("test.star", "x = include()\n"));
+    try expect_string("cannot evaluate other.star while a file runs: use load", evaluator.failure.message());
+}
+
+test "a dict that found the heap full keeps its entries" {
+    var evaluator: Evaluator = undefined;
+    try evaluator.init(std.testing.allocator, .{ .heap_bytes = 64 << 10 });
+    defer evaluator.deinit(std.testing.allocator);
+    const module = try evaluator.evaluate("test.star",
+        \\def make():
+        \\    return {}
+        \\def fill(d):
+        \\    for i in range(100000):
+        \\        d[i] = i
+        \\def first(d):
+        \\    return d.keys()[0]
+    );
+    const dict = try evaluator.call(module.get("make").?, &.{});
+    try std.testing.expectError(error.Failed, evaluator.call(module.get("fill").?, &.{dict}));
+    try expect(evaluator.failure.kind == .heap_full);
+    try expect(try evaluator.contains(dict, .from_small(0)));
+}
+
+test "a file can have the line ends of Windows" {
+    var fixture: Fixture = .{};
+    const evaluator = try fixture.init(.{});
+    defer fixture.deinit();
+    const module = try evaluator.evaluate("test.star", "x = 'abc\\\r\ndef'\r\nif_true = 1 + \\\r\n    1\r\n");
+    try expect_string("abcdef", module.get("x").?.text().?);
+}

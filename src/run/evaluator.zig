@@ -60,7 +60,8 @@ pub const Printer = struct {
 pub const Options = struct {
     /// The bytes of all the values that the files make. Nothing is freed before `deinit` or `reset`.
     heap_bytes: usize = 256 << 20,
-    /// The calls and the turns of loops of one run, or null for no limit.
+    /// The steps of one run, or null for no limit. A step is a call, a turn of a loop, or an element that a
+    /// built-in function or a comparison reads.
     steps_max: ?u64 = null,
     dialect: Dialect = .{},
     loader: ?Loader = null,
@@ -142,6 +143,7 @@ pub const Evaluator = struct {
         evaluator.modules = .{};
         evaluator.compiled = null;
         evaluator.unwind(evaluator.frames.ptr);
+        evaluator.stack_top = evaluator.stack.ptr;
         evaluator.steps_left = evaluator.options.steps_max orelse std.math.maxInt(u64);
     }
 
@@ -215,6 +217,12 @@ pub const Evaluator = struct {
         return error.Failed;
     }
 
+    /// Counts the elements that a built-in function reads, so that `steps_max` bounds it too.
+    pub inline fn spend(evaluator: *Evaluator, steps: usize) Error!void {
+        if (steps > evaluator.steps_left) return evaluator.fail_steps();
+        evaluator.steps_left -= steps;
+    }
+
     /// The run has used all its steps.
     pub fn fail_steps(evaluator: *Evaluator) Error {
         evaluator.failure = .{ .kind = .step_limit };
@@ -245,9 +253,11 @@ pub const Evaluator = struct {
     pub fn end_failed_calls(evaluator: *Evaluator, base: [*]Frame) void {
         const failure = &evaluator.failure;
         var ip = evaluator.ip;
+        var registers = evaluator.registers;
         var frame = evaluator.frame;
         while (frame != base) : (frame -= 1) {
             const code = frame[0].code;
+            code.end_loops(ip, registers);
             if (failure.calls_len < limits.backtrace_max) {
                 const position: Position = .find(code.module.name, code.module.source, code.position_of(ip));
                 if (failure.calls_len == 0) failure.position = position;
@@ -256,6 +266,7 @@ pub const Evaluator = struct {
             }
             // The next one out waits after its call.
             ip = frame[0].ip - 1;
+            registers = frame[0].registers;
         }
         evaluator.unwind(base);
     }
@@ -268,8 +279,12 @@ pub const Evaluator = struct {
     }
 
     /// Runs a file. The source must live as long as the evaluator. After an error, `failure` tells what
-    /// went wrong.
+    /// went wrong. A function of the host cannot call it while a file runs.
     pub fn evaluate(evaluator: *Evaluator, name: []const u8, text: []const u8) error{Failed}!*Module {
+        // The end of a file freezes every value, so another file must not run meanwhile.
+        if (evaluator.load_depth != 0 or evaluator.frame != evaluator.frames.ptr) {
+            return evaluator.explain(evaluator.fail("cannot evaluate {s} while a file runs: use load", .{name}));
+        }
         return loading.run(evaluator, name, text) catch |err| evaluator.explain(err);
     }
 

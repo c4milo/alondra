@@ -1,6 +1,7 @@
 //! Floats as text. `g` gives the shortest digits that read back as the same float, and always shows that
 //! the number is a float: with a point or with an exponent.
 const std = @import("std");
+const decimal = @import("decimal.zig");
 const representation = @import("representation.zig");
 const text_builder = @import("text_builder.zig");
 
@@ -25,12 +26,7 @@ pub fn write(builder: *TextBuilder, number: f64, conversion: u8) Error!void {
     const start = builder.len;
     switch (std.ascii.toLower(conversion)) {
         'f' => try write_fixed(builder, number),
-        'e' => {
-            var storage: [scientific_bytes_max]u8 = undefined;
-            const parts: Parts = .read(std.fmt.bufPrint(&storage, "{e:.6}", .{number}) catch unreachable);
-            try builder.append(parts.digits);
-            try write_exponent(builder, parts.exponent);
-        },
+        'e' => try write_scientific(builder, number),
         'g' => try write_shortest(builder, number),
         else => unreachable,
     }
@@ -53,8 +49,22 @@ fn write_fixed(builder: *TextBuilder, number: f64) Error!void {
     const fraction: u128 = @intFromFloat(std.math.ldexp(parts.significand, 53));
     const shift: u32 = @intCast(53 - parts.exponent);
     const scaled = fraction * scale;
-    const millionths: u64 = if (shift >= 128) 0 else @intCast(divide_by_power(scaled, @intCast(shift)));
+    const millionths: u128 = if (shift >= 128) 0 else divide_by_power(scaled, @intCast(shift));
     try builder.print("{d}.{d:0>6}", .{ millionths / scale, millionths % scale });
+}
+
+/// One digit before the point and six after it, rounded as `write_fixed` does.
+fn write_scientific(builder: *TextBuilder, number: f64) Error!void {
+    if (std.math.signbit(number)) try builder.append_byte('-');
+    const rounded: decimal.Rounded = if (number == 0) .{ .digits = 0, .exponent = 0 } else .round(@abs(number), exponent_of(@abs(number)));
+    try builder.print("{d}.{d:0>6}", .{ rounded.digits / scale, rounded.digits % scale });
+    try write_exponent(builder, rounded.exponent);
+}
+
+/// The exponent of the shortest digits that read back as the same float.
+fn exponent_of(number: f64) i32 {
+    var storage: [scientific_bytes_max]u8 = undefined;
+    return Parts.read(std.fmt.bufPrint(&storage, "{e}", .{number}) catch unreachable).exponent;
 }
 
 /// `number / 2^shift`, rounded to the nearest integer and to even at a tie.
@@ -103,6 +113,12 @@ test "floats keep a point or an exponent" {
         .{ 1e30, 'g', "1e+30" },
         .{ 1.5e-9, 'g', "1.5e-09" },
         .{ 1234.5, 'e', "1.234500e+03" },
+        .{ -0.0, 'e', "-0.000000e+00" },
+        .{ 1.0000015, 'e', "1.000001e+00" },
+        .{ 9.9999999e22, 'e', "1.000000e+23" },
+        .{ 1.7976931348623157e308, 'E', "1.797693E+308" },
+        .{ 5e-324, 'e', "4.940656e-324" },
+        .{ 2e13, 'f', "20000000000000.000000" },
         .{ 1234.5, 'F', "1234.500000" },
         .{ 5e-7, 'f', "0.000000" },
         .{ -2.0000005, 'f', "-2.000001" },

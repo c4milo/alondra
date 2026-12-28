@@ -107,6 +107,8 @@ fn finish(compiler: *Compiler) Error!*Code {
     @memcpy(children, compiler.children.items[0..children.len]);
     const captured = try heap.allocate_array(*object.String, function.captured.len);
     for (captured, function.captured.items[0..captured.len]) |*name, binding| name.* = binding.symbol.name;
+    const held_loops = try heap.allocate_array(Code.HeldLoop, compiler.held_loops.len);
+    @memcpy(held_loops, compiler.held_loops.items[0..held_loops.len]);
 
     const shape = count_parameters(function);
     const has_default = try heap.allocate_array(bool, shape.plain);
@@ -132,6 +134,7 @@ fn finish(compiler: *Compiler) Error!*Code {
         .local_names = try name_locals(compiler),
         .has_default = has_default,
         .captured_names = captured,
+        .held_loops = held_loops,
     };
     return code;
 }

@@ -68,7 +68,7 @@ sites.star:3:13: fail: site docs has no copies
 | Give files a name of your own, such as `struct` or a function in Zig | `evaluator.define` |
 | Let files `load` other files | `Options.loader`, which returns the source of a module |
 | Take the output of `print` | `Options.printer` |
-| Stop a run that takes too long | `Options.steps_max`, a count of calls and loop turns |
+| Stop a run that takes too long | `Options.steps_max`, a count of calls, loop turns and the elements that built-in functions read |
 | Limit the memory of a run | `Options.heap_bytes` |
 | Call a function that a file defines | `evaluator.call` |
 | Run many files, each with nothing left from the last | `evaluator.reset` |

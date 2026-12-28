@@ -84,6 +84,7 @@ fn hash_float(number: f64) u32 {
 
 fn hash_items(evaluator: *Evaluator, items: []const Value, seed: u32, depth: usize) Error!u32 {
     if (depth == limits.value_depth_max) return evaluator.fail("the key exceeded maximum recursion depth", .{});
+    try evaluator.spend(items.len);
     var state: u64 = seed;
     for (items) |item| {
         const one = if (item.is_small()) mix(item.bits()) else try hash_other(evaluator, item, depth + 1);

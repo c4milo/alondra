@@ -1,0 +1,90 @@
+//! No file can end the process of its host, and `steps_max` ends every run. These tests give the language
+//! its worst values and shapes.
+const std = @import("std");
+const alondra = @import("alondra");
+
+const Evaluator = alondra.Evaluator;
+const gpa = std.testing.allocator;
+
+/// Values at the edges of what each type holds.
+const values = [_][]const u8{
+    "0",                  "-1",                     "1<<61",           "1<<62",
+    "-(1<<62)",           "(1<<63)-1",              "-(1<<63)",        "1<<64",
+    "1<<500",             "0.0",                    "2e13",            "1e308",
+    "float('inf')",       "float('nan')",           "''",              "'ab%d{}'",
+    "b'ab'",              "[]",                     "[1, 2]",          "(1,)",
+    "{}",                 "{'a': 1}",               "set([1])",        "range(1<<62)",
+    "range(-(1<<61), 3)", "range(0, (1<<63)-1, 3)", "range(3, 0, -1)", "None",
+    "True",               "len",                    "'ab'.elems()",    "[1].append",
+};
+
+/// Uses of one value `a`, and of two values `a` and `b`.
+const uses_of_one = [_][]const u8{
+    "-a",       "~a",          "not a",        "a[0]",      "a[-1]",    "a[::-1]",   "a[1::1<<62]", "str(a)",
+    "int(a)",   "float(a)",    "bool(a)",      "bytes(a)",  "chr(a)",   "ord(a)",    "len(a)",      "abs(a)",
+    "hash(a)",  "list(a)",     "tuple(a)",     "set(a)",    "dict(a)",  "sorted(a)", "min(a)",      "all(a)",
+    "any(a)",   "reversed(a)", "enumerate(a)", "zip(a, a)", "{a: a}",   "dir(a)",    "type(a)",     "range(a)",
+    "'%d' % a", "'%f' % a",    "'%e' % a",     "'%x' % a",  "'%c' % a", "len(*a)",   "dict(**a)",   "[x for x in a]",
+};
+const uses_of_two = [_][]const u8{
+    "a + b",               "a - b",              "a * b",                      "a / b",               "a // b",              "a % b",
+    "a | b",               "a & b",              "a ^ b",                      "a << b",              "a >> b",              "a == b",
+    "a < b",               "a in b",             "a[b]",                       "a[b:]",               "a[:b:-1]",            "a[1::b]",
+    "range(a, b)",         "range(a, b)[1:][0]", "range(a, b, 1<<61)[1]",      "enumerate(a, b)",     "'abc'.find(a, b)",    "'abc'[a:b]",
+    "int(a, b)",           "getattr(a, 'x', b)", "'aba'.replace('a', 'b', a)", "'a b c'.split(a, b)", "[1, 2].insert(a, b)", "[1, 2].pop(a)",
+    "'{0:}'.format(a, b)", "a.get(b)",
+};
+
+fn expect_an_end(evaluator: *Evaluator, comptime format: []const u8, arguments: anytype) !void {
+    var storage: [256]u8 = undefined;
+    const source = try std.fmt.bufPrint(&storage, format, arguments);
+    evaluator.reset();
+    _ = evaluator.evaluate("test.star", source) catch {
+        try std.testing.expect(evaluator.failure.message().len > 0);
+    };
+}
+
+test "no value at the edge of its type ends the process" {
+    var evaluator: Evaluator = undefined;
+    try evaluator.init(gpa, .{ .heap_bytes = 1 << 20, .steps_max = 1000 });
+    defer evaluator.deinit(gpa);
+    for (values) |a| {
+        for (uses_of_one) |use| try expect_an_end(&evaluator, "a = {s}\nx = {s}\ny = str(x)\n", .{ a, use });
+        for (values) |b| {
+            for (uses_of_two) |use| try expect_an_end(&evaluator, "a = {s}\nb = {s}\nx = {s}\ny = str(x)\n", .{ a, b, use });
+        }
+    }
+}
+
+/// Runs a source that is `before`, then `part` many times, then `after`.
+fn expect_repeated_failure(before: []const u8, part: []const u8, times: usize, after: []const u8, message: []const u8) !void {
+    const source = try gpa.alloc(u8, before.len + part.len * times + after.len);
+    defer gpa.free(source);
+    @memcpy(source[0..before.len], before);
+    for (0..times) |i| @memcpy(source[before.len + i * part.len ..][0..part.len], part);
+    @memcpy(source[source.len - after.len ..], after);
+    var evaluator: Evaluator = undefined;
+    try evaluator.init(gpa, .{ .heap_bytes = 64 << 20, .steps_max = 100_000, .dialect = .{ .global_reassignment = true } });
+    defer evaluator.deinit(gpa);
+    try std.testing.expectError(error.Failed, evaluator.evaluate("test.star", source));
+    try std.testing.expectEqualStrings(message, evaluator.failure.message());
+}
+
+test "a source that nests without end fails" {
+    const too_long = "the expression has more than 1000 levels";
+    try expect_repeated_failure("x = [y for y in [1]", " if 1", 300_000, "]\n", too_long);
+    // A tree that lies in the default of a parameter counts too.
+    try expect_repeated_failure("x = lambda y = 1", " + 1", 300_000, ": 0\n", too_long);
+    try expect_repeated_failure("x = lambda y = 1", " + 1", 999, ": 0\n", too_long);
+}
+
+test "a line of tabs takes no longer than its length" {
+    try expect_repeated_failure("", "\t", 4 << 20, "\nx = fail('the end')\n", "fail: the end");
+}
+
+test "values that share their elements end at the limit of steps" {
+    const message = "the run took more than 100000 steps";
+    try expect_repeated_failure("a = []\nb = []\n", "a = [a, a]\nb = [b, b]\n", 40, "c = a == b\n", message);
+    try expect_repeated_failure("a = ()\n", "a = (a, a)\n", 100, "c = {a: 1}\n", message);
+    try expect_repeated_failure("", "c = all(range(1, 1<<60))\n", 1, "", message);
+}
