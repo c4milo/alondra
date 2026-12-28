@@ -1,7 +1,7 @@
 //! `zig build lint`: the score of cognitive complexity, the rules of tools/lint.zig, and the format.
 //!
-//! A clean tree cannot show that a check runs. So each one also reads a file that breaks it, and the
-//! build fails when the check finds nothing there.
+//! A clean tree cannot show that a check works. So the scorer and the linter each read a second input that
+//! breaks their rules, and the build fails when they find nothing there.
 const std = @import("std");
 
 /// Never raise it: split the function.
@@ -28,7 +28,7 @@ const complex_source =
     \\
 ;
 
-/// One fault for each rule that reads Zig, and more lines than a file may have.
+/// One fault for each rule of `rule_names` that reads Zig, and more lines than a file may have.
 const faulty_source =
     \\const std = @import("std");
     \\pub fn canary() void {
@@ -36,11 +36,12 @@ const faulty_source =
     \\    _ = std.posix;
     \\    _ = std.time;
     \\    while (true) {}
+    \\    const silence_ns = 1;
     \\}
     \\
 ++ "//\n" ** 500;
 
-const rule_names = [_][]const u8{ "heap", "io", "determinism", "unbounded-loop", "file-length", "markdown" };
+const rule_names = [_][]const u8{ "heap", "io", "determinism", "unbounded-loop", "file-length", "markdown", "standard-terms" };
 
 pub const Tools = struct {
     step: *std.Build.Step,

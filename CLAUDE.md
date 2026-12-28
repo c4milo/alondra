@@ -8,13 +8,13 @@ uses it.
 - `README.md`: what a host can do, and where the language differs from starlark-go.
 - `src/value/heap.zig`: how memory works. Nothing is freed, and to freeze a module is to move one address.
 - `src/run/dispatch.zig`: how instructions run, and why a slow case has a handler of its own.
-- `test/conformance/README.md`: what the tests of starlark-go expect, and what we changed.
+- `test/conformance/README.md`: which tests of starlark-go we run, and what we changed in them.
 
 ## Non-negotiables
 
 1. **The same input gives the same values.** No clock, no random number, and no address in what a file can see.
 2. **No I/O and no thread.** The host gives the source of each module.
-3. **No allocation after `Evaluator.init`.** A run that fills its heap fails, and never asks for more.
+3. **No allocation after `Evaluator.init`.** A run that fills its heap fails.
 4. **No input ends the process.** Each recursion and each buffer has a limit in `src/limits.zig`, and a file that
    passes it gets a failure with its position.
 5. **Faster than starlark-rust.** Run `bench/compare.sh` after a change to the loop, the values or the methods.
@@ -33,7 +33,8 @@ uses it.
 - The prose of documents and comments is Simplified Technical English: short sentences, the active voice, no metaphor.
 - A commit message is a Conventional Commit, with a subject of 72 columns or fewer and a body of 100 words or
   fewer that says why. It names no AI tool.
-- Run `zig build test` before each commit, in Debug and with `-Doptimize=ReleaseSafe`. The loop differs.
+- Run `zig build test` before each commit, in Debug and with `-Doptimize=ReleaseSafe`. The loop of
+  `src/run/dispatch.zig` differs between the two on x86-64 Linux.
 
 ## Ask before
 

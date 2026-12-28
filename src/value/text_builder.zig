@@ -1,5 +1,5 @@
-//! Builds a string at the end of the heap, so its bytes are written once and never copied. No other object
-//! can be made before `finish`.
+//! Builds a string at the end of the heap, so its bytes are written once and never copied. Until `finish`, the
+//! caller must not make another object. A builder that is not finished leaves nothing in the heap.
 const std = @import("std");
 const stdx = @import("stdx");
 const heap_module = @import("heap.zig");

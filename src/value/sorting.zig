@@ -15,10 +15,11 @@ pub const Keyed = struct { key: Value, value: Value };
 /// Runs of this length are sorted by insertion.
 const run_len = 12;
 
-/// Sorts `Value`s by themselves, or `Keyed`s by their keys. Equal ones keep their order, also when the
-/// greatest comes first.
+/// Sorts `Value`s by themselves, or `Keyed`s by their keys. Equal ones keep their order, even when
+/// `is_reversed` puts the greatest first.
 pub fn sort(evaluator: *Evaluator, comptime Item: type, items: []Item, is_reversed: bool) Error!void {
-    // Most sequences hold one type alone, and then no comparison can fail.
+    try evaluator.spend(items.len);
+    // Most sequences hold only small integers or only strings. Their comparisons are faster and cannot fail.
     switch (find_order(Item, items)) {
         inline else => |order| return sort_by(evaluator, Item, order, items, is_reversed),
     }
@@ -111,7 +112,7 @@ fn Sorter(comptime Item: type, comptime order: Order) type {
             while (l < left.len and r < right.len) {
                 const takes_right = try sorter.is_out_of_order(left[l], right[r]);
                 target[l + r] = if (takes_right) right[r] else left[l];
-                // An add of one or zero needs no jump, which a processor could not foresee here.
+                // An add of one or zero avoids a branch that the CPU could not predict.
                 r += @intFromBool(takes_right);
                 l += @intFromBool(!takes_right);
             }

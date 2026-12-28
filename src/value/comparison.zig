@@ -61,7 +61,8 @@ fn is_integer_equal(left: Value, right: f64) bool {
 
 fn is_string_equal(left: *object.String, right: *object.String) bool {
     if (left.len != right.len) return false;
-    // Two known hashes that differ settle it. One that is not known costs more than the compare.
+    // Different hashes mean different texts. A hash of zero is not known yet, and to compute it costs more than
+    // to compare the texts.
     const left_hash = @atomicLoad(u32, &left.hash, .monotonic);
     const right_hash = @atomicLoad(u32, &right.hash, .monotonic);
     if (left_hash != right_hash and left_hash != 0 and right_hash != 0) return false;
@@ -70,7 +71,7 @@ fn is_string_equal(left: *object.String, right: *object.String) bool {
 
 fn is_slice_equal(evaluator: *Evaluator, left: []const Value, right: []const Value, depth: usize) Error!bool {
     if (left.len != right.len) return false;
-    // Values that share their elements can hold far more of them than the heap does.
+    // A list can hold the same list many times, so a comparison can read far more elements than the heap has.
     try evaluator.spend(left.len);
     for (left, right) |a, b| {
         if (!try is_equal_other(evaluator, a, b, depth + 1)) return false;
@@ -99,8 +100,8 @@ fn is_set_equal(evaluator: *Evaluator, left: *const Table, right: *const Table) 
     return true;
 }
 
-/// The position of the entry's key in another table. Two equal tables mostly have one order, so it looks
-/// at the same position first.
+/// The position of the entry's key in another table. Two equal tables usually have the same order, so this
+/// looks at the same position first.
 inline fn find_near(evaluator: *Evaluator, table: *const Table, entry: *const table_module.Entry, near: usize) Error!?u32 {
     if (near < table.len and table.entries[near].key == entry.key) return @intCast(near);
     return keys.find(evaluator, table, entry.hash, entry.key);
@@ -121,7 +122,7 @@ fn is_structure_equal(evaluator: *Evaluator, left: *const object.Structure, righ
 pub fn order_text(left: []const u8, right: []const u8) Order {
     const shared = @min(left.len, right.len);
     var at: usize = 0;
-    // Eight bytes that begin with the highest one have the order of the number that they make.
+    // Eight bytes, read as a big-endian number, have the order of that number.
     while (at + 8 <= shared) : (at += 8) {
         const first = std.mem.readInt(u64, left[at..][0..8], .big);
         const second = std.mem.readInt(u64, right[at..][0..8], .big);

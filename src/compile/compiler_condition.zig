@@ -60,8 +60,8 @@ fn jump_unless(operator: ast.Operator) ?Operation {
 
 fn compile_comparison(compiler: *Compiler, position: u32, binary: ast.Binary, plain: Operation, wanted: bool, jumps: *Jumps) Error!void {
     var operation = plain;
-    // `a == b` jumps when it is true as `a != b` does when it is false. An order has no such pair here, because
-    // its failure names the operator.
+    // To jump when `a == b` is true is to jump unless `a != b`. An order such as `a < b` is not inverted,
+    // because its failure names the operator that the file has.
     const is_inverted = wanted and (operation == .jump_unless_equal or operation == .jump_unless_not_equal);
     if (is_inverted) operation = if (operation == .jump_unless_equal) .jump_unless_not_equal else .jump_unless_equal;
     const left = try compiler_expression.compile(compiler, binary.left);

@@ -1,4 +1,4 @@
-//! What a host relies on: modules, limits, calls in both directions, and failures.
+//! Tests of the Zig API: modules, limits, calls in both directions, and failures.
 const std = @import("std");
 const alondra = @import("alondra");
 
@@ -92,7 +92,7 @@ test "a file loads the values of another one, which are frozen" {
 }
 
 test "a run ends at the limits of the host" {
-    try expect_failure(.{ .steps_max = 100 }, "x = [i for i in range(1000)]\n", "the run took more than 100 steps");
+    try expect_failure(.{ .steps_max = 100 }, "x = [i for i in range(1000)]\n", "the limit of 100 steps was reached");
     try expect_failure(.{}, "x = \"abcdefgh\" * 1000000\n", "the heap of 1048576 bytes is full");
     try expect_failure(.{}, "def f(n):\n    return f(n - 1)\nf(3)\n", "function f called recursively");
 }

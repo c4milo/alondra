@@ -1,5 +1,5 @@
-//! The parts of a text: its bytes and its code points. A string of one byte exists once, in the program
-//! itself, so to take a text apart needs little memory.
+//! The parts of a text: its bytes and its code points. Each string of one byte is a constant of the program, so
+//! a loop over the characters of an ASCII text needs no memory for them.
 const std = @import("std");
 const stdx = @import("stdx");
 const heap_module = @import("heap.zig");
@@ -38,14 +38,14 @@ pub fn empty() Value {
     return .from_object(&empty_string);
 }
 
-/// A string object with this text. A short one can be a constant of the program.
+/// A string object with this text. An empty one or one of one byte is a constant of the program.
 pub fn string_of(heap: *Heap, text: []const u8) Heap.Error!Value {
     if (text.len == 0) return empty();
     if (text.len == 1) return one_byte(text[0]);
     return .from_object(try heap.new_string(text));
 }
 
-/// Whether each character is one byte. The loop reads every byte, so the compiler can use vectors.
+/// Whether each character is ASCII. The loop never stops early, so that the compiler can use vectors.
 pub fn is_ascii(text: []const u8) bool {
     var bits: u8 = 0;
     for (text) |byte| bits |= byte;
@@ -66,7 +66,7 @@ pub fn first_code_point(text: []const u8) CodePoint {
 
 /// The code point that a text ends with, by the same rules.
 pub fn last_code_point(text: []const u8) CodePoint {
-    // A code point has four bytes at most, and only its first one is no continuation.
+    // A code point has four bytes at most, and each byte after its first is a continuation byte.
     for (1..@min(text.len, 4) + 1) |len| {
         if (text[text.len - len] & 0xc0 == 0x80) continue;
         const found = first_code_point(text[text.len - len ..]);

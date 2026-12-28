@@ -27,7 +27,7 @@ pub fn parse_file(parser: *Parser) Error!ast.File {
     return .{ .function = function, .loads = try parser.loads.take(heap, 0) };
 }
 
-/// Pushes the statement on the pile. One line can hold several.
+/// Pushes the statements of one line, or one compound statement, on the stack.
 fn parse_statement(parser: *Parser) Error!void {
     try parser.enter();
     defer parser.leave();
@@ -189,7 +189,7 @@ fn parse_def(parser: *Parser) Error!*ast.Statement {
     return parser.new_statement(position, .{ .def = function });
 }
 
-/// The parameters up to `end`, which stays the token. Their order is checked too.
+/// The parameters up to the token `end`, which it does not take. It checks their order too.
 pub fn parse_parameters(parser: *Parser, end: token_module.Kind) Error![]const *ast.Parameter {
     const mark = parser.parameters.len;
     while (!parser.is_at(end)) {
@@ -235,7 +235,7 @@ fn check_parameter(parser: *Parser, earlier: []const *ast.Parameter, parameter: 
     if (last.kind == .options) return refuse_after_options(parser, last, parameter);
     if (has_rest(earlier)) {
         if (parameter.kind == .rest) return parser.fail(parameter.position, "multiple * parameters not allowed", .{});
-        // A parameter after `*` has its name in each call, so it needs no order.
+        // A call always names a parameter after `*`, so its order does not matter.
         return;
     }
     if (parameter.is_required() and !last.is_required()) return parser.fail(parameter.position, "required parameter may not follow optional", .{});

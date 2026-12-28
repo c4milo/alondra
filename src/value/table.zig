@@ -26,7 +26,7 @@ pub const Entry = extern struct {
 const linear_max = 8;
 const capacity_first = 4;
 
-/// One place of the index: half of it is the hash, so most lookups read only the entry that they want.
+/// One place of the index. It holds the hash too, so most lookups read only the entry that they want.
 const Place = packed struct(u64) {
     hash: u32,
     /// The position of the entry plus one. Zero is an empty place.
@@ -45,7 +45,7 @@ pub const Table = extern struct {
     capacity: u32 = 0,
     padding: u32 = 0,
 
-    /// Every entry, also those that were removed, whose key is `unbound`.
+    /// Every entry, including the removed ones, whose key is `unbound`.
     pub inline fn all(table: *const Table) []Entry {
         return table.entries[0..table.len];
     }
@@ -70,7 +70,7 @@ pub const Table = extern struct {
     pub inline fn next(table: *const Table, hash: u32, cursor: *Cursor) ?u32 {
         if (table.is_linear()) return table.next_linear(hash, cursor);
         const mask = table.place_mask();
-        // Half of the places are empty, so the loop ends.
+        // At least half of the places are empty, so the loop ends.
         for (0..mask + 1) |_| {
             const place = table.places[cursor.next];
             if (place.position == 0) return null;
@@ -122,7 +122,7 @@ pub const Table = extern struct {
 
     pub fn remove(table: *Table, position: u32) void {
         std.debug.assert(table.entries[position].key != .unbound);
-        // The place in the index stays, and leads to an entry that equals no key.
+        // The place in the index stays. It leads to this entry, which no longer equals any key.
         table.entries[position].key = .unbound;
         table.entries[position].value = .unbound;
         table.count -= 1;
@@ -155,7 +155,7 @@ pub const Table = extern struct {
     }
 
     fn grow(table: *Table, heap: *Heap) Heap.Error!void {
-        // Many removed entries: the ones in use move together, and the table keeps its block.
+        // When many entries are removed, the others move together and the table keeps its block.
         if (table.count < table.capacity / 2) return table.compact();
         try table.move(heap, @as(usize, table.capacity) * 2);
     }

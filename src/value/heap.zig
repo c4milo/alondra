@@ -1,11 +1,12 @@
-//! The memory of one evaluator: one block, which the host gives at the start.
+//! The memory of one evaluator: one block, which `Evaluator.init` allocates.
 //!
-//! Objects fill it from the low end, and stay until `reset`. What only a compilation needs, such as the
-//! syntax tree, fills it from the high end, and goes when the compilation ends. So an object takes a
-//! compare and an add, nothing is ever collected, and two runs of one file use the same bytes.
+//! Objects fill it from the low end, and stay until `reset`. Temporary data, called scratch, fills it from the
+//! high end: the syntax tree until the compilation ends, and the working memory of a sort or of a division.
+//! So an allocation is one compare and one add, there is no garbage collection, and two runs of one file use the
+//! same amount of memory.
 //!
 //! A module's values freeze when it ends. All of them lie below the end of the heap at that moment, so to
-//! freeze them is to move one address, `mutable_start`, and to ask is one compare.
+//! freeze them is to move one address, `mutable_start`. One compare tells whether an object is frozen.
 const std = @import("std");
 const object = @import("object.zig");
 const value_module = @import("value.zig");
@@ -17,7 +18,7 @@ pub const Heap = struct {
     memory: []align(block_alignment) u8,
     /// The address after the last object.
     end: usize,
-    /// The address of the last byte that a compilation took from the high end.
+    /// The lowest address of the scratch memory. The free memory ends here.
     scratch_start: usize,
     /// Each object below this address is frozen.
     mutable_start: usize,
@@ -39,7 +40,7 @@ pub const Heap = struct {
         return heap.end - @intFromPtr(heap.memory.ptr);
     }
 
-    /// Room for `len` bytes, on 8 bytes.
+    /// Room for `len` bytes, aligned to 8 bytes.
     pub inline fn allocate(heap: *Heap, len: usize) Error![*]align(8) u8 {
         const rounded = std.mem.alignForward(usize, len, 8);
         if (rounded > heap.scratch_start - heap.end) return error.HeapFull;
@@ -61,7 +62,8 @@ pub const Heap = struct {
         return pointer;
     }
 
-    /// Makes the last block longer in place, and says whether it was the last one and there was room.
+    /// Makes the block that ends at `block_end` longer in place. Returns false when it is not the last block, or
+    /// when there is no room.
     pub fn extend(heap: *Heap, block_end: usize, more: usize) bool {
         std.debug.assert(more % 8 == 0);
         if (block_end != heap.end or more > heap.scratch_start - heap.end) return false;
@@ -75,7 +77,7 @@ pub const Heap = struct {
         heap.end = std.mem.alignForward(usize, block_end, 8);
     }
 
-    /// Room at the high end, for the time of a compilation.
+    /// Room at the high end, until `release_scratch`.
     pub fn allocate_scratch(heap: *Heap, comptime Item: type, len: usize) Error![]Item {
         const bytes = len * @sizeOf(Item) + @alignOf(Item);
         if (bytes > heap.scratch_start - heap.end) return error.HeapFull;
@@ -100,7 +102,8 @@ pub const Heap = struct {
         heap.mutable_start = heap.end;
     }
 
-    /// Whether a statement may still change the object.
+    /// Whether the object was made after the last freeze. An object outside the heap, such as a constant of the
+    /// program, is never mutable.
     pub inline fn is_mutable(heap: *const Heap, pointer: *const anyopaque) bool {
         const address = @intFromPtr(pointer);
         return address -% heap.mutable_start < heap.end - heap.mutable_start;

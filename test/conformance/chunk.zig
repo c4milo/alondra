@@ -1,5 +1,5 @@
 //! One part of a test file of starlark-go. Lines of `---` divide a file into chunks, and each chunk is a
-//! program of its own. A comment `### "regex"` says that its line fails with a message that matches.
+//! program of its own. A comment `### "regex"` means that its line must fail with a message that matches.
 const std = @import("std");
 
 pub const separator = "\n---\n";

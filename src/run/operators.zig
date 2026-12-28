@@ -244,7 +244,7 @@ fn calculate_collections(evaluator: *Evaluator, comptime operator: Operator, lef
     return .from_object(result);
 }
 
-/// `left ∘= right`. A list, a dict or a set changes in place, and other values give a new one.
+/// `left ∘= right`. A list, a dict or a set changes in place. For other values the result is a new value.
 pub fn change(evaluator: *Evaluator, comptime operator: Operator, left: Value, right: Value) Error!Value {
     const is_changed = switch (operator) {
         .add => try add_to_list(evaluator, left, right),
@@ -282,7 +282,10 @@ fn change_set(evaluator: *Evaluator, comptime operator: Operator, left: Value, r
 
 /// Adds every element of the iterable to the list.
 pub fn extend(evaluator: *Evaluator, list: *object.List, iterable: Value) Error!void {
-    if (iteration.slice_of(iterable)) |items| return list_module.extend(&evaluator.heap, list, items);
+    if (iteration.slice_of(iterable)) |items| {
+        try evaluator.spend(items.len);
+        return list_module.extend(&evaluator.heap, list, items);
+    }
     var iterator: iteration.Iterator = try .init(evaluator, iterable, "extend");
     defer iterator.end();
     while (try iterator.next()) |element| try list_module.append(&evaluator.heap, list, element);

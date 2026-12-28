@@ -2,8 +2,8 @@
 //! call that LLVM must make a jump. So the state of the run stays in the registers of the CPU, and each
 //! handler has a jump of its own, which the CPU learns to predict.
 //!
-//! Zig's own backend, which builds the Debug mode, has no such calls. There a handler saves the state and
-//! returns, and a loop starts the next one.
+//! Zig's own backend, which builds the Debug mode on x86-64 Linux, has no such calls. There a handler saves the
+//! state and returns, and a loop starts the next one.
 const std = @import("std");
 const builtin = @import("builtin");
 const dispatch_calls = @import("dispatch_calls.zig");
@@ -89,7 +89,7 @@ pub inline fn go(ip: [*]const Instruction, registers: [*]Value, constants: [*]co
 pub inline fn leave_to(comptime handler: Handler, ip: [*]const Instruction, registers: [*]Value, constants: [*]const Value, evaluator: *Evaluator) Status {
     if (!has_tail_calls) return handler(ip, registers, constants, evaluator);
     const Slot = struct {
-        // Nothing writes to it. Zig itself would read a constant when it compiles.
+        // A variable, although nothing writes to it, because Zig would read a constant when it compiles.
         var pointer: Handler = handler;
     };
     // The volatile read hides which handler it is. If LLVM knew, it would put that code back into this

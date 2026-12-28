@@ -1,10 +1,10 @@
-//! What a character is, and its upper and lower case, by Unicode.
+//! The classes of characters, such as letters and digits, and their upper, lower and title case, by Unicode.
 const std = @import("std");
 const stdx = @import("stdx");
 
 const Range = stdx.unicode.Range;
 
-/// The members of one group of characters that differ only in their case.
+/// The most characters that differ from each other only in case. Unicode calls such a group an orbit.
 const orbit_max = stdx.unicode.constants.orbit_len_max;
 
 const upper_ranges = stdx.unicode.property("Lu").?;
@@ -50,7 +50,7 @@ pub fn is_lower(code_point: u21) bool {
     return if (code_point < 0x80) std.ascii.isLower(@intCast(code_point)) else is_in(lower_ranges, code_point);
 }
 
-/// Whether the character starts a word in a title: one such as `Dž`, or a plain capital.
+/// Whether the character can start a word in a title: a title-case letter such as U+01C5, or a plain capital.
 pub fn is_title(code_point: u21) bool {
     return is_in(title_ranges, code_point) or (is_upper(code_point) and to_title(code_point) == code_point);
 }
@@ -88,7 +88,7 @@ pub fn to_upper(code_point: u21) u21 {
 
 pub fn to_lower(code_point: u21) u21 {
     if (code_point < 0x80) return std.ascii.toLower(@intCast(code_point));
-    // The orbit of the last three has another small letter with a lower number, and the first has no orbit.
+    // `find_in_orbit` would give another small letter for the last three, and nothing for the first.
     switch (code_point) {
         capital_dotted_i => return 'i',
         capital_mu => return capital_mu + 0x20,

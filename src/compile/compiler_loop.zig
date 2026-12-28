@@ -90,7 +90,7 @@ fn release_collection(compiler: *Compiler, frame: Frame) Error!void {
 pub fn compile_for(compiler: *Compiler, position: u32, statement: *const ast.For) Error!void {
     const mark = compiler.top;
     defer compiler.release(mark);
-    // The body can run no time at all, so what it sets has no value for sure after the loop.
+    // The body may not run at all, so a variable that only the body sets may have no value after the loop.
     const flow = try compiler.save_flow();
     const frame = try begin(compiler, position, statement.target, statement.iterable);
     var loop: Loop = .{ .outer = compiler.loop, .held = if (frame.is_range) null else frame.state };

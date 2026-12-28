@@ -118,7 +118,7 @@ fn refuse_entry(ip: [*]const Instruction, registers: [*]Value, constants: [*]con
     return dispatch.fail(function_call.refuse_entry(evaluator, code), ip, registers, evaluator);
 }
 
-/// A call of a built-in function with positional arguments alone.
+/// A call of a built-in function with only positional arguments.
 fn call_builtin(ip: [*]const Instruction, registers: [*]Value, constants: [*]const Value, evaluator: *Evaluator) Status {
     const function = registers + ip[0].b;
     const builtin = function[0].as(object.Builtin) orelse return dispatch.leave_to(call_other, ip, registers, constants, evaluator);
@@ -166,7 +166,7 @@ inline fn call_general(function: Value, shape: CallShape, len: usize, ip: [*]con
     return dispatch.go(code.instructions.ptr, evaluator.stack_top, code.constants.ptr, evaluator);
 }
 
-/// Runs a built-in function and gives null, or enters a Starlark one, whose registers start at `stack_top`.
+/// Runs a built-in function and returns null, or enters a Starlark one, whose registers start at `stack_top`.
 fn begin_general(evaluator: *Evaluator, function: Value, shape: CallShape, len: usize, ip: [*]const Instruction, registers: [*]Value, constants: [*]const Value) Error!?*code_module.Code {
     evaluator.stack_top = free_registers(evaluator, registers);
     const given = try function_call.gather(evaluator, registers + ip[0].b + 1, ip[0].c, shape, constants);

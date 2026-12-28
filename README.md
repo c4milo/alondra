@@ -68,10 +68,10 @@ sites.star:3:13: fail: site docs has no copies
 | Give files a name of your own, such as `struct` or a function in Zig | `evaluator.define` |
 | Let files `load` other files | `Options.loader`, which returns the source of a module |
 | Take the output of `print` | `Options.printer` |
-| Stop a run that takes too long | `Options.steps_max`, a count of calls, loop turns and the elements that built-in functions read |
+| Stop a run that takes too long | `Options.steps_max` counts calls, loop turns and the elements that built-in functions read |
 | Limit the memory of a run | `Options.heap_bytes` |
 | Call a function that a file defines | `evaluator.call` |
-| Run many files, each with nothing left from the last | `evaluator.reset` |
+| Run many files, each with nothing left from the last | `evaluator.reset`, which removes the names of `define` too |
 
 Alondra allocates memory in `Evaluator.init` and never again. The values of a run fill one block, which nothing
 frees until `reset` or `deinit`. This makes allocation cheap, but a loop that builds and drops many large values
@@ -88,12 +88,14 @@ with sets and floats. Three options of `Options.dialect` are off by default:
 | `global_reassignment` | A second value for a global variable |
 | `top_level_control` | `if` and `for` outside a function |
 
-It differs from starlark-go in these ways:
+These are the main differences from starlark-go. [The README of the conformance tests](test/conformance/README.md) lists
+the others that we know:
 
 - `load` runs before the rest of the file, wherever it stands.
 - A tab in the indentation is an error.
-- Sets have no order, so `<` between two sets fails.
-- `struct` is not there until the host defines it, and there are no modules `json`, `math` or `time`.
+- `<`, `<=`, `>` and `>=` between two sets fail. Use `issubset` and `issuperset`.
+- An element of a bytes value is an integer: `b"a"[0]` is `97`.
+- There is no option for `while` or for recursion, and there are no modules `json`, `math` or `time`.
 
 ## Speed
 
@@ -103,22 +105,22 @@ Xeon at 2.30 GHz, and yours will differ:
 
 | File | What it does most | Alondra | starlark-rust | Ratio |
 | --- | --- | --- | --- | --- |
-| `declarations` | 3,000 declarations of a resource, as in a real configuration | 6.2 ms | 20.3 ms | 3.3x |
-| `calls` | Function calls | 33.1 ms | 95.0 ms | 2.9x |
-| `nbody` | Floats | 20.1 ms | 47.3 ms | 2.4x |
-| `loop` | Integers and conditions | 60.9 ms | 137.2 ms | 2.3x |
-| `lists` | Lists and comprehensions | 14.9 ms | 32.0 ms | 2.1x |
-| `sort` | `sorted`, with and without a key | 16.6 ms | 27.3 ms | 1.6x |
-| `strings` | Formats, splits and joins | 27.5 ms | 42.5 ms | 1.5x |
-| `dicts` | Lookups and inserts | 14.9 ms | 18.1 ms | 1.2x |
+| `declarations` | 3,000 declarations of a resource, as in a real configuration | 6.2 ms | 20.6 ms | 3.3x |
+| `calls` | Function calls | 35.1 ms | 95.8 ms | 2.7x |
+| `nbody` | Floats | 20.0 ms | 47.3 ms | 2.4x |
+| `loop` | Integers and conditions | 61.0 ms | 142.6 ms | 2.3x |
+| `lists` | Lists and comprehensions | 16.9 ms | 34.4 ms | 2.0x |
+| `sort` | `sorted`, with and without a key | 16.9 ms | 27.8 ms | 1.6x |
+| `strings` | Formats, splits and joins | 24.8 ms | 44.3 ms | 1.8x |
+| `dicts` | Lookups and inserts | 15.8 ms | 18.8 ms | 1.2x |
 
 Alondra was built with `ReleaseSafe`, which keeps its checks. `bench/compare.sh` repeats the measurement and says how
 it takes each number.
 
 ## How it is tested
 
-`zig build test` runs the test files of starlark-go. [Their README](test/conformance/README.md) lists what we changed
-in them. It also runs tests of the Zig API: modules, limits, failures and calls in both directions.
+`zig build test` runs starlark-go's test files for the core language. [Their README](test/conformance/README.md) lists
+what we changed in them. It also runs tests of the Zig API: modules, limits, failures and calls in both directions.
 
 ## Contributing
 

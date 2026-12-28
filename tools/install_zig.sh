@@ -38,8 +38,8 @@ sha256_of() {
 
 name="zig-${platform}-${version}"
 mkdir -p "$install_dir"
-# ziglang.org sometimes stops in the middle of a transfer, and curl then waits with no end. So a
-# transfer slower than 100 kB/s for 20 seconds stops, and curl tries again.
+# ziglang.org sometimes stops in the middle of a transfer, and curl then waits forever. With these
+# limits, curl stops a transfer that is slower than 100 kB/s for 20 seconds, and tries again.
 curl --fail --silent --show-error --location --connect-timeout 20 \
   --speed-limit 100000 --speed-time 20 --retry 8 --retry-delay 2 --retry-all-errors \
   --output "${install_dir}/${name}.tar.xz" "https://ziglang.org/download/${version}/${name}.tar.xz"

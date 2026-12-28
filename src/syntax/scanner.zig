@@ -1,5 +1,5 @@
-//! Splits a source file into tokens. The scanner finds where a literal ends and checks nothing in it:
-//! `literal.zig` reads its value.
+//! Splits a source file into tokens. The scanner finds where a literal ends, and `literal.zig` reads and checks
+//! its value.
 const std = @import("std");
 const characters = @import("../value/characters.zig");
 const evaluator_module = @import("../run/evaluator.zig");
@@ -19,11 +19,11 @@ pub const Scanner = struct {
     /// The open parentheses, brackets and braces. Inside them a line break is only space.
     depth: u32 = 0,
     is_line_start: bool = true,
-    /// Set once the newline of the last line is given, also when the source has none.
+    /// Set after the newline of the last line, which `next` returns even when the source has none.
     is_last_line_ended: bool = true,
     indentation: [limits.indentation_max]u32 = undefined,
     indentation_len: u32 = 0,
-    /// The outdents that `next` still owes.
+    /// The outdents that `next` has yet to return.
     outdents: u32 = 0,
 
     pub fn init(evaluator: *Evaluator, source: []const u8) Scanner {

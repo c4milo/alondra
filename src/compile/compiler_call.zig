@@ -1,5 +1,5 @@
-//! Compiles the calls. The function and its arguments lie in registers in a row, where the function that is
-//! called finds its parameters.
+//! Compiles the calls. The function and its arguments lie in consecutive registers, where the called function
+//! finds its parameters.
 const std = @import("std");
 const ast = @import("../syntax/ast.zig");
 const compiler_expression = @import("compiler_expression.zig");

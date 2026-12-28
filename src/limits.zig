@@ -1,17 +1,18 @@
-//! Every limit of alondra. A program that needs less or more memory says so in `Options`; the limits here
-//! are those of the formats and of the recursion, so no input can pass them.
+//! The fixed limits of alondra. A file that passes one fails with a message. The limits that a host chooses,
+//! such as the size of the heap, are in `Options`.
 
 /// The bytes of one source file.
 pub const source_bytes_max: usize = 16 << 20;
-/// How deep expressions, blocks and functions nest in the source. The parser, the resolver, the checker
-/// and the compiler call themselves once for each level, so this also bounds the stack of the host.
+/// How deep expressions, blocks and functions nest in the source. The parser, the resolver and the compiler
+/// call themselves for each level, so this also bounds the stack of the host.
 pub const nesting_max: usize = 256;
 /// How high the tree of one expression is. Each operator of `a + b + c` adds a level, and so does each
 /// clause of a comprehension.
 pub const expression_height_max: usize = 1000;
 /// The open blocks that the scanner tracks. Each one is a level of indentation.
 pub const indentation_max: usize = nesting_max;
-/// The parameters of one function, and the named arguments of one call.
+/// The parameters of one function, the arguments that the source of one call has, and the variables that a
+/// function shares with the functions around it.
 pub const parameters_max: usize = 255;
 /// The registers of one function: its variables and the values of its unfinished expressions.
 pub const registers_max: usize = 1 << 15;

@@ -98,7 +98,7 @@ pub const handlers = struct {
 inline fn element_of(collection: Value, at: Value) ?Value {
     if (!at.is_small() or !collection.is_object()) return null;
     const items = iteration.slice_of(collection) orelse return null;
-    // A negative number becomes one that no list reaches.
+    // As an unsigned number, a negative index is larger than the length of any list.
     const position: u64 = @bitCast(at.small());
     return if (position < items.len) items[position] else null;
 }

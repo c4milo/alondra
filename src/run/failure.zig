@@ -3,7 +3,7 @@ const std = @import("std");
 const limits = @import("../limits.zig");
 
 pub const Kind = enum {
-    /// The file is no Starlark: its text, its names or its types.
+    /// The file is not valid Starlark: its syntax, or the use of a name in it.
     syntax,
     /// A statement failed, or the code called `fail`.
     evaluation,
@@ -13,7 +13,8 @@ pub const Kind = enum {
     step_limit,
 };
 
-/// A place in a file. Lines and columns count from one, and a column counts bytes.
+/// A place in a file. Lines and columns count from one, and a column counts bytes. Line zero stands for the
+/// whole file, and an empty name for a failure outside every file.
 pub const Position = struct {
     file: []const u8 = "",
     line: u32 = 0,
@@ -55,15 +56,18 @@ pub const Failure = struct {
 
     pub fn write_message(failure: *Failure, comptime template: []const u8, arguments: anytype) void {
         var writer: std.Io.Writer = .fixed(&failure.message_storage);
-        // A message that does not fit is cut, and still says what went wrong.
+        // A message that does not fit is cut.
         writer.print(template, arguments) catch {};
         failure.message_len = writer.end;
     }
 
-    /// Writes `file:line:column: message`, and then the calls.
+    /// Writes `file:line:column: message`, with the parts of the position that are known, and then the calls.
     pub fn format(failure: *const Failure, writer: *std.Io.Writer) std.Io.Writer.Error!void {
         const at = failure.position;
-        try writer.print("{s}:{d}:{d}: {s}\n", .{ at.file, at.line, at.column, failure.message() });
+        if (at.file.len > 0) try writer.print("{s}:", .{at.file});
+        if (at.line > 0) try writer.print("{d}:{d}:", .{ at.line, at.column });
+        if (at.file.len > 0) try writer.writeByte(' ');
+        try writer.print("{s}\n", .{failure.message()});
         for (failure.calls()) |call| {
             try writer.print("  {s}:{d}:{d}: in {s}\n", .{ call.position.file, call.position.line, call.position.column, call.function });
         }

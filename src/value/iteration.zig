@@ -1,5 +1,5 @@
-//! Goes through the elements of a value: for the loops, and for the built-in functions that take any
-//! iterable.
+//! Goes through the elements of a value and counts them, for loops, built-in functions and the host. An
+//! iteration locks a list, a dict or a set, so that nothing changes it meanwhile.
 const std = @import("std");
 const characters = @import("characters.zig");
 const evaluator_module = @import("../run/evaluator.zig");
@@ -37,7 +37,8 @@ inline fn iterators_of(value: Value) ?*u32 {
     return null;
 }
 
-/// The next element, or null after the last. `position` starts at zero, and only this function reads it.
+/// The next element, or null after the last. `position` starts at zero. What it counts depends on the type:
+/// elements, entries of a table, or bytes. `loop_next` in `run/dispatch_loops.zig` steps through a list itself.
 pub inline fn next(heap: *heap_module.Heap, iterable: Value, position: *u64) heap_module.Heap.Error!?Value {
     if (iterable.as(object.List)) |list| return next_of(list.slice(), position);
     return next_other(heap, iterable, position);
@@ -78,7 +79,7 @@ fn next_of_range(heap: *heap_module.Heap, range: *const object.Range, position: 
     return try integer.from_i64(heap, range.at(index));
 }
 
-/// The number of elements, or null when the value has none.
+/// What `len` returns, or null for a type without a length.
 pub fn count(value: Value) ?usize {
     return switch (value.kind()) {
         .string => value.cast(object.String).len,
@@ -93,13 +94,13 @@ pub fn count(value: Value) ?usize {
     };
 }
 
-/// The iteration of a built-in function. It holds the collection until `end`.
+/// The iteration of Zig code over a value. It locks the collection until `end`.
 pub const Iterator = struct {
     evaluator: *Evaluator,
     iterable: Value,
     position: u64 = 0,
 
-    /// `what` starts the message for a value that is no iterable.
+    /// `what` starts the message of the failure when the value is not iterable.
     pub fn init(evaluator: *Evaluator, value: Value, what: []const u8) Error!Iterator {
         if (!is_iterable(value)) return evaluator.fail("{s}: got {s}, want iterable", .{ what, value.type_name() });
         lock(value);
@@ -115,7 +116,7 @@ pub const Iterator = struct {
         unlock(iterator.iterable);
     }
 
-    /// How many elements there are in all.
+    /// The number of all the elements, before and after the position.
     pub fn len(iterator: *const Iterator) usize {
         return count(iterator.iterable).?;
     }
@@ -123,7 +124,7 @@ pub const Iterator = struct {
 
 const iteration_next = next;
 
-/// The elements of a value that has them side by side, or null.
+/// The elements of a list or a tuple, or null for another value.
 pub fn slice_of(value: Value) ?[]const Value {
     if (value.as(object.List)) |list| return list.slice();
     if (value.as(object.Tuple)) |tuple| return tuple.slice();

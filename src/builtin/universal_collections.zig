@@ -39,7 +39,10 @@ fn has_element(evaluator: *Evaluator, arguments: *const Arguments, wanted: bool)
 
 /// The elements of the iterable in a new list.
 fn collect(evaluator: *Evaluator, iterable: Value) Error!*object.List {
-    if (iteration.slice_of(iterable)) |items| return (try list_module.create(&evaluator.heap, items)).cast(object.List);
+    if (iteration.slice_of(iterable)) |items| {
+        try evaluator.spend(items.len);
+        return (try list_module.create(&evaluator.heap, items)).cast(object.List);
+    }
     var iterator: iteration.Iterator = try .init(evaluator, iterable, "list");
     defer iterator.end();
     const elements = try list_module.create_with_capacity(&evaluator.heap, iterator.len());
@@ -169,6 +172,7 @@ pub const functions = struct {
         var positions: [limits.parameters_max]u64 = @splat(0);
         if (columns.len > positions.len) return evaluator.fail("zip: more than {d} arguments", .{positions.len});
         const rows = try count_rows(evaluator, columns);
+        try evaluator.spend(rows *| columns.len);
         const made = try list_module.create_with_capacity(&evaluator.heap, rows);
         for (0..rows) |_| {
             const row = try evaluator.heap.new_tuple_buffer(columns.len);
@@ -191,7 +195,7 @@ fn count_rows(evaluator: *Evaluator, columns: []const Value) Error!usize {
     return rows;
 }
 
-/// Sorts by what the function gives for each element. It runs once for each, in their order.
+/// Sorts by the key that the function returns for each element. It calls the function once for each, in order.
 fn sort_by_key(evaluator: *Evaluator, elements: []Value, key: Value, is_reversed: bool) Error!void {
     const mark = evaluator.heap.scratch_start;
     defer evaluator.heap.release_scratch(mark);
@@ -221,6 +225,7 @@ fn find_extreme(evaluator: *Evaluator, arguments: *const Arguments, comptime ope
 
 fn find_extreme_of(evaluator: *Evaluator, name: []const u8, items: []const Value, key: Value, comptime operator: comparison.Operator) Error!Value {
     if (items.len == 0) return evaluator.fail("{s}: argument is an empty sequence", .{name});
+    try evaluator.spend(items.len);
     const has_key = key != .unbound and key != .none;
     var extreme = items[0];
     var extreme_key = if (has_key) try evaluator.call(key, &.{extreme}) else extreme;

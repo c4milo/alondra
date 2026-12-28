@@ -4,7 +4,7 @@
 //! - `zig build run-file -- <path>` runs one Starlark file.
 //! - `zig build lint` scores cognitive complexity and runs the rules of tools/lint.zig.
 //! - `zig build lint-commits` checks the commit messages that this branch adds.
-//! - `zig build hooks` makes git run .githooks/pre-push, which runs `zig build pre-push`.
+//! - `zig build hooks` makes git run .githooks/pre-push before each push.
 const std = @import("std");
 const commits = @import("build/commits.zig");
 const lint = @import("build/lint.zig");
@@ -42,7 +42,7 @@ pub fn build(b: *std.Build) void {
     });
     alondra.addImport("stdx", stdx);
 
-    // The rest is for alondra alone: a program that depends on it fetches no tool.
+    // The steps below are for work on alondra itself. A program that depends on it does not fetch the linters.
     if (b.pkg_hash.len != 0) return;
     const modules: Modules = .{ .alondra = alondra, .stdx = stdx, .target = target, .optimize = optimize };
     const test_step = b.step("test", "Run the tests, the lint and the format check");

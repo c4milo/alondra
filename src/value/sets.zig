@@ -1,4 +1,5 @@
-//! What two sets make together. The elements of the left one come first, each in its own order.
+//! The operations on sets. In a result, the elements of the left set come first, and the elements of each set
+//! keep their order.
 const evaluator_module = @import("../run/evaluator.zig");
 const iteration = @import("iteration.zig");
 const keys = @import("keys.zig");

@@ -1,15 +1,15 @@
 //! Finds what each name of a file refers to, before any of it runs. It gives each variable a register, or a
 //! global number, and lists the variables that a nested function shares with the functions around it.
 //!
-//! A name means one thing in its whole block, also before the statement that binds it. So the resolver
+//! A name means one thing in its whole block, even before the statement that binds it. So the resolver
 //! first binds all the names of a block, and then reads its code. A symbol points to its innermost binding,
-//! and each block brings back what it hid when it ends, so no lookup searches anything.
+//! and each block restores the bindings that it hid when it ends, so a lookup is one load.
 const std = @import("std");
 const ast = @import("../syntax/ast.zig");
 const evaluator_module = @import("../run/evaluator.zig");
 const failure = @import("../run/failure.zig");
 const limits = @import("../limits.zig");
-const pile_module = @import("../syntax/pile.zig");
+const stack_module = @import("../syntax/stack.zig");
 
 const Binding = ast.Binding;
 const Error = evaluator_module.Error;
@@ -25,7 +25,7 @@ const Resolver = struct {
     /// The loops around the statement, inside its function.
     loops: u32 = 0,
     /// The bindings of the open blocks, the innermost last.
-    bindings: pile_module.Pile(*Binding) = .{},
+    bindings: stack_module.Stack(*Binding) = .{},
 
     fn fail(resolver: *Resolver, position: u32, comptime format: []const u8, arguments: anytype) Error {
         return resolver.evaluator.fail_syntax(position, format, arguments);
@@ -105,7 +105,7 @@ fn bind_statements(resolver: *Resolver, mark: usize, statements: []const *Statem
     };
 }
 
-/// The variables of a comprehension are local ones, also at the top of a file.
+/// The variables of a comprehension are local, even at the top of a file.
 fn bind_target(resolver: *Resolver, mark: usize, owner: enum { statement, comprehension }, target: *const Expression) Error!void {
     switch (target.data) {
         .identifier => |identifier| _ = switch (owner) {

@@ -25,7 +25,7 @@ pub const Module = struct {
 
     pub const State = enum { compiled, running, done, failed };
 
-    /// The value of a global, or null when the file binds no such name or never came to it.
+    /// The value of a global, or null when the file does not bind the name or has not set it.
     pub fn get(module: *const Module, name: []const u8) ?Value {
         const index = module.find(name) orelse return null;
         const value = module.globals[index];
@@ -66,9 +66,10 @@ pub const Code = struct {
     /// Whether an extra positional argument goes to `*rest`, whose register follows those of the parameters.
     has_rest: bool,
     has_options: bool,
-    /// A call with exactly its positional arguments needs nothing but them.
+    /// Whether a call with exactly the positional arguments can start at once: the function has no other
+    /// parameters.
     is_simple: bool,
-    /// Whether a call of the function has not returned. No function may call itself, also through others.
+    /// Whether a call of the function has not returned. No function may call itself, directly or through others.
     is_active: bool = false,
     /// The registers from this one up to `cleared_end` can be read before the code sets them.
     cleared_start: u32,

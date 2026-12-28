@@ -1,6 +1,6 @@
 //! The syntax tree of one file. Its nodes lie in the scratch end of the heap, and end with the compilation.
 const object = @import("../value/object.zig");
-const pile_module = @import("pile.zig");
+const stack_module = @import("stack.zig");
 const token_module = @import("token.zig");
 const value_module = @import("../value/value.zig");
 
@@ -36,7 +36,7 @@ pub const Binding = struct {
     is_captured: bool = false,
     /// Whether a `load` binds the name, so that other modules cannot load it from here.
     is_loaded: bool = false,
-    /// What the binding hid. The resolver brings it back at the end of the block.
+    /// The binding that this one hides. The resolver restores it at the end of the block.
     hidden: ?*Binding = null,
 
     pub const Kind = enum { local, global, predeclared };
@@ -237,16 +237,16 @@ pub const Function = struct {
     result: ?*Expression = null,
     body: Body,
 
-    /// The rest is the resolver's work.
+    /// The resolver sets the fields from here on.
     parent: ?*Function = null,
     binding: ?*Binding = null,
     locals_len: u32 = 0,
     /// The name of each variable, by register.
-    names: pile_module.Pile(*Symbol) = .{},
+    names: stack_module.Stack(*Symbol) = .{},
     /// How many of the variables of a file are globals. They come first.
     globals_len: u32 = 0,
     /// The variables of the functions around it that this one uses, in the order of their cells.
-    captured: pile_module.Pile(*Binding) = .{},
+    captured: stack_module.Stack(*Binding) = .{},
 
     pub const Body = union(enum) { statements: []const *Statement, expression: *Expression };
 };

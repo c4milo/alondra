@@ -1,5 +1,5 @@
-//! Runs one Starlark file and prints what it prints: `zig build run-file -- <path>`. With `--times <n>` it
-//! runs the file that many times, each in an empty evaluator, and writes the shortest time.
+//! Runs one Starlark file and shows its output: `zig build run-file -- <path>`. With `--times <n>` it runs
+//! the file that many times, each in an empty evaluator, and writes the shortest time to standard error.
 const std = @import("std");
 const alondra = @import("alondra");
 const stdx = @import("stdx");
@@ -12,7 +12,8 @@ comptime {
 const source_bytes_max = 16 << 20;
 const heap_bytes = 1 << 30;
 
-/// The memory of the evaluator. A profiler such as valgrind does not serve every `mmap` of `page_allocator`.
+/// The memory of the evaluator. It is static, because a profiler such as valgrind does not serve every `mmap`
+/// of `page_allocator`.
 var memory: [heap_bytes + (16 << 20)]u8 align(16) = undefined;
 
 const Output = struct {

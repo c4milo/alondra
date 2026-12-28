@@ -1,4 +1,4 @@
-//! Runs the test files of starlark-go against alondra. `starlark_go/` holds them, with their licence.
+//! Runs the test files of starlark-go against alondra. `starlark_go/` holds them, with their license.
 const std = @import("std");
 const alondra = @import("alondra");
 const chunk_module = @import("chunk.zig");
@@ -10,13 +10,14 @@ const Expected = chunk_module.Expected;
 
 const heap_bytes = 64 << 20;
 const steps_max = 50_000_000;
-/// The parts of starlark-go that are no part of the specification.
+/// The options of starlark-go that alondra does not have. A chunk that sets one is skipped.
 const options_refused = [_][]const u8{ "while", "recursion", "loadbindsglobally" };
-/// The most errors that one chunk of the static tests expects.
+/// No chunk of `check_static` expects more errors than this.
 const errors_max = 64;
 
 const Group = enum { run, resolve, syntax };
-/// The files about syntax use names that no file defines. Such an error comes after the parser's.
+/// How some messages of the resolver start. The syntax tests use undefined names, so `check_static` ignores
+/// these errors there.
 const names_failures = [_][]const u8{ "undefined: ", "cannot reassign ", "for loop not within " };
 
 fn dialect_of(chunk: *const Chunk) alondra.Dialect {
@@ -55,7 +56,7 @@ fn check_file(file: []const u8, source: []const u8, group: Group) !void {
     try std.testing.expectEqual(@as(u32, 0), report.failed);
 }
 
-/// The chunk with empty lines before it, so that its lines have their numbers of the file.
+/// The chunk with empty lines before it, so that its lines have the same numbers as in the file.
 fn pad(chunk: *const Chunk) ![]u8 {
     const text = try std.testing.allocator.alloc(u8, chunk.line - 1 + chunk.text.len);
     @memset(text[0 .. chunk.line - 1], '\n');
@@ -86,8 +87,8 @@ fn compare(evaluator: *const alondra.Evaluator, wanted: ?Expected, report: *host
     if (!is_same) report.add(failure.position.line, "error {s} is not {s} of line {d}", .{ failure.message(), known.literal, known.line });
 }
 
-/// alondra tells the first error of a file alone. So this replaces the line of each error that it tells
-/// with `pass`, and compiles the rest again.
+/// Checks every error that the chunk expects. alondra reports only the first error of a file, so this
+/// replaces the line of that error with `pass` and evaluates the chunk again.
 fn check_static(evaluator: *alondra.Evaluator, chunk: *const Chunk, report: *host.Report, group: Group) !void {
     const text = try pad(chunk);
     defer std.testing.allocator.free(text);
@@ -135,7 +136,7 @@ fn erase_line(text: []u8, line: u32) void {
     const code = std.mem.trimStart(u8, text[start..end], " \t");
     const place = text[end - code.len .. end];
     const own = std.mem.trimEnd(u8, code[0..std.mem.findScalar(u8, code, '#').?], " ");
-    // An empty line is no part of a statement, and `pass` cannot stand in the middle of one.
+    // `pass` cannot stand inside a statement of several lines, so a line that ends in a comma becomes empty.
     const is_operand = own.len == 0 or own[own.len - 1] == ',';
     const is_header = own.len > 0 and own[own.len - 1] == ':';
     @memset(place, ' ');

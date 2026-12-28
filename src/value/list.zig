@@ -1,4 +1,5 @@
-//! Lists: how they are made and how they grow. Who changes a list asks `check_mutable` first.
+//! Lists: how they are made and how they grow. The functions here do not check that the list may change. Their
+//! caller calls `check_mutable` first.
 const std = @import("std");
 const evaluator_module = @import("../run/evaluator.zig");
 const heap_module = @import("heap.zig");
@@ -43,7 +44,7 @@ pub inline fn append(heap: *Heap, list: *List, value: Value) Heap.Error!void {
 }
 
 pub fn extend(heap: *Heap, list: *List, items: []const Value) Heap.Error!void {
-    // `items` can be the list itself, whose elements stay where they are when its block changes.
+    // `items` can be the elements of this same list. `grow` leaves the old block as it is, so they stay valid.
     if (list.len + items.len > list.capacity) try grow(heap, list, items.len);
     for (list.items[list.len..][0..items.len], items) |*slot, item| slot.* = item;
     list.len += @intCast(items.len);
@@ -54,7 +55,7 @@ fn grow(heap: *Heap, list: *List, more: usize) Heap.Error!void {
     const wanted = @max(list.len + more, @as(usize, list.capacity) * 2, capacity_first);
     if (wanted > limits.elements_max) return error.HeapFull;
     const block_end = @intFromPtr(list.items + list.capacity);
-    // A list that grows while nothing else is made stays in its place.
+    // When nothing was made after the elements, they stay in place and their block gets longer.
     if (list.capacity > 0 and heap.extend(block_end, (wanted - list.capacity) * @sizeOf(Value))) {
         list.capacity = @intCast(wanted);
         return;

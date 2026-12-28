@@ -13,7 +13,7 @@ const Evaluator = evaluator_module.Evaluator;
 const TextBuilder = text_builder.TextBuilder;
 const Value = value_module.Value;
 
-/// How the fields of one format name their positional arguments. A format uses one way alone.
+/// How the fields of one format name their positional arguments. A format cannot mix the two ways.
 const Numbering = enum { undecided, automatic, manual };
 
 const Formatter = struct {

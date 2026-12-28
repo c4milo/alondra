@@ -88,7 +88,7 @@ const Reader = struct {
         return .from_object(try reader.evaluator.intern_built(&reader.builder));
     }
 
-    /// A line of the source can end in `\r\n`, and the value has `\n` alone.
+    /// A line of the source can end in `\r\n`, but the value gets only `\n`.
     fn line_break(reader: *Reader) Error!void {
         const is_pair = reader.at + 1 < reader.content.len and reader.content[reader.at + 1] == '\n';
         try reader.builder.append_byte(if (is_pair) '\n' else '\r');

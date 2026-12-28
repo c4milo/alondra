@@ -1,5 +1,5 @@
-//! The objects of the heap. Each one starts with a `Header`, which names its kind. None of them is ever
-//! moved or freed alone: the heap ends as a whole.
+//! The objects of the heap. Each one starts with a `Header`, which names its kind. An object never moves, and
+//! only a reset of the whole heap frees it.
 const std = @import("std");
 const code_module = @import("../compile/code.zig");
 const table_module = @import("table.zig");
@@ -25,12 +25,13 @@ pub const Kind = enum(u8) {
     function,
     builtin,
     bound_method,
-    /// What `string.elems()` and its three siblings give.
+    /// What `elems`, `elem_ords`, `codepoints` and `codepoint_ords` return.
     string_view,
     structure,
     /// A value of the host program.
     native,
-    /// The variable that a nested function shares with the function around it. No expression gives one.
+    /// The variable that a nested function shares with the function around it. No expression has a cell as its
+    /// value.
     cell,
 
     pub const count = @typeInfo(Kind).@"enum".fields.len;
@@ -105,7 +106,7 @@ pub const Bytes = extern struct {
 
 pub const List = extern struct {
     header: Header = .{ .kind = .list },
-    /// The loops that read the list now. No statement may change it before they end.
+    /// The number of iterations over the list that have not ended. Until it is zero, nothing may change the list.
     iterators: u32 = 0,
     len: u32 = 0,
     capacity: u32 = 0,
@@ -161,8 +162,8 @@ pub const Range = extern struct {
     }
 };
 
-/// A function of a Starlark file. After it lie the defaults of its optional parameters, and then the
-/// variables that it shares with the functions around it.
+/// A function of a Starlark file. After it lie the defaults of its optional parameters, and then the cells of
+/// the variables that it shares with the functions around it.
 pub const Function = extern struct {
     header: Header = .{ .kind = .function },
     defaults_len: u32,
@@ -194,7 +195,7 @@ pub const Builtin = extern struct {
     name_text: [*]const u8,
     /// A `Call`. An `extern` struct cannot name the type of a Zig function.
     implementation: *const anyopaque,
-    /// What the host gave with the function.
+    /// A pointer for the host, which its function reads as `arguments.function.context`.
     context: ?*anyopaque = null,
 
     pub const object_kind: Kind = .builtin;
@@ -223,12 +224,12 @@ pub const BoundMethod = extern struct {
     pub const object_kind: Kind = .bound_method;
 };
 
-/// The elements of a string, or of a bytes value.
+/// The elements of a string or of a bytes value, which an iteration makes one at a time.
 pub const StringView = extern struct {
     header: Header = .{ .kind = .string_view },
     unit: Unit,
     is_ordinal: bool,
-    /// The number of elements. One of a string's code points can have several bytes.
+    /// The number of elements, which is not the number of bytes when they are code points.
     len: u32,
     source: Value,
 
@@ -263,8 +264,8 @@ pub const Structure = extern struct {
     }
 };
 
-/// A value of the host program, which the code of a file can only pass on, compare by identity and ask
-/// for its attributes.
+/// A value of the host program. A file can pass it on, compare it by identity, use it as a key and read its
+/// attributes.
 pub const Native = extern struct {
     header: Header = .{ .kind = .native },
     interface: *const Interface,

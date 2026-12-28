@@ -1,5 +1,5 @@
 //! The checks of the commit messages: `zig build lint-commits`, `zig build install-commit-lint`,
-//! `zig build hooks` and `zig build hook-check`. The rules are those of CLAUDE.md (Commits).
+//! `zig build hooks` and `zig build hook-check`. The rules are those of CONTRIBUTING.md (Commits).
 const std = @import("std");
 
 /// The commits that `zig build lint-commits` checks.
@@ -12,7 +12,7 @@ const hooks_directory = ".githooks";
 const pre_push_hook = hooks_directory ++ "/pre-push";
 
 /// `zig build lint-commits`. It is not in `zig build test`, because the messages are a property of
-/// the history and not of the code. It installs the linter that it ran, so the hook runs that one.
+/// the history and not of the code. It installs the linter too, so the hook runs the same one.
 pub fn add_lint(b: *std.Build, tool: *std.Build.Module) void {
     const linter = b.addExecutable(.{ .name = "commit_lint", .root_module = tool });
     const install = b.addInstallArtifact(linter, .{});
@@ -30,7 +30,7 @@ pub fn add_hooks(b: *std.Build) void {
     b.step("hooks", "Point this clone's core.hooksPath at " ++ hooks_directory).dependOn(&run.step);
 }
 
-/// `zig build hook-check`: the hook is the one of the pinned pepegrillo, byte for byte.
+/// `zig build hook-check`: the hook equals that of the pinned pepegrillo, byte for byte.
 pub fn add_hook_check(b: *std.Build, pepegrillo: *std.Build.Dependency) *std.Build.Step {
     const compare = b.addSystemCommand(&.{"cmp"});
     compare.addFileArg(pepegrillo.path("hooks/pre-push"));

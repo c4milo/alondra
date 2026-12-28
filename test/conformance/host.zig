@@ -10,7 +10,7 @@ const Evaluator = alondra.Evaluator;
 const Value = alondra.Value;
 const Builtin = alondra.object.Builtin;
 
-/// The names of `verify.star` come from the host under these names.
+/// The source of `verify.star`. `define` gives it `_verify` and `_freeze`.
 const assert_source = "verify = _verify\nfreeze = _freeze\n";
 
 const functions = [_]struct { []const u8, Builtin.Call }{
@@ -136,7 +136,7 @@ fn assert_fail(evaluator: *Evaluator, arguments: *const Arguments) Error!Value {
     return .none;
 }
 
-/// Freezes every value that exists, and not the argument alone: the heap knows no smaller part.
+/// Freezes every value that exists, because the heap cannot freeze one value.
 fn freeze(evaluator: *Evaluator, arguments: *const Arguments) Error!Value {
     try arguments.expect(evaluator, 1, 1);
     evaluator.heap.freeze();

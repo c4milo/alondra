@@ -15,7 +15,7 @@ const Value = value_module.Value;
 
 pub const Error = TextBuilder.Error;
 
-/// A collection that is written now, and the one around it. A collection inside itself becomes `...`.
+/// A collection that is being written, and the one around it. A collection inside itself becomes `...`.
 const Outer = struct {
     value: Value,
     outer: ?*const Outer,
@@ -79,7 +79,7 @@ pub fn write_whole(builder: *TextBuilder, number: f64, base: u8, case: std.fmt.C
 
 pub fn write_const(builder: *TextBuilder, number: std.math.big.int.Const, base: u8, case: std.fmt.Case) Error!void {
     if (number.eqlZero()) return builder.append_byte('0');
-    // The digits and what the conversion needs lie in the scratch end, away from the text.
+    // The text grows at the end of the objects, so the digits and the working memory are scratch.
     const heap = builder.heap;
     const mark = heap.scratch_start;
     defer heap.release_scratch(mark);
@@ -89,7 +89,8 @@ pub fn write_const(builder: *TextBuilder, number: std.math.big.int.Const, base: 
     try builder.append(digits[0..number.toString(digits, base, case, working)]);
 }
 
-/// Zig's own conversion takes three bits at a time from each limb, and a limb has 64.
+/// Zig's own conversion reads each limb in groups of three bits. It is wrong for a number of several limbs,
+/// because 64 is not a multiple of three.
 fn write_octal(builder: *TextBuilder, number: std.math.big.int.Const, digits: []u8) Error!void {
     var at = digits.len;
     for (0..number.bitCountAbs()) |bit| {
@@ -115,7 +116,7 @@ fn write_collection(builder: *TextBuilder, value: Value, outer: ?*const Outer) E
     };
     const here: Outer = .{ .value = value, .outer = outer, .depth = if (outer) |known| known.depth + 1 else 0 };
     try builder.append(open);
-    // Values that nest too deep end in the same way as one that holds itself.
+    // Values that nest too deep become `...` too.
     if (here.depth == limits.value_depth_max or is_open(value, outer)) {
         try builder.append("...");
     } else {
@@ -191,7 +192,7 @@ fn write_view(builder: *TextBuilder, view: *const object.StringView) Error!void 
     try builder.print(".{s}()", .{name});
 }
 
-/// Writes the text as a literal that gives it again.
+/// Writes the text as a Starlark literal, in quotes and with escapes.
 pub fn write_quoted(builder: *TextBuilder, text: []const u8, prefix: []const u8) Error!void {
     try builder.append(prefix);
     try builder.append_byte('"');
@@ -212,7 +213,7 @@ fn count_plain(text: []const u8) usize {
     return text.len;
 }
 
-/// Writes the character that the text starts with, and gives the number of its bytes.
+/// Writes the first character of the text, escaped if necessary, and returns the number of its bytes.
 fn write_escaped(builder: *TextBuilder, text: []const u8) Error!usize {
     const byte = text[0];
     if (byte < 0x80) {

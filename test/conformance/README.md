@@ -1,20 +1,26 @@
 # Conformance tests
 
 `starlark_go/` holds test files of [starlark-go](https://github.com/google/starlark-go), at version
-`v0.0.0-20261221180255-43101ead1d42`. `conformance.zig` splits each one at its `---` lines and runs the parts. A
-comment `### "regex"` says that its line fails with a message that matches.
+`v0.0.0-20261221180255-43101ead1d42`. `conformance.zig` splits each file at its `---` lines and runs the parts. A
+comment `### "regex"` means that its line must fail with a message that matches.
 
 ## What we changed
 
+"The specification" is that of [bazelbuild/starlark](https://github.com/bazelbuild/starlark/blob/master/spec.md).
+
 - `assert` is `verify`, because `assert` is a reserved word in the specification.
-- Where our message has other words, the comment has them.
-- Sets have no order in the specification. The files expected `set >= set` to work, and now expect it to fail.
+- Where our message has other words, the test expects ours.
+- The specification gives sets no order. The files expected `set >= set` to work, and now expect it to fail.
 - An element of a bytes value is an integer, as in the specification.
-- A range can be the key of a dict.
+- A range can be the key of a dict. `[] in {}` fails, because a list cannot be a key.
 - `x == x` is true for a list that holds itself, and `len` works for `"".codepoints()`.
-- `sorted` takes `key = None`.
-- The tests of host types that starlark-go defines in Go, `hasfields` and `fibonacci`, are gone. So is the file about
-  its `module` type.
+- `sorted` takes `key = None`, and `1 << 512` works.
+- A tab in the indentation is an error.
+- The parser stops at the first wrong parameter of a function, so some tests expect one error where they expected
+  several, or none.
+- The tests of `hasfields` and `fibonacci`, two types that starlark-go's test program defines in Go, are gone or use
+  `struct`.
+- The files about starlark-go's own modules and types, such as `json.star`, `time.star` and `module.star`, are not here.
 - The tests of a second `load` of one name, and of `load` after a use of its names, are gone. Alondra runs each `load`
   first.
 

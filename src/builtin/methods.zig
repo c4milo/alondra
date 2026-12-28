@@ -64,7 +64,7 @@ fn builtins_of(comptime group: Group) type {
     };
 }
 
-/// The method of a type by number. The places of the numbers that no name has stay null.
+/// The method of a type by the number of its name. It is null where the type has no such method.
 const table: [Kind.count][256]?*const Builtin = blk: {
     @setEvalBranchQuota(100_000);
     var made: [Kind.count][256]?*const Builtin = @splat(@splat(null));

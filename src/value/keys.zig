@@ -1,7 +1,7 @@
-//! What a dict and a set ask of their keys: a hash, and whether two of them are equal.
+//! The operations on the keys of a dict or a set: to hash, find and add them.
 //!
-//! Two equal keys have one hash, also an integer and a float, such as `1` and `1.0`. The hash has no
-//! secret and no address of a text in it, and no order depends on it, so each run does the same work.
+//! Equal keys have equal hashes, even an integer and a float, such as `1` and `1.0`. The hash has no random
+//! seed. The hash of a function is its address, but a file cannot see it: a table keeps the order of insertion.
 const std = @import("std");
 const comparison = @import("comparison.zig");
 const evaluator_module = @import("../run/evaluator.zig");
@@ -43,7 +43,7 @@ fn hash_string_first(string: *object.String) u32 {
     return hashed;
 }
 
-/// The hash of a key, or a failure when values of its type can change.
+/// The hash of a key, or a failure when its type cannot be a key.
 pub inline fn hash(evaluator: *Evaluator, key: Value) Error!u32 {
     if (key.as(object.String)) |string| return hash_string(string);
     if (key.is_small()) return mix(key.bits());
@@ -66,7 +66,7 @@ fn hash_other(evaluator: *Evaluator, key: Value, depth: usize) Error!u32 {
     };
 }
 
-/// Two ranges with the same elements are equal, so the hash reads only what tells the elements.
+/// Two ranges with the same elements are equal, so the hash reads only what decides the elements.
 fn hash_range(range: *const object.Range) u32 {
     var state = mix(@bitCast(range.len));
     if (range.len > 0) state = mix(state ^ @as(u64, @bitCast(range.start)));
@@ -135,14 +135,15 @@ pub fn put_hashed(evaluator: *Evaluator, table: *Table, hashed: u32, key: Value,
     try table.append(&evaluator.heap, hashed, key, value);
 }
 
-/// Puts every entry of another table, or of the same one, which then stays as it is.
+/// Puts every entry of another table. The other table can be this one, which then does not change.
 pub fn put_all(evaluator: *Evaluator, table: *Table, other: *const Table) Error!void {
+    try evaluator.spend(other.count);
     for (other.all()) |entry| {
         if (entry.key != .unbound) try put_hashed(evaluator, table, entry.hash, entry.key, entry.value);
     }
 }
 
-/// Adds the key when the table does not hold it, and says whether it did.
+/// Adds the key when the table does not hold it, and returns whether it was added.
 pub fn add(evaluator: *Evaluator, table: *Table, key: Value) Error!bool {
     const hashed = try hash(evaluator, key);
     if (try find(evaluator, table, hashed, key) != null) return false;

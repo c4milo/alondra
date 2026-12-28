@@ -25,7 +25,7 @@ fn other_set(evaluator: *Evaluator, arguments: *const Arguments) Error!*Set {
     return sets.from_iterable(evaluator, iterable, arguments.name());
 }
 
-/// Takes the element out, and says whether it was there.
+/// Removes the element, and returns whether it was there.
 fn take(evaluator: *Evaluator, arguments: *const Arguments) Error!bool {
     try arguments.expect(evaluator, 1, 1);
     const set = receiver(arguments);

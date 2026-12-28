@@ -1,4 +1,4 @@
-//! What `range` gives: numbers that the value computes when a file asks for them.
+//! What `range` returns: a value that holds its bounds and computes each number when a file reads it.
 const std = @import("std");
 const evaluator_module = @import("../run/evaluator.zig");
 const integer = @import("integer.zig");
@@ -27,7 +27,7 @@ fn bound(evaluator: *Evaluator, value: Value) Error!i64 {
     return integer.to_i64(value) orelse evaluator.fail("range: a bound has more than 64 bits", .{});
 }
 
-/// The distance between the bounds fits in 64 bits, and so does each sum and product of the elements.
+/// Refuses bounds whose distance does not fit in an `i64`, so that `Range.at` cannot overflow.
 fn create(evaluator: *Evaluator, start: i64, stop: i64, step: i64) Error!object.Range {
     const distance = if (step > 0) @as(i128, stop) - start else @as(i128, start) - stop;
     if (distance > std.math.maxInt(i64)) return evaluator.fail("range: the bounds are too far apart", .{});
@@ -44,7 +44,7 @@ fn count(start: i64, stop: i64, step: i64) i64 {
 /// The numbers at the positions from `from` on, `len` of them, each `stride` after the one before.
 pub fn slice(range: *const object.Range, from: i64, len: i64, stride: i64) object.Range {
     const step = range.step *| stride;
-    // One past the last position can lie outside the range, so the start is computed and not looked up.
+    // For an empty slice, `from` can be one past the last position, which `at` refuses.
     const start = if (len == 0) range.start +| from *| range.step else range.at(from);
     return .{ .start = start, .stop = start +| len *| step, .step = step, .len = len };
 }

@@ -7,7 +7,7 @@ const evaluator_module = @import("../run/evaluator.zig");
 const keys = @import("../value/keys.zig");
 const limits = @import("../limits.zig");
 const parser_statement = @import("parser_statement.zig");
-const pile_module = @import("pile.zig");
+const stack_module = @import("stack.zig");
 const scanner_module = @import("scanner.zig");
 const table_module = @import("../value/table.zig");
 const token_module = @import("token.zig");
@@ -15,7 +15,7 @@ const value_module = @import("../value/value.zig");
 
 const Error = evaluator_module.Error;
 const Evaluator = evaluator_module.Evaluator;
-const Pile = pile_module.Pile;
+const Stack = stack_module.Stack;
 const Token = token_module.Token;
 const Value = value_module.Value;
 
@@ -27,14 +27,14 @@ pub const Parser = struct {
     depth: u32 = 0,
     /// The symbol of each name, as an address. The table lies in the heap, and so do the names.
     symbols: table_module.Table = .{},
-    expressions: Pile(*ast.Expression) = .{},
-    statements: Pile(*ast.Statement) = .{},
-    entries: Pile(ast.Entry) = .{},
-    named: Pile(ast.Call.Named) = .{},
-    clauses: Pile(ast.Comprehension.Clause) = .{},
-    parameters: Pile(*ast.Parameter) = .{},
-    loads: Pile(*ast.Load) = .{},
-    load_names: Pile(ast.Load.Name) = .{},
+    expressions: Stack(*ast.Expression) = .{},
+    statements: Stack(*ast.Statement) = .{},
+    entries: Stack(ast.Entry) = .{},
+    named: Stack(ast.Call.Named) = .{},
+    clauses: Stack(ast.Comprehension.Clause) = .{},
+    parameters: Stack(*ast.Parameter) = .{},
+    loads: Stack(*ast.Load) = .{},
+    load_names: Stack(ast.Load.Name) = .{},
 
     pub fn advance(parser: *Parser) Error!void {
         parser.token = try parser.scanner.next();

@@ -60,7 +60,7 @@ pub const handlers = struct {
         evaluator.steps_left -= 1;
         const number = state[0];
         state[1] = @enumFromInt(left - 1);
-        // After the last number this can leave the range of small integers, and then nothing reads it.
+        // After the last number this word can overflow, but then nothing reads it.
         state[0] = @enumFromInt(number.bits() +% state[2].bits());
         registers[ip[0].b] = number;
         return dispatch.go(dispatch_jumps.after(ip, true), registers, constants, evaluator);

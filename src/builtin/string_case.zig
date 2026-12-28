@@ -27,7 +27,7 @@ fn is_all(evaluator: *Evaluator, arguments: *const Arguments, comptime accepts: 
     return .from_bool(iterator.text.len > 0);
 }
 
-/// Whether some character has a case, and each one that has is as `change` leaves it.
+/// Whether some character has a case, and `change` would leave each such character as it is.
 fn is_in_case(evaluator: *Evaluator, arguments: *const Arguments, comptime change: fn (u21) u21) Error!Value {
     var iterator = try iterate(evaluator, arguments);
     var is_any_cased = false;
@@ -67,7 +67,7 @@ pub fn isupper(evaluator: *Evaluator, arguments: *const Arguments) Error!Value {
     return is_in_case(evaluator, arguments, letters.to_upper);
 }
 
-/// Whether each word starts with a capital, and has no other one.
+/// Whether each word starts with a capital and has no other capital.
 pub fn istitle(evaluator: *Evaluator, arguments: *const Arguments) Error!Value {
     var iterator = try iterate(evaluator, arguments);
     var is_any_cased = false;

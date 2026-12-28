@@ -18,7 +18,7 @@ body:
     id: actual
     attributes:
       label: What happened
-      description: What you expected, and what happened. Another interpreter that gives your answer helps most.
+      description: What you expected, and what happened. If another Starlark interpreter does what you expect, name it.
     validations:
       required: true
   - type: input

@@ -69,7 +69,7 @@ pub const handlers = struct {
     }
 };
 
-/// The variable that the running function shares with one around it.
+/// The cell of a variable that the running function shares with a function around it.
 inline fn captured_cell(ip: [*]const Instruction, registers: [*]Value) Value {
     return (registers - 1)[0].cast(object.Function).captured()[ip[0].b];
 }

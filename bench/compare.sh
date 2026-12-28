@@ -4,9 +4,9 @@
 #
 # Usage: bench/compare.sh [<script> ...], such as `bench/compare.sh loop sort`
 #
-# Each round runs both programs one after the other, so a change of the machine's speed meets both. A
-# program parses and runs the file 5 times and keeps its shortest time. The table shows the median of 5
-# rounds. It needs zig, and cargo with access to crates.io.
+# Each round runs both programs one after the other, so a change in the machine's speed affects both. A
+# program parses and runs the file 5 times and reports its shortest time. The table shows the median of
+# 5 rounds. The script needs zig, and cargo with access to crates.io.
 
 set -euo pipefail
 

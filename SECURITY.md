@@ -6,7 +6,7 @@ Use GitHub's private vulnerability reports: [open a report](https://github.com/c
 It stays private between you and the maintainer. Do not open a public issue or a pull request for a
 vulnerability.
 
-Say which version you use, what an attacker can do, and how to repeat it.
+Say which commit you use, what an attacker can do, and how to reproduce it.
 
 ## What to expect
 
@@ -29,6 +29,6 @@ The library in `src/`. For example:
 ## Out of scope
 
 - `bench/`, `test/`, `tools/` and `examples/`, which are not part of the package.
-- A step that takes long because the host gave a large heap, such as the sort of a very long list. The time of one step
-  grows with the heap, and the host chooses its size.
-- A function of the host. What it does with its arguments is up to the host.
+- One operation that takes long because the host gave a large heap, such as the sort of a very long list. `steps_max`
+  does not count all the work inside such an operation. Its time grows with the heap, whose size the host chooses.
+- What a function of the host does with its arguments.

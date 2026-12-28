@@ -16,27 +16,37 @@ const code = @import("compile/code.zig");
 const evaluator = @import("run/evaluator.zig");
 const failure = @import("run/failure.zig");
 
+/// One interpreter with its memory. A program starts here.
 pub const Evaluator = evaluator.Evaluator;
 pub const Error = evaluator.Error;
 pub const Options = evaluator.Options;
 pub const Dialect = evaluator.Dialect;
 pub const Loader = evaluator.Loader;
 pub const Printer = evaluator.Printer;
+/// A file that has run. `get` returns the value of a global variable.
 pub const Module = code.Module;
 pub const Failure = failure.Failure;
 pub const Position = failure.Position;
+/// What a function of the host gets from its caller. `bind` and `expect` check it.
 pub const Arguments = arguments.Arguments;
 
-/// The values of Starlark: one word, and the objects that it can point to.
+/// A Starlark value: one word, which holds a small integer, a constant, or a pointer to an object.
 pub const Value = @import("value/value.zig").Value;
+/// The types of the objects. A host makes its own functions with `Builtin`, and its own values with `Native`.
 pub const object = @import("value/object.zig");
+/// Makes and reads integers of any size, such as with `from_i64` and `to_i64`.
 pub const integer = @import("value/integer.zig");
+/// Makes and changes lists.
 pub const list = @import("value/list.zig");
+/// Finds, adds and changes the entries of a dict or a set, through its `table`.
 pub const keys = @import("value/keys.zig");
-/// `struct`, for a host that wants to give it to its files.
+/// The function `struct`, for `Evaluator.define`.
 pub const struct_constructor = @import("builtin/structures.zig").constructor;
+/// Makes a struct from Zig.
 pub const create_struct = @import("builtin/structures.zig").create;
+/// Goes through the elements of a list, a dict or another iterable value.
 pub const Iterator = @import("value/iteration.zig").Iterator;
+/// The memory of the values, `Evaluator.heap`. It makes strings, tuples, floats and other objects.
 pub const Heap = @import("value/heap.zig").Heap;
 pub const limits = @import("limits.zig");
 
@@ -48,7 +58,7 @@ test {
     _ = @import("syntax/scanner.zig");
     _ = @import("syntax/parser.zig");
     _ = @import("syntax/literal.zig");
-    _ = @import("syntax/pile.zig");
+    _ = @import("syntax/stack.zig");
     _ = @import("value/characters.zig");
     _ = @import("value/float_text.zig");
     _ = @import("value/letters.zig");

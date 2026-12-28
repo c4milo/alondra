@@ -36,7 +36,7 @@ const Parts = struct {
         return .from_object(parts.list);
     }
 
-    /// The parts came from the end of the text.
+    /// Puts the parts in the order of the text, after a method that cut from its end.
     fn finish_reversed(parts: Parts) Value {
         std.mem.reverse(Value, parts.list.slice());
         return .from_object(parts.list);
@@ -56,8 +56,8 @@ fn read_options(evaluator: *Evaluator, arguments: *const Arguments) Error!Option
     const separator = arguments.optional(0) orelse return options;
     if (separator == .none) return options;
     const string = separator.as(object.String) orelse
-        return evaluator.fail("split: got {s} for separator, want string", .{separator.type_name()});
-    if (string.len == 0) return evaluator.fail("split: empty separator", .{});
+        return evaluator.fail("{s}: got {s} for separator, want string", .{ arguments.name(), separator.type_name() });
+    if (string.len == 0) return evaluator.fail("{s}: empty separator", .{arguments.name()});
     options.separator = string.text();
     return options;
 }

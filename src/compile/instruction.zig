@@ -89,7 +89,7 @@ pub const Operation = enum(u8) {
     // Loops. A loop has `loop_registers` registers from a on.
     /// Starts to iterate over b, and goes to c, its `loop_next`.
     loop_begin,
-    /// b = the next element, and goes to c. After the last one it goes on.
+    /// b = the next element, and goes to c. After the last element, the next instruction runs.
     loop_next,
     /// Lets the collection change again.
     loop_end,
@@ -130,6 +130,7 @@ pub const Operation = enum(u8) {
     call_shape,
     /// As `call`, but b holds a receiver, and the next word names its method.
     call_method,
+    /// As `call_method`, with a `CallShape` in the word after the name.
     call_method_shape,
     /// a = len(b)
     length,
@@ -139,7 +140,8 @@ pub const Operation = enum(u8) {
     return_none,
 };
 
-/// An iterable, a position and a limit.
+/// The state of a loop: for a collection its value and a position, and for `range` the next number, the count
+/// of numbers left and the step.
 pub const loop_registers = 3;
 
 pub const Instruction = packed struct(u64) {
@@ -158,7 +160,7 @@ pub const Instruction = packed struct(u64) {
     }
 };
 
-/// The second word of a call with more than positional arguments. After the positional ones lie the values of
+/// The last word of a call with more than positional arguments. After the positional ones lie the values of
 /// the named ones, and then `*rest` and `**options`.
 pub const CallShape = packed struct(u64) {
     /// The constant that holds the names of the named arguments, as a tuple.
@@ -169,7 +171,7 @@ pub const CallShape = packed struct(u64) {
     padding: u14 = 0,
 };
 
-/// The second word of a `call_method`.
+/// The second word of a `call_method` or a `call_method_shape`.
 pub const MethodName = packed struct(u64) {
     /// The constant that holds the name.
     name: u32,
@@ -178,6 +180,7 @@ pub const MethodName = packed struct(u64) {
     padding: u24 = 0,
 };
 
+/// The number for a name that no built-in type has as a method.
 pub const unknown_method: u8 = 255;
 
 comptime {

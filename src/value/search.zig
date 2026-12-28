@@ -1,5 +1,5 @@
-//! Finds a text in another one. The work of a search can grow with the product of both lengths, so a search
-//! for a long text counts steps, and `steps_max` bounds it.
+//! Finds a text in another one. The time of a search can grow with the product of both lengths, so a search for
+//! a long text counts steps, and `steps_max` bounds it.
 const std = @import("std");
 const evaluator_module = @import("../run/evaluator.zig");
 
@@ -44,7 +44,7 @@ pub fn count(evaluator: *Evaluator, text: []const u8, wanted: []const u8) Error!
 }
 
 inline fn is_at(evaluator: *Evaluator, text: []const u8, start: usize, wanted: []const u8) Error!bool {
-    // The last byte settles most of the places without a call.
+    // At most places the last byte differs, and then no call is necessary.
     if (text[start + wanted.len - 1] != wanted[wanted.len - 1]) return false;
     try evaluator.spend(wanted.len / step_bytes);
     return std.mem.eql(u8, text[start..][0..wanted.len], wanted);

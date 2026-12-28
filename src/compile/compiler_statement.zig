@@ -22,7 +22,7 @@ fn compile_statement(compiler: *Compiler, statement: *const ast.Statement) Error
     const mark = compiler.top;
     defer compiler.release(mark);
     switch (statement.data) {
-        // The value of a constant statement, such as the text that describes a function, has no use.
+        // A constant as a statement, such as a docstring, has no effect.
         .expression => |expression| if (compiler_expression.constant_value(expression) == null) {
             _ = try compiler_expression.compile(compiler, expression);
         },
@@ -98,7 +98,7 @@ fn compile_assignment(compiler: *Compiler, assignment: ast.Assign) Error!void {
     try assign(compiler, target, try compiler_expression.compile(compiler, value));
 }
 
-/// The register where the value of the variable is made: its own one, or a new one when it lives in a cell.
+/// The register where the value of the variable is made: its own, or a new one when it lives in a cell.
 fn target_register(compiler: *Compiler, position: u32, binding: *const ast.Binding) Error!u16 {
     return if (compiler_expression.is_register(compiler, binding)) @intCast(binding.index) else compiler.reserve(position, 1);
 }
@@ -159,7 +159,7 @@ pub fn assign(compiler: *Compiler, target: *const Expression, register: u16) Err
     }
 }
 
-/// `target ∘= value`. The parts of the target are read once.
+/// `target ∘= value`. The parts of the target are evaluated only once.
 fn compile_augment(compiler: *Compiler, position: u32, augment: ast.Augment) Error!void {
     const target = augment.target;
     switch (target.data) {

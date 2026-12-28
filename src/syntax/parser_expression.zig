@@ -44,7 +44,7 @@ fn ends_tuple(kind: Kind) bool {
     };
 }
 
-/// A whole expression with no bare comma, also a conditional or a lambda.
+/// A whole expression with no bare comma, including a conditional or a lambda.
 pub fn parse_test(parser: *Parser) Error!*Expression {
     try parser.enter();
     defer parser.leave();
@@ -128,7 +128,7 @@ fn parse_binary(parser: *Parser, minimum: u8) Error!*Expression {
     try parser.enter();
     defer parser.leave();
     var left = if (parser.is_at(.keyword_not) and minimum <= not_precedence) try parse_not(parser) else try parse_unary(parser);
-    // The operator of the last comparison, which none may follow.
+    // The operator of the last comparison, which no other comparison may follow.
     var compared: ?ast.Operator = null;
     while (binary_level(parser.token.kind)) |level| {
         if (level.precedence < minimum) break;
@@ -158,7 +158,8 @@ fn binary_operator(parser: *Parser, operator: Level.Operator) Error!?ast.Operato
     }
 }
 
-/// The last comparison after `next`, which may not follow another one: `a < b < c` is no Starlark.
+/// The last comparison after the operator `next`, or null. It fails when `next` is a second comparison, because
+/// `a < b < c` is not valid Starlark.
 fn check_chain(parser: *Parser, position: u32, compared: ?ast.Operator, next: ?ast.Operator) Error!?ast.Operator {
     const operator = next orelse return null;
     if (!operator.is_comparison()) return compared;

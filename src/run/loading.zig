@@ -20,13 +20,15 @@ const Value = value_module.Value;
 
 /// Runs a file, after the modules that it loads. Its values are frozen when it ends.
 pub fn run(evaluator: *Evaluator, name: []const u8, source: []const u8) Error!*Module {
-    if (evaluator.load_depth == limits.load_depth_max) return evaluator.fail("the modules load each other more than {d} deep", .{limits.load_depth_max});
+    if (evaluator.load_depth == limits.load_depth_max) {
+        return fail_in(evaluator, name, evaluator.fail("the modules load each other more than {d} deep", .{limits.load_depth_max}));
+    }
     evaluator.load_depth += 1;
     defer evaluator.load_depth -= 1;
-    const module = try compile(evaluator, name, source);
+    const module = compile(evaluator, name, source) catch |err| return fail_in(evaluator, name, err);
     try evaluator.modules.put_string(&evaluator.heap, try evaluator.intern(module.name), .from_object(module));
     errdefer module.state = .failed;
-    // Everything runs before this file does, so no value of it exists while another module freezes.
+    // The modules that it loads run first. So no value of this file exists when one of them freezes the heap.
     for (module.loads) |import| _ = try load(evaluator, module, import);
     module.state = .running;
     try run_code(evaluator, module);
@@ -35,12 +37,19 @@ pub fn run(evaluator: *Evaluator, name: []const u8, source: []const u8) Error!*M
     return module;
 }
 
+/// Names the file in a failure that has no place in it, such as a heap that the compiler filled.
+fn fail_in(evaluator: *Evaluator, name: []const u8, err: Error) Error {
+    const failed = evaluator.explain(err);
+    if (evaluator.failure.position.line == 0) evaluator.failure.position.file = name;
+    return failed;
+}
+
 fn find_module(evaluator: *const Evaluator, name: *object.String) ?*Module {
     const position = evaluator.modules.find_text(keys.hash_string(name), name.text()) orelse return null;
     return @ptrFromInt(evaluator.modules.entries[position].value.bits());
 }
 
-/// The source of the file must live as long as the evaluator.
+/// The source of the file must stay valid until `reset` or `deinit`.
 fn compile(evaluator: *Evaluator, name: []const u8, source: []const u8) Error!*Module {
     const heap = &evaluator.heap;
     const module: *Module = @ptrCast(try heap.allocate(@sizeOf(Module)));
@@ -87,7 +96,7 @@ fn list_exported(evaluator: *Evaluator, module: *const Module) Error![]const boo
     return is_exported;
 }
 
-/// The value that a `load` names, from a module that has run or that runs now.
+/// The value that a `load` names, from a module that has already run or that this call runs.
 fn load(evaluator: *Evaluator, importer: *const Module, import: code_module.Import) Error!Value {
     const module = try find_or_run(evaluator, importer, import);
     const index = module.find(import.original.text());
@@ -133,7 +142,7 @@ fn run_code(evaluator: *Evaluator, module: *Module) Error!void {
     const code = module.code;
     const function = (try function_call.create(evaluator, code, &.{})).cast(object.Function);
     const stack_top = evaluator.stack_top;
-    // The built-in functions that the file calls move it.
+    // The built-in functions that the file calls move `stack_top`.
     defer evaluator.stack_top = stack_top;
     const base = stack_top + 1;
     try function_call.prepare(evaluator, function, .{ .positional = &.{} }, base);
@@ -142,7 +151,7 @@ fn run_code(evaluator: *Evaluator, module: *Module) Error!void {
     const globals = base[0..module.global_names.len];
     for (module.loads) |import| base[import.index] = try load(evaluator, module, import);
     const kept = try evaluator.heap.allocate_array(Value, globals.len);
-    // Also after a failure, because a function of the file can outlive it.
+    // This runs after a failure too, because a function of the file can outlive the failed run.
     defer {
         @memcpy(kept, globals);
         module.globals = kept.ptr;

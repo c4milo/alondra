@@ -1,5 +1,4 @@
-//! Integers of any size. One of up to 63 bits is in the value itself, and a longer one is an object. An
-//! integer has one form alone: what fits in the value is never an object.
+//! Integers of any size. An integer of up to 63 bits is in the value itself, and only a longer one is an object.
 //!
 //! The fast paths for two small integers are in `run/`. The functions here take every integer.
 const std = @import("std");
@@ -58,8 +57,8 @@ pub fn to_i64(value: Value) ?i64 {
     return integer.to_const().toInt(i64) catch null;
 }
 
-/// Room for a result of up to `len` limbs. The result takes the place in the heap that it needs, and
-/// `finish` gives back the rest.
+/// Room for a result of up to `len` limbs at the end of the heap. `finish` gives back what the result does not
+/// need.
 const Result = struct {
     integer: *object.Integer,
     mutable: Mutable,
@@ -121,8 +120,8 @@ pub fn base_of_prefix(letter: u8) ?u8 {
     };
 }
 
-/// Zig 0.16 leaves limbs of the result unwritten when one operand is negative and longer than the other,
-/// unless the result starts as the longer one.
+/// Zig 0.16's `bitOr` leaves limbs of the result unwritten when one operand is negative and longer than the
+/// other. So the result starts as a copy of the longer operand.
 fn bit_or(result: *Mutable, a: Const, b: Const) void {
     const longer, const shorter = if (a.limbs.len >= b.limbs.len) .{ a, b } else .{ b, a };
     result.copy(longer);
@@ -231,7 +230,7 @@ pub fn from_f64_truncated(evaluator: *Evaluator, number: f64) Error!Value {
     return result.finish(evaluator);
 }
 
-/// The order of an integer and a float that is no NaN. It is exact: neither of them is rounded.
+/// The order of an integer and a float that is not NaN. It is exact: neither of them is rounded.
 pub fn order_f64(value: Value, number: f64) std.math.Order {
     std.debug.assert(!std.math.isNan(number));
     if (std.math.isInf(number)) return if (number > 0) .lt else .gt;

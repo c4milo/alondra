@@ -28,7 +28,8 @@ const Position = failure_module.Position;
 const String = object.String;
 const Value = value_module.Value;
 
-/// `Failed` says that `Evaluator.failure` tells what went wrong.
+/// After `Failed`, `Evaluator.failure` tells what went wrong. After `HeapFull`, the heap has no more room, and
+/// `failure` does not describe that. `evaluate` and `call` return `Failed` for a full heap too.
 pub const Error = error{ Failed, HeapFull };
 
 pub const nearest = spelling.nearest;
@@ -47,7 +48,7 @@ pub const Dialect = struct {
 /// Gives the source of the modules that `load` names.
 pub const Loader = struct {
     context: ?*anyopaque = null,
-    /// The source must live as long as the evaluator. Null says that there is no such module.
+    /// The source must stay valid until `reset` or `deinit`. Null says that there is no such module.
     find: *const fn (context: ?*anyopaque, name: []const u8) ?[]const u8,
 };
 
@@ -58,10 +59,12 @@ pub const Printer = struct {
 };
 
 pub const Options = struct {
-    /// The bytes of all the values that the files make. Nothing is freed before `deinit` or `reset`.
+    /// The size of the heap, which holds the values, the compiled code and the working memory of the compiler.
+    /// No value is freed before `reset` or `deinit`.
     heap_bytes: usize = 256 << 20,
-    /// The steps of one run, or null for no limit. A step is a call, a turn of a loop, or an element that a
-    /// built-in function or a comparison reads.
+    /// The steps that all the files and calls can take together until `reset`, or null for no limit. A step is a
+    /// call of a Starlark function, a turn of a loop, or an element that a comparison or a built-in function
+    /// reads.
     steps_max: ?u64 = null,
     dialect: Dialect = .{},
     loader: ?Loader = null,
@@ -69,7 +72,8 @@ pub const Options = struct {
     features: stdx.platform.CpuFeatures = .target(),
 };
 
-/// A call of a Starlark function that has not returned, with what its caller needs then.
+/// A call of a Starlark function that has not returned. `code` is that of the function. The other fields are the
+/// state of its caller, which the return restores.
 pub const Frame = struct {
     code: *Code,
     ip: [*]const dispatch.Instruction,
@@ -83,12 +87,13 @@ pub const Evaluator = struct {
     heap: Heap,
     /// The globals of the function that runs.
     globals: [*]Value,
-    /// The innermost call. The first frame is of no call.
+    /// The innermost call. `frames[0]` belongs to no call.
     frame: [*]Frame,
     steps_left: u64,
     /// Where the free registers start, while a built-in function runs.
     stack_top: [*]Value,
-    /// The instruction and the registers of the function that failed.
+    /// The instruction and the registers of the function that failed. Without tail calls, they are the state
+    /// between two instructions too.
     ip: [*]const dispatch.Instruction = undefined,
     registers: [*]Value = undefined,
     constants: [*]const Value = undefined,
@@ -96,7 +101,7 @@ pub const Evaluator = struct {
     options: Options,
     stack: []Value,
     frames: []Frame,
-    /// Every name and every short text of a source, so that each has one object.
+    /// Every name and every string literal of the sources, so that each text has one object.
     interned: table_module.Table = .{},
     defined: table_module.Table = .{},
     modules: table_module.Table = .{},
@@ -106,7 +111,7 @@ pub const Evaluator = struct {
     compiled: ?*const Module = null,
     failure: Failure = .{},
 
-    /// The memory of the heap has its alignment, and a size that is a multiple of it.
+    /// The unit in which the heap is allocated. It gives the memory the alignment that the heap needs.
     const HeapBlock = extern struct { bytes: [Heap.block_alignment]u8 align(Heap.block_alignment) };
 
     /// `Allocator.alloc` writes each byte in the safe modes, so it would touch every page. This does not.
@@ -144,7 +149,8 @@ pub const Evaluator = struct {
         evaluator.* = undefined;
     }
 
-    /// Forgets every module, name and value, and keeps the memory.
+    /// Forgets every module, value and name of `define`, and starts the count of steps again. It keeps the
+    /// memory, so `define` the names again before the next file.
     pub fn reset(evaluator: *Evaluator) void {
         evaluator.heap.reset();
         evaluator.interned = .{};
@@ -173,6 +179,7 @@ pub const Evaluator = struct {
 
     // Texts.
 
+    /// The one string object with this text, which it makes the first time.
     pub fn intern(evaluator: *Evaluator, text: []const u8) Heap.Error!*String {
         return evaluator.intern_hashed(text, keys.hash_text(text));
     }
@@ -185,7 +192,7 @@ pub const Evaluator = struct {
         return string;
     }
 
-    /// The one object with the text of the builder, which it ends.
+    /// Finishes the builder, and returns the one object with its text.
     pub fn intern_built(evaluator: *Evaluator, builder: *text_builder.TextBuilder) Heap.Error!*String {
         const text = builder.written();
         const hash = keys.hash_text(text);
@@ -198,6 +205,7 @@ pub const Evaluator = struct {
 
     // Failures.
 
+    /// Sets `failure` to this message and returns the error. A function of the host fails with it.
     pub fn fail(evaluator: *Evaluator, comptime format: []const u8, arguments: anytype) Error {
         @branchHint(.cold);
         evaluator.failure = .{};
@@ -213,7 +221,7 @@ pub const Evaluator = struct {
         return evaluator.fail("{s}{s}{s}", .{ before, builder.written(), after });
     }
 
-    /// The file is no Starlark at this offset of its source.
+    /// The file is not valid Starlark at this offset of its source.
     pub fn fail_syntax(evaluator: *Evaluator, at: u32, comptime format: []const u8, arguments: anytype) Error {
         @branchHint(.cold);
         evaluator.failure = .{ .kind = .syntax, .position = .find(evaluator.file_name(), evaluator.source(), at) };
@@ -227,10 +235,10 @@ pub const Evaluator = struct {
         evaluator.steps_left -= steps;
     }
 
-    /// The run has used all its steps.
+    /// The failure for a run that has used all its steps.
     pub fn fail_steps(evaluator: *Evaluator) Error {
         evaluator.failure = .{ .kind = .step_limit };
-        evaluator.failure.write_message("the run took more than {d} steps", .{evaluator.options.steps_max.?});
+        evaluator.failure.write_message("the limit of {d} steps was reached", .{evaluator.options.steps_max.?});
         return error.Failed;
     }
 
@@ -268,7 +276,7 @@ pub const Evaluator = struct {
                 failure.calls_storage[failure.calls_len] = .{ .function = code.name.text(), .position = position };
                 failure.calls_len += 1;
             }
-            // The next one out waits after its call.
+            // The `ip` of the caller is the instruction after its call.
             ip = frame[0].ip - 1;
             registers = frame[0].registers;
         }
@@ -282,7 +290,7 @@ pub const Evaluator = struct {
         }
     }
 
-    /// Runs a file. The source must live as long as the evaluator. After an error, `failure` tells what
+    /// Runs a file. The source must stay valid until `reset` or `deinit`. After an error, `failure` tells what
     /// went wrong. A function of the host cannot call it while a file runs.
     pub fn evaluate(evaluator: *Evaluator, name: []const u8, text: []const u8) error{Failed}!*Module {
         // The end of a file freezes every value, so another file must not run meanwhile.
@@ -293,8 +301,8 @@ pub const Evaluator = struct {
     }
 
     /// Calls any function with values, from the host or from a built-in function.
-    pub fn call(evaluator: *Evaluator, function: Value, arguments: []const Value) Error!Value {
-        return function_call.call_value(evaluator, function, .{ .positional = arguments });
+    pub fn call(evaluator: *Evaluator, function: Value, arguments: []const Value) error{Failed}!Value {
+        return function_call.call_value(evaluator, function, .{ .positional = arguments }) catch |err| evaluator.explain(err);
     }
 
     // What a host can ask of values.
@@ -318,7 +326,7 @@ pub const Evaluator = struct {
         return comparison.contains(evaluator, container, item);
     }
 
-    /// The text that `repr` gives.
+    /// The text that `repr` returns.
     pub fn representation_of(evaluator: *Evaluator, value: Value) Heap.Error![]const u8 {
         var builder: text_builder.TextBuilder = .init(&evaluator.heap);
         try representation.write(&builder, value);

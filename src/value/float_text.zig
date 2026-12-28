@@ -1,5 +1,5 @@
-//! Floats as text. `g` gives the shortest digits that read back as the same float, and always shows that
-//! the number is a float: with a point or with an exponent.
+//! Floats as text. The conversion `g`, which `str` uses, writes the shortest digits that read back as the same
+//! float. Its text always has a point or an exponent, so that it differs from an integer.
 const std = @import("std");
 const decimal = @import("decimal.zig");
 const representation = @import("representation.zig");
@@ -11,7 +11,7 @@ const Error = TextBuilder.Error;
 /// The digits after the point that `%e` and `%f` write.
 const precision = 6;
 const scale = std.math.pow(u64, 10, precision);
-/// From here on, each float is a whole number.
+/// Each float from here up is a whole number.
 const whole_min = 1 << 53;
 /// An `e` form has up to 17 digits, a sign, a point and an exponent.
 const scientific_bytes_max = 40;

@@ -220,7 +220,7 @@ fn refuse_name(evaluator: *Evaluator, code: *const Code, given: Given, name: *co
 
 fn find_parameter(code: *const Code, name: *const object.String) ?usize {
     const names = code.local_names[0..code.parameters_len];
-    // The names of one source are one object each, so mostly the addresses settle it.
+    // Equal names of the sources are one object, so in most calls it is enough to compare addresses.
     for (names, 0..) |known, index| {
         if (known == name) return index;
     }

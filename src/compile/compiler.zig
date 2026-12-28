@@ -10,17 +10,18 @@ const evaluator_module = @import("../run/evaluator.zig");
 const instruction_module = @import("instruction.zig");
 const limits = @import("../limits.zig");
 const object = @import("../value/object.zig");
-const pile_module = @import("../syntax/pile.zig");
+const stack_module = @import("../syntax/stack.zig");
 const value_module = @import("../value/value.zig");
 
 const Error = evaluator_module.Error;
 const Evaluator = evaluator_module.Evaluator;
 const Instruction = instruction_module.Instruction;
 const Operation = instruction_module.Operation;
-const Pile = pile_module.Pile;
+const Stack = stack_module.Stack;
 const Value = value_module.Value;
 
-/// The jumps to a place that the compiler has not reached. Each one holds the number of the one before.
+/// The jumps to a place that the compiler has not reached, as a linked list. Until `land` sets its target, the
+/// operand `c` of each jump holds the index of the jump before it.
 pub const Jumps = struct {
     last: u24 = none,
 
@@ -32,7 +33,7 @@ pub const Loop = struct {
     outer: ?*Loop,
     breaks: Jumps = .{},
     continues: Jumps = .{},
-    /// The register of its collection when that must be let go, or null for a loop over `range`.
+    /// The register of the collection that the loop locks, or null for a loop over `range`.
     held: ?u16,
 };
 
@@ -40,18 +41,18 @@ pub const Compiler = struct {
     evaluator: *Evaluator,
     module: *code_module.Module,
     function: *const ast.Function,
-    instructions: Pile(Instruction) = .{},
-    positions: Pile(u32) = .{},
-    constants: Pile(Value) = .{},
-    children: Pile(*code_module.Code) = .{},
-    held_loops: Pile(code_module.Code.HeldLoop) = .{},
+    instructions: Stack(Instruction) = .{},
+    positions: Stack(u32) = .{},
+    constants: Stack(Value) = .{},
+    children: Stack(*code_module.Code) = .{},
+    held_loops: Stack(code_module.Code.HeldLoop) = .{},
     /// The place in `constants` of the last constant with each hash. It saves most repeats.
     recent: [256]u32 = @splat(0),
     /// The first register above the unfinished expressions.
     top: u32,
     registers_len: u32,
     loop: ?*Loop = null,
-    /// The variables that surely have a value here, one bit for each.
+    /// The variables that certainly have a value here, one bit for each.
     assigned: []u64,
     /// Whether the run can come here at all.
     is_reachable: bool = true,
@@ -125,7 +126,7 @@ pub const Compiler = struct {
 
     // Registers.
 
-    /// `count` registers in a row, above the unfinished expressions.
+    /// `count` consecutive registers, above the unfinished expressions.
     pub fn reserve(compiler: *Compiler, position: u32, count: usize) Error!u16 {
         const first = compiler.top;
         if (first + count > limits.registers_max) return compiler.fail(position, "the function needs more than {d} registers", .{limits.registers_max});
@@ -143,7 +144,8 @@ pub const Compiler = struct {
     // Constants.
 
     pub fn constant(compiler: *Compiler, position: u32, value: Value) Error!u24 {
-        // An address must not decide which repeats stay, because each run uses the same bytes of the heap.
+        // An address must not decide which constants repeat, because each run must use as much of the heap as
+        // the last one.
         const word = if (value.as(object.String)) |string| string.hash else if (value.is_object()) 0 else value.bits();
         const hash: u8 = @truncate((word *% 0x9e3779b97f4a7c15) >> 56);
         const near = compiler.recent[hash];

@@ -14,7 +14,7 @@ fn opens_class(before: []const u8) bool {
     return at == 0 or before[at - 1] != '\\';
 }
 
-/// Go reads a bracket or a brace that closes nothing as itself. stdx refuses it, so this escapes it.
+/// Go reads an unmatched bracket or brace as a literal character. stdx refuses it, so this escapes it.
 fn escape(pattern: []const u8, buffer: *[pattern_bytes_max]u8) []const u8 {
     var len: usize = 0;
     var i: usize = 0;

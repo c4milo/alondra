@@ -11,7 +11,7 @@ pub const Nearest = struct {
     found: ?[]const u8 = null,
 
     pub fn init(wrong: []const u8) Nearest {
-        // At most a third of the letters may differ.
+        // At most a third of the letters, rounded up, may differ.
         return .{ .wrong = wrong, .distance = (wrong.len + 2) / 3 + 1 };
     }
 
@@ -30,7 +30,7 @@ pub fn nearest(wrong: []const u8, names: []const []const u8) ?[]const u8 {
     return near.found;
 }
 
-/// The Levenshtein distance, where a letter of the other case is no edit.
+/// The Levenshtein distance, where a change of case does not count as an edit.
 fn count_edits(left: []const u8, right: []const u8) usize {
     var row: [name_bytes_max + 1]usize = undefined;
     for (row[0 .. right.len + 1], 0..) |*cell, i| cell.* = i;

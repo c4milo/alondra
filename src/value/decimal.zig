@@ -11,7 +11,8 @@ pub const Rounded = struct {
     digits: u64,
     exponent: i32,
 
-    /// Rounds to the nearest, and to even at a tie. `estimate` is the exponent of the number, or one off.
+    /// Rounds to the nearest, and to even at a tie. `estimate` differs from the exponent of the number by at
+    /// most one.
     pub fn round(number: f64, estimate: i32) Rounded {
         std.debug.assert(number > 0 and std.math.isFinite(number));
         for ([_]i32{ estimate, estimate - 1, estimate + 1 }) |exponent| {
@@ -88,7 +89,8 @@ const Wide = struct {
         wide.divide(@as(u64, 1) << @intCast(count % 32));
     }
 
-    /// A number with one digit too many can still need two words, and the caller only asks whether it is large.
+    /// The number, or the largest `u64` when it needs more than one word. The caller refuses both that and a
+    /// number with one digit too many.
     fn low(wide: *const Wide) u64 {
         for (wide.words[1..]) |word| {
             if (word != 0) return std.math.maxInt(u64);

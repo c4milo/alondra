@@ -1,4 +1,4 @@
-//! The handlers of the jumps, also of those that compare two values first.
+//! The handlers of the jumps, including those that compare two values first.
 const std = @import("std");
 const comparison = @import("../value/comparison.zig");
 const dispatch = @import("dispatch.zig");
