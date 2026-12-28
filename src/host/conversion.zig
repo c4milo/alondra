@@ -3,6 +3,7 @@
 //! The checker looks at the types that it knows. A value of `typing.Any` reaches the host unchecked, so this checks
 //! every value again. It also checks what types do not say: that an integer fits its Zig type.
 const std = @import("std");
+const attributes = @import("../run/attributes.zig");
 const evaluator_module = @import("../run/evaluator.zig");
 const integer = @import("../value/integer.zig");
 const keys = @import("../value/keys.zig");
@@ -11,6 +12,7 @@ const list_module = @import("../value/list.zig");
 const object = @import("../value/object.zig");
 const reflection = @import("reflection.zig");
 const structures = @import("../builtin/structures.zig");
+const value_type = @import("../check/value_type.zig");
 const value_module = @import("../value/value.zig");
 
 const Error = evaluator_module.Error;
@@ -21,8 +23,13 @@ const Value = value_module.Value;
 pub const Path = struct {
     outer: ?*const Path = null,
     step: Step,
+    depth: usize = 0,
 
     pub const Step = union(enum) { function: []const u8, field: []const u8, index: usize, key };
+
+    fn then(path: *const Path, step: Step) Path {
+        return .{ .outer = path, .step = step, .depth = path.depth + 1 };
+    }
 
     pub fn format(path: *const Path, writer: *std.Io.Writer) std.Io.Writer.Error!void {
         if (path.outer) |outer| try outer.format(writer);
@@ -40,6 +47,8 @@ pub const Path = struct {
 /// change them.
 pub fn read(comptime Host: type, evaluator: *Evaluator, value: Value, path: *const Path) Error!Host {
     if (Host == Value) return value;
+    // A Zig type can hold itself, and a list of its values can then nest without an end.
+    if (path.depth == limits.value_depth_max) return refuse_depth(evaluator);
     if (comptime reflection.is_text(Host)) return (value.as(object.String) orelse return refuse(Host, evaluator, value, path)).text();
     switch (@typeInfo(Host)) {
         .bool => return if (value.is_bool()) value == .true else refuse(Host, evaluator, value, path),
@@ -53,8 +62,12 @@ pub fn read(comptime Host: type, evaluator: *Evaluator, value: Value, path: *con
     }
 }
 
+fn refuse_depth(evaluator: *Evaluator) Error {
+    return evaluator.fail("a value of the host nests more than {d} deep", .{limits.value_depth_max});
+}
+
 fn refuse(comptime Host: type, evaluator: *Evaluator, value: Value, path: *const Path) Error {
-    return evaluator.fail("{f}: got {s}, want {f}", .{ path, value.type_name(), comptime reflection.type_of(Host, .to_host) });
+    return evaluator.fail("{f}: got {f}, want {f}", .{ path, try value_type.of(&evaluator.heap, value), comptime reflection.type_of(Host, .to_host) });
 }
 
 fn read_integer(comptime Host: type, evaluator: *Evaluator, value: Value, path: *const Path) Error!Host {
@@ -80,7 +93,7 @@ fn read_list(comptime Item: type, evaluator: *Evaluator, value: Value, path: *co
     const list = value.as(object.List) orelse return refuse([]const Item, evaluator, value, path);
     const items = try evaluator.heap.allocate_array(Item, list.len);
     for (items, list.slice(), 0..) |*item, element, index| {
-        item.* = try read(Item, evaluator, element, &.{ .outer = path, .step = .{ .index = index } });
+        item.* = try read(Item, evaluator, element, &path.then(.{ .index = index }));
     }
     return items;
 }
@@ -101,9 +114,9 @@ fn read_dict(comptime Host: type, evaluator: *Evaluator, value: Value, path: *co
     var next: usize = 0;
     for (dict.table.all()) |entry| {
         if (entry.key == .unbound) continue;
-        entries[next].key = try read(@FieldType(Host.Entry, "key"), evaluator, entry.key, &.{ .outer = path, .step = .key });
+        entries[next].key = try read(@FieldType(Host.Entry, "key"), evaluator, entry.key, &path.then(.key));
         const step: Path.Step = if (entry.key.text()) |text| .{ .field = text } else .{ .index = next };
-        entries[next].value = try read(@FieldType(Host.Entry, "value"), evaluator, entry.value, &.{ .outer = path, .step = step });
+        entries[next].value = try read(@FieldType(Host.Entry, "value"), evaluator, entry.value, &path.then(step));
         next += 1;
     }
     return .{ .entries = entries };
@@ -114,39 +127,37 @@ fn read_record(comptime Host: type, evaluator: *Evaluator, value: Value, path: *
     if (structure.record != &reflection.Record(Host).record) return refuse(Host, evaluator, value, path);
     var made: Host = undefined;
     inline for (@typeInfo(Host).@"struct".fields) |field| {
-        const found = find_field(structure, field.name);
-        @field(made, field.name) = try read(field.type, evaluator, found, &.{ .outer = path, .step = .{ .field = field.name } });
+        // The constructor sets every field.
+        const found = (try attributes.find(evaluator, value, try evaluator.intern(field.name))).?;
+        @field(made, field.name) = try read(field.type, evaluator, found, &path.then(.{ .field = field.name }));
     }
     return made;
 }
 
-/// The constructor sets every field of a record.
-fn find_field(structure: *const object.Structure, name: []const u8) Value {
-    for (structure.names(), structure.values()) |known, value| {
-        if (std.mem.eql(u8, known.cast(object.String).text(), name)) return value;
-    }
-    unreachable;
-}
-
 /// The Starlark value for a Zig one.
 pub fn write(evaluator: *Evaluator, host: anytype) Error!Value {
+    return write_at(evaluator, host, 0);
+}
+
+fn write_at(evaluator: *Evaluator, host: anytype, depth: usize) Error!Value {
     const Host = @TypeOf(host);
     const heap = &evaluator.heap;
     if (Host == Value) return host;
+    if (depth == limits.value_depth_max) return refuse_depth(evaluator);
     if (comptime reflection.is_text(Host)) return .from_object(try heap.new_string(host));
     switch (@typeInfo(Host)) {
         .void => return .none,
         .bool => return .from_bool(host),
         .int => return write_integer(evaluator, host),
         .float => return heap.new_float(host),
-        .optional => return if (host) |known| write(evaluator, known) else .none,
+        .optional => return if (host) |known| write_at(evaluator, known, depth + 1) else .none,
         .@"enum" => return .from_object(try evaluator.intern(@tagName(host))),
         .pointer => {
             const list = try list_module.create_with_capacity(heap, host.len);
-            for (host) |item| try list_module.append(heap, list, try write(evaluator, item));
+            for (host) |item| try list_module.append(heap, list, try write_at(evaluator, item, depth + 1));
             return .from_object(list);
         },
-        .@"struct" => return if (comptime reflection.is_dict(Host)) write_dict(evaluator, host) else write_record(evaluator, host),
+        .@"struct" => return if (comptime reflection.is_dict(Host)) write_dict(evaluator, host, depth) else write_record(evaluator, host, depth),
         else => comptime unreachable,
     }
 }
@@ -156,20 +167,20 @@ fn write_integer(evaluator: *Evaluator, number: anytype) Error!Value {
     return integer.from_u64(&evaluator.heap, @intCast(number));
 }
 
-fn write_dict(evaluator: *Evaluator, host: anytype) Error!Value {
+fn write_dict(evaluator: *Evaluator, host: anytype, depth: usize) Error!Value {
     const dict = try evaluator.heap.create(object.Dict, 0, .{});
-    for (host.entries) |entry| try keys.put(evaluator, &dict.table, try write(evaluator, entry.key), try write(evaluator, entry.value));
+    for (host.entries) |entry| try keys.put(evaluator, &dict.table, try write_at(evaluator, entry.key, depth + 1), try write_at(evaluator, entry.value, depth + 1));
     return .from_object(dict);
 }
 
-fn write_record(evaluator: *Evaluator, host: anytype) Error!Value {
+fn write_record(evaluator: *Evaluator, host: anytype, depth: usize) Error!Value {
     const Host = @TypeOf(host);
     const fields = @typeInfo(Host).@"struct".fields;
     var names: [fields.len]Value = undefined;
     var values: [fields.len]Value = undefined;
     inline for (fields, 0..) |field, i| {
         names[i] = .from_object(try evaluator.intern(field.name));
-        values[i] = try write(evaluator, @field(host, field.name));
+        values[i] = try write_at(evaluator, @field(host, field.name), depth + 1);
     }
     const made = try structures.create(&evaluator.heap, &names, &values);
     made.cast(object.Structure).record = &reflection.Record(Host).record;

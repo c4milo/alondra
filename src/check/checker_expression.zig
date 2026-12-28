@@ -64,9 +64,7 @@ fn check_text(checker: *Checker, position: u32, text: []const u8, wanted: Type) 
         choice = member.choice;
     }
     const known = choice orelse return .string;
-    var near: evaluator_module.Nearest = .init(text);
-    for (known.texts) |other| near.consider(other);
-    if (near.found) |found| return checker.fail(position, "\"{s}\" is not a {s} (did you mean \"{s}\"?)", .{ text, known.name, found });
+    if (evaluator_module.nearest(text, known.texts)) |found| return checker.fail(position, "\"{s}\" is not a {s} (did you mean \"{s}\"?)", .{ text, known.name, found });
     return checker.fail(position, "\"{s}\" is not a {s}", .{ text, known.name });
 }
 
@@ -118,7 +116,10 @@ fn free_item(checker: *const Checker, joined: Type) Type {
 fn check_list(checker: *Checker, items: []const *Expression, wanted: ?Type) Error!Type {
     const wanted_type = wanted_item(wanted, .list);
     var joined: Type = .never;
-    for (items) |item| joined = try checker.join(joined, try check_part(checker, item, wanted_type, .item));
+    for (items) |item| {
+        const found = try check_part(checker, item, wanted_type, .item);
+        if (checker.is_strict and wanted_type == null) joined = try checker.join(joined, found);
+    }
     return relations.collection(checker.heap, .list, wanted_type orelse free_item(checker, joined));
 }
 
@@ -149,8 +150,11 @@ fn check_dict(checker: *Checker, entries: []const ast.Entry, wanted: ?Type) Erro
     var key: Type = .never;
     var value: Type = .never;
     for (entries) |entry| {
-        key = try checker.join(key, try check_part(checker, entry.key, known.key, .key));
-        value = try checker.join(value, try check_part(checker, entry.value, known.value, .value));
+        const key_found = try check_part(checker, entry.key, known.key, .key);
+        const value_found = try check_part(checker, entry.value, known.value, .value);
+        if (!checker.is_strict) continue;
+        if (known.key == null) key = try checker.join(key, key_found);
+        if (known.value == null) value = try checker.join(value, value_found);
     }
     return relations.dict(checker.heap, known.key orelse free_item(checker, key), known.value orelse free_item(checker, value));
 }
@@ -218,36 +222,44 @@ pub const Operation = struct { operator: ast.Operator, is_change: bool = false }
 pub fn calculate(checker: *Checker, position: u32, operation: Operation, left: Type, right: Type) Error!Type {
     const pairs = left.members().len * right.members().len;
     try checker.evaluator.spend(pairs);
-    if (pairs > limits.union_pairs_max) return if (operation.operator.is_comparison()) .boolean else .any;
-    var joined: ?Type = null;
-    var is_wrong = false;
-    for (left.members()) |member| {
-        const found = try calculate_right(checker, operation, member, right) orelse {
-            is_wrong = true;
-            continue;
-        };
-        joined = try checker.join(joined orelse .never, found);
+    const is_comparison = operation.operator.is_comparison();
+    if (pairs > limits.union_pairs_max) return if (is_comparison) .boolean else .any;
+    if (try find_for_each(checker, left, LeftRule{ .operation = operation, .right = right })) |found| return found;
+    const arguments = .{ Operand{ .type = left }, operation.operator.text(), Operand{ .type = right } };
+    if (is_comparison and operation.operator != .in and operation.operator != .not_in) {
+        return checker.fail(position, "{f} {s} {f} not implemented", arguments);
     }
-    if (joined != null and !(is_wrong and left.is_certain())) return joined.?;
-    if (operation.operator.is_comparison() and operation.operator != .in and operation.operator != .not_in) {
-        return checker.fail(position, "{f} {s} {f} not implemented", .{ left, operation.operator.text(), right });
-    }
-    return checker.fail(position, "unknown binary op: {f} {s} {f}", .{ left, operation.operator.text(), right });
+    return checker.fail(position, "unknown binary op: {f} {s} {f}", arguments);
 }
 
-fn calculate_right(checker: *Checker, operation: Operation, left: Type, right: Type) Error!?Type {
-    var joined: ?Type = null;
-    var is_wrong = false;
-    for (right.members()) |member| {
-        const apply = if (operation.is_change) &operations.change else &operations.calculate;
-        const found = try apply(checker.heap, operation.operator, left, member, checker.is_strict) orelse {
-            is_wrong = true;
-            continue;
-        };
-        joined = try checker.join(joined orelse .never, found);
+const LeftRule = struct {
+    operation: Operation,
+    right: Type,
+
+    fn find(rule: LeftRule, checker: *Checker, left: Type) Error!?Type {
+        return find_for_each(checker, rule.right, RightRule{ .operation = rule.operation, .left = left });
     }
-    return if (is_wrong and right.is_certain()) null else joined;
-}
+};
+
+const RightRule = struct {
+    operation: Operation,
+    left: Type,
+
+    fn find(rule: RightRule, checker: *Checker, right: Type) Error!?Type {
+        const apply = if (rule.operation.is_change) &operations.change else &operations.calculate;
+        return apply(checker.heap, rule.operation.operator, rule.left, right, checker.is_strict);
+    }
+};
+
+/// A type beside an operator in a failure. A union has parentheses, because `|` is an operator too.
+const Operand = struct {
+    type: Type,
+
+    pub fn format(operand: Operand, writer: *std.Io.Writer) std.Io.Writer.Error!void {
+        if (operand.type == .one_of) return writer.print("({f})", .{operand.type});
+        try operand.type.format(writer);
+    }
+};
 
 /// The one result of `find` for each member of the type. It is null when a member that can occur has none.
 fn find_for_each(checker: *Checker, self: Type, context: anytype) Error!?Type {
@@ -266,7 +278,7 @@ fn check_unary(checker: *Checker, position: u32, unary: ast.Unary) Error!Type {
     const operand = try infer(checker, unary.operand);
     if (unary.operator == .keyword_not) return .boolean;
     return try find_for_each(checker, operand, UnaryRule{ .is_invert = unary.operator == .tilde }) orelse
-        checker.fail(position, "unknown unary op: {s} {f}", .{ std.mem.trim(u8, unary.operator.text(), "'"), operand });
+        checker.fail(position, "unknown unary op: {s} {f}", .{ std.mem.trim(u8, unary.operator.text(), "'"), Operand{ .type = operand } });
 }
 
 const UnaryRule = struct {
@@ -297,7 +309,7 @@ fn check_index(checker: *Checker, position: u32, index: ast.Index) Error!Type {
     const place = place_of(index.index);
     return try find_for_each(checker, object, IndexRule{ .key = key, .place = place }) orelse {
         if (object == .tuple and key == .integer) return checker.fail(position, "index {d} out of range of {f}", .{ place.?, object });
-        return checker.fail(position, "unhandled index operation {f}[{f}]", .{ object, key });
+        return checker.fail(position, "unhandled index operation {f}[{f}]", .{ Operand{ .type = object }, key });
     };
 }
 
@@ -362,36 +374,44 @@ fn check_dot(checker: *Checker, position: u32, dot: ast.Dot) Error!Type {
     return checker.fail(position, "{f} has no .{s} field or method", .{ object, name });
 }
 
-/// The kind of the values, for a type that has methods.
-fn kind_of(self: Type) ?object_module.Kind {
+/// The kind of the values, or null for a type whose values can have several.
+pub fn kind_of(self: Type) ?object_module.Kind {
     return switch (self) {
+        .none => .none,
+        .boolean => .boolean,
+        .integer => .integer,
+        .float => .float,
         .string, .choice => .string,
         .bytes => .bytes,
+        .range => .range,
         .list => .list,
+        .sequence, .tuple => .tuple,
         .dict => .dict,
         .set => .set,
         else => null,
     };
 }
 
+/// The type of the field or of the method, before it knows its receiver. Null when the values have none.
+fn attribute_of(name: []const u8, member: Type) ?Type {
+    if (operations.is_open(member) or member == .structure) return .any;
+    if (member == .record) return if (member.record.find(name)) |field| field.type else null;
+    const number = methods.number_of(name) orelse return null;
+    const method = methods.find(kind_of(member) orelse return null, number) orelse return null;
+    return .{ .function = method.signature.? };
+}
+
 /// Whether each value of the type has the field or the method, or can have it.
 pub fn has_attribute(name: []const u8, member: Type) bool {
-    if (operations.is_open(member) or member == .structure) return true;
-    if (member == .record) return member.record.find(name) != null;
-    const number = methods.number_of(name) orelse return false;
-    return methods.find(kind_of(member) orelse return false, number) != null;
+    return attribute_of(name, member) != null;
 }
 
 const AttributeRule = struct {
     name: []const u8,
 
     fn find(rule: AttributeRule, checker: *Checker, member: Type) Error!?Type {
-        if (operations.is_open(member) or member == .structure) return .any;
-        if (member == .record) return if (member.record.find(rule.name)) |field| field.type else null;
-        const number = methods.number_of(rule.name) orelse return null;
-        const method = methods.find(kind_of(member) orelse return null, number) orelse return null;
-        const signature = method.signature.?;
-        if (!signature.is_generic) return .{ .function = signature };
-        return .{ .function = try checker_call.bind_receiver(checker, signature, member) };
+        const found = attribute_of(rule.name, member) orelse return null;
+        if (kind_of(member) == null or !found.function.is_generic) return found;
+        return .{ .function = try checker_call.bind_receiver(checker, found.function, member) };
     }
 };

@@ -5,9 +5,11 @@
 //! checker can go back to the start of a branch and take the other one. The body of a function comes after all
 //! the code around it, because by then the checker has seen each value of the variables that the body shares.
 //!
-//! With `Dialect.types` as `.optional`, the checker refuses only what must fail. A variable that two branches set
-//! to different types passes when one of the types is right, and nothing is known of the elements of a list
-//! without an annotation, because any code can append to it. With `.required`, each type must be right.
+//! With `Dialect.types` as `.optional`, a value must fit each annotation, and code must be right for each type of a
+//! union that an annotation gives. For a type that the checker finds itself, it refuses only what fails for every
+//! member. So a variable that two branches set to different types passes when one of the types is right. The checker
+//! knows nothing of the elements of a list without an annotation, because any code can append to it. With
+//! `.required`, each type must be right.
 const std = @import("std");
 const ast = @import("../syntax/ast.zig");
 const checker_expression = @import("checker_expression.zig");
@@ -15,7 +17,6 @@ const checker_statement = @import("checker_statement.zig");
 const code_module = @import("../compile/code.zig");
 const evaluator_module = @import("../run/evaluator.zig");
 const heap_module = @import("../value/heap.zig");
-const limits = @import("../limits.zig");
 const relations = @import("../types/relations.zig");
 const stack_module = @import("../syntax/stack.zig");
 const type_module = @import("../types/type.zig");
@@ -29,12 +30,6 @@ const Type = type_module.Type;
 
 /// A type that a variable has at the end of a branch.
 pub const State = struct { binding: *Binding, type: Type };
-
-/// A loop around the code that the checker reads.
-pub const Loop = struct {
-    /// Where the trail was when the body began.
-    mark: usize,
-};
 
 /// What a value is for, as the failure about its type says it.
 pub const Role = union(enum) {
@@ -69,7 +64,8 @@ pub const Checker = struct {
     function: *ast.Function,
     /// Whether the code at this place can run: not after a `return`, a `break` or a call of `fail`.
     is_reachable: bool = true,
-    loop: ?Loop = null,
+    /// Where the trail was when the body of the innermost loop began.
+    loop_mark: ?usize = null,
     loop_depth: usize = 0,
     /// Whether the checker only looks for the types that the variables of a loop get. A statement that fails then
     /// changes nothing: the types that it needs can come from a later turn.
@@ -82,9 +78,8 @@ pub const Checker = struct {
     states: Stack(State) = .{},
     /// The ends of the turns of each loop around this place.
     loop_states: Stack(State) = .{},
-    /// The functions whose bodies come later, from `functions_done` on.
+    /// The functions whose bodies the checker reads when the code around them is done.
     functions: Stack(*ast.Function) = .{},
-    functions_done: usize = 0,
     /// The types of the parts of a call or of a display, until they are all known.
     types: Stack(Type) = .{},
 
@@ -106,11 +101,7 @@ pub const Checker = struct {
     }
 
     pub fn join(checker: *Checker, left: Type, right: Type) Error!Type {
-        const joined = try relations.join(checker.heap, left, right, checker.is_strict);
-        const count = joined.members().len;
-        // An annotation can have a longer union.
-        const is_new = count > left.members().len and count > right.members().len;
-        return if (is_new and count > limits.union_members_max) .any else joined;
+        return relations.join(checker.heap, left, right, checker.is_strict);
     }
 
     // The types of the variables.
@@ -214,11 +205,6 @@ pub const Checker = struct {
 
     // Functions.
 
-    /// Reads the body of the function when the code around it is done.
-    pub fn add_function(checker: *Checker, function: *ast.Function) Error!void {
-        try checker.functions.push(checker.heap, function);
-    }
-
     fn check_function(checker: *Checker, function: *ast.Function) Error!void {
         checker.function = function;
         checker.is_reachable = true;
@@ -263,8 +249,8 @@ pub fn check(evaluator: *Evaluator, loaded: []const *code_module.Module, file: a
     const types = try heap.allocate_array(Type, file.function.globals_len);
     for (types, file.function.names.items[0..types.len]) |*kept, symbol| kept.* = try checker.read(symbol.binding.?);
     checker.undo(0);
-    while (checker.functions_done < checker.functions.len) : (checker.functions_done += 1) {
-        try checker.check_function(checker.functions.items[checker.functions_done]);
-    }
+    var done: usize = 0;
+    // A body can add functions.
+    while (done < checker.functions.len) : (done += 1) try checker.check_function(checker.functions.items[done]);
     return types;
 }

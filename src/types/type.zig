@@ -86,7 +86,7 @@ pub const Type = union(enum) {
     }
 };
 
-/// Elements of any type go without saying.
+/// Writes `list` and not `list[typing.Any]`.
 fn write_collection(writer: *std.Io.Writer, name: []const u8, item: Type, end: []const u8) std.Io.Writer.Error!void {
     if (item == .any) return writer.writeAll(name);
     try writer.print("{s}[{f}{s}", .{ name, item, end });
@@ -106,8 +106,9 @@ pub const Entry = struct { key: Type, value: Type };
 pub const Union = struct {
     /// Two or more types, none of them a union, `any` or `never`.
     members: []const Type,
-    /// Whether the source or the host wrote the union. The checker also makes unions, for a variable that two
-    /// branches set to different types. Then the code may know which one it has, and the checker does not.
+    /// Whether the value can have each of the types. This is true for a union that an annotation or the host gives.
+    /// It is false for one that the checker makes with `.optional`, such as for a variable that two branches set to
+    /// different types. Then one right member is enough.
     is_certain: bool = true,
 };
 
@@ -174,6 +175,7 @@ pub const Parameter = struct {
     name: []const u8 = "",
     type: Type = .any,
     kind: Kind = .plain,
+    /// Always false for `rest` and `options`.
     is_required: bool = true,
     /// What the function uses for an argument that the call leaves out, when that can have a wrong type.
     absent: ?Type = null,
@@ -214,43 +216,30 @@ pub const Placeholder = enum {
 
 /// The parts of the type, counted up to `max`. A record of the host counts as one part, because its name stands for it.
 pub fn count_parts(self: Type, max: usize) usize {
-    if (max == 0) return 0;
-    return 1 + switch (self) {
-        .list, .set, .iterable, .sequence => |item| count_parts(item.*, max - 1),
-        .tuple => |items| count_all(items, max - 1),
-        .one_of => |found| count_all(found.members, max - 1),
-        .dict => |entry| count_all(&.{ entry.key, entry.value }, max - 1),
-        .function => |signature| count_signature(signature, max - 1),
-        .record => |record| if (record.is_inferred) count_fields(record, max - 1) else 0,
-        else => 0,
-    };
+    var left = max;
+    take_parts(self, &left);
+    return max - left;
 }
 
-fn count_all(items: []const Type, max: usize) usize {
-    var count: usize = 0;
-    for (items) |item| {
-        if (count >= max) break;
-        count += count_parts(item, max - count);
+fn take_parts(self: Type, left: *usize) void {
+    if (left.* == 0) return;
+    left.* -= 1;
+    switch (self) {
+        .list, .set, .iterable, .sequence => |item| take_parts(item.*, left),
+        .tuple => |items| take_all(items, left),
+        .one_of => |found| take_all(found.members, left),
+        .dict => |entry| take_all(&.{ entry.key, entry.value }, left),
+        .function => |signature| {
+            take_parts(signature.result, left);
+            for (signature.parameters) |parameter| take_parts(parameter.type, left);
+        },
+        .record => |record| for (if (record.is_inferred) record.fields else &.{}) |field| take_parts(field.type, left),
+        else => {},
     }
-    return count;
 }
 
-fn count_signature(signature: *const Signature, max: usize) usize {
-    var count = count_parts(signature.result, max);
-    for (signature.parameters) |parameter| {
-        if (count >= max) break;
-        count += count_parts(parameter.type, max - count);
-    }
-    return count;
-}
-
-fn count_fields(record: *const Record, max: usize) usize {
-    var count: usize = 0;
-    for (record.fields) |field| {
-        if (count >= max) break;
-        count += count_parts(field.type, max - count);
-    }
-    return count;
+fn take_all(items: []const Type, left: *usize) void {
+    for (items) |item| take_parts(item, left);
 }
 
 /// The type, or a wider one when it has more parts than the checker follows.

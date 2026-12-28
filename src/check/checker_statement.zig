@@ -88,10 +88,14 @@ fn unpack(checker: *Checker, position: u32, found: Type, place: usize, count: us
             try operations.item_of(checker.heap, member, checker.is_strict);
         if (part) |known| joined = try checker.join(joined, known) else is_wrong = true;
     }
-    if (is_wrong and (found.is_certain() or joined == .never)) {
-        return checker.fail(position, "cannot assign {f} to {d} variables", .{ found, count });
-    }
-    return joined;
+    if (!is_wrong or !found.is_certain() and joined != .never) return joined;
+    return refuse_unpack(checker, position, found, count);
+}
+
+fn refuse_unpack(checker: *Checker, position: u32, found: Type, count: usize) Error {
+    if (found != .tuple) return checker.fail(position, "got {f} in sequence assignment", .{found});
+    const which = if (found.tuple.len > count) "many" else "few";
+    return checker.fail(position, "too {s} values to unpack (got {d}, want {d})", .{ which, found.tuple.len, count });
 }
 
 /// `object[index] = value`, where the value has the type `found`.
@@ -161,6 +165,14 @@ fn require_annotations(checker: *Checker, function: *const ast.Function) Error!v
 }
 
 pub fn read_head(checker: *Checker, function: *ast.Function) Error!*const type_module.Signature {
+    for (function.parameters) |parameter| {
+        const default = parameter.default orelse continue;
+        const wanted = parameter.annotation orelse .any;
+        const found = try checker_expression.check(checker, default, wanted);
+        try checker.expect(default.position, found, wanted, .{ .variable = parameter.symbol.?.text() });
+    }
+    // A loop around the definition brings the checker here again.
+    if (function.signature) |known| return known;
     const parameters = try checker.heap.allocate_array(type_module.Parameter, function.parameters.len);
     var len: usize = 0;
     var has_rest = false;
@@ -168,10 +180,6 @@ pub fn read_head(checker: *Checker, function: *ast.Function) Error!*const type_m
         has_rest = has_rest or parameter.kind == .rest;
         const symbol = parameter.symbol orelse continue;
         const wanted = parameter.annotation orelse .any;
-        if (parameter.default) |default| {
-            const found = try checker_expression.check(checker, default, wanted);
-            try checker.expect(default.position, found, wanted, .{ .variable = symbol.text() });
-        }
         parameters[len] = .{ .name = symbol.text(), .type = wanted, .is_required = parameter.is_required(), .kind = switch (parameter.kind) {
             .plain => if (has_rest) .named else .plain,
             .rest => .rest,
@@ -179,15 +187,13 @@ pub fn read_head(checker: *Checker, function: *ast.Function) Error!*const type_m
         } };
         len += 1;
     }
-    // A loop around the definition brings the checker here again.
-    if (function.signature) |known| return known;
-    const signature = try relations.create(checker.heap, type_module.Signature, .{
+    const signature = try checker.heap.create(type_module.Signature, 0, .{
         .parameters = parameters[0..len],
         .result = function.result orelse .any,
         .is_from_file = true,
     });
     function.signature = signature;
-    try checker.add_function(function);
+    try checker.functions.push(checker.heap, function);
     return signature;
 }
 
@@ -219,7 +225,7 @@ fn check_if(checker: *Checker, branch: ast.If) Error!void {
 /// Adds what the variables are here to the states that the loop can end a turn with.
 fn save_loop_states(checker: *Checker) Error!void {
     // A break at the top of a file has no loop, and the resolver refuses it.
-    if (checker.is_reachable) try checker.save_states(&checker.loop_states, checker.loop.?.mark);
+    if (checker.is_reachable) try checker.save_states(&checker.loop_states, checker.loop_mark.?);
 }
 
 /// Finds the types that the variables have at the start of any turn, and then checks the body with them. The code
@@ -227,25 +233,31 @@ fn save_loop_states(checker: *Checker) Error!void {
 fn check_for(checker: *Checker, loop: *const ast.For) Error!void {
     const iterable = try checker_expression.infer(checker, loop.iterable);
     const item = try checker_expression.item_of(checker, loop.iterable.position, iterable);
-    const outer = checker.loop;
+    const outer = checker.loop_mark;
     const was_quiet = checker.is_quiet;
     checker.loop_depth += 1;
     defer {
         checker.loop_depth -= 1;
-        checker.loop = outer;
+        checker.loop_mark = outer;
         checker.is_quiet = was_quiet;
     }
     const mark = checker.loop_states.len;
     defer checker.loop_states.len = mark;
     checker.is_quiet = true;
     const is_followed = checker.loop_depth <= limits.loop_depth_max;
-    for (0..if (is_followed) limits.loop_passes_max else 1) |_| {
+    if (!is_followed and checker.is_strict) {
+        checker.is_quiet = was_quiet;
+        return checker.fail(loop.iterable.position, "the checker follows loops up to {d} deep: move this one to a function", .{limits.loop_depth_max});
+    }
+    const passes = if (is_followed) limits.loop_passes_max else 1;
+    for (1..passes + 1) |pass| {
         checker.loop_states.len = mark;
         try check_turn(checker, loop, item);
-        if (!try join_turns(checker, checker.loop_states.items[mark..checker.loop_states.len])) break;
-    } else {
+        const states = checker.loop_states.items[mark..checker.loop_states.len];
+        const changed = try join_turns(checker, states) orelse break;
+        if (pass < passes) continue;
         checker.is_quiet = was_quiet;
-        try forget(checker, loop, checker.loop_states.items[mark..checker.loop_states.len]);
+        try forget(checker, loop.iterable.position, changed, states);
     }
     checker.is_quiet = was_quiet;
     if (!was_quiet and is_followed) try check_turn(checker, loop, item);
@@ -255,30 +267,31 @@ fn check_for(checker: *Checker, loop: *const ast.For) Error!void {
 fn check_turn(checker: *Checker, loop: *const ast.For, item: Type) Error!void {
     const was_reachable = checker.is_reachable;
     defer checker.is_reachable = was_reachable;
-    checker.loop = .{ .mark = checker.trail.len };
+    checker.loop_mark = checker.trail.len;
     assign_target(checker, loop.target, loop.iterable.position, item) catch |err| try checker.skip(err);
     try check_all(checker, loop.body);
     try save_loop_states(checker);
-    checker.undo(checker.loop.?.mark);
+    checker.undo(checker.loop_mark.?);
 }
 
-/// Joins the ends of the turns with the types from before the loop, and returns whether that changed a type.
-fn join_turns(checker: *Checker, states: []const checker_module.State) Error!bool {
-    var is_changed = false;
+/// Joins the ends of the turns with the types from before the loop. Returns a variable whose type that changed.
+fn join_turns(checker: *Checker, states: []const checker_module.State) Error!?*ast.Binding {
+    var changed: ?*ast.Binding = null;
     for (states) |state| {
         const before = try checker.read_unchanged(state.binding);
         const joined = try checker.join(before, state.type);
         if (relations.is_equal(joined, before)) continue;
         try checker.set(state.binding, joined);
-        is_changed = true;
+        changed = state.binding;
     }
-    return is_changed;
+    return changed;
 }
 
-/// Gives up on the types of the variables that the loop changes, because they still grow or the loop is too deep.
-fn forget(checker: *Checker, loop: *const ast.For, states: []const checker_module.State) Error!void {
-    if (checker.is_strict) {
-        return checker.fail(loop.iterable.position, "the types of the variables in this loop are too hard to follow: move its body to a function, or give them types", .{});
+/// Gives up on the types of the variables that the loop changes, because that of `changed` still grows or the loop
+/// is too deep.
+fn forget(checker: *Checker, position: u32, changed: *const ast.Binding, states: []const checker_module.State) Error!void {
+    if (checker.is_strict and changed.declared == null) {
+        return checker.fail(position, "cannot find the type of {s} in this loop: give it an annotation where it first gets a value", .{changed.symbol.text()});
     }
     for (states) |state| {
         const binding = state.binding;

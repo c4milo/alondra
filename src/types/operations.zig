@@ -10,40 +10,41 @@ const Error = heap_module.Heap.Error;
 const Heap = heap_module.Heap;
 const Type = type_module.Type;
 
-/// `left ∘ right`. The new unions are as certain as `is_certain`.
-pub fn calculate(heap: *Heap, operator: ast.Operator, left_type: Type, right_type: Type, is_certain: bool) Error!?Type {
+/// The type of `left ∘ right`, or null when it always fails. With `is_strict`, it is also null when some values of the
+/// two types fail, and each type of a new union must be right.
+pub fn calculate(heap: *Heap, operator: ast.Operator, left_type: Type, right_type: Type, is_strict: bool) Error!?Type {
     const left = plain(left_type);
     const right = plain(right_type);
     // A comparison gives a Boolean whatever the types are, when it does not fail.
-    if (operator.is_comparison()) return if (can_compare(operator, left, right, is_certain)) .boolean else null;
+    if (operator.is_comparison()) return if (can_compare(operator, left, right, is_strict)) .boolean else null;
     if (is_open(left) or is_open(right)) return .any;
     if (is_number(left) and is_number(right)) return calculate_numbers(operator, left, right);
-    if (left == .set and right == .set) return calculate_sets(heap, operator, left, right, is_certain);
+    if (left == .set and right == .set) return calculate_sets(heap, operator, left, right, is_strict);
     return switch (operator) {
-        .add => add(heap, left, right, is_certain),
-        .multiply => try repeat(heap, left, right, is_certain) orelse try repeat(heap, right, left, is_certain),
+        .add => add(heap, left, right, is_strict),
+        .multiply => try repeat(heap, left, right, is_strict) orelse try repeat(heap, right, left, is_strict),
         .modulo => if (left == .string) .string else null,
-        .bit_or => join_dicts(heap, left, right, is_certain),
+        .bit_or => join_dicts(heap, left, right, is_strict),
         else => null,
     };
 }
 
-fn can_compare(operator: ast.Operator, left: Type, right: Type, is_certain: bool) bool {
+fn can_compare(operator: ast.Operator, left: Type, right: Type, is_strict: bool) bool {
     return switch (operator) {
         .equal, .not_equal => true,
         // The characters of a string can go through a loop, and `in` does not take them.
-        .in, .not_in => can_contain(right, left) and !(is_certain and right == .iterable),
-        else => is_ordered(left, right) and (!is_certain or have_ordered_items(left, right)),
+        .in, .not_in => can_contain(right, left) and !(is_strict and right == .iterable),
+        else => is_ordered(left, right) and (!is_strict or have_ordered_items(left, right)),
     };
 }
 
 /// `left ∘= right`, which also adds any iterable to a list.
-pub fn change(heap: *Heap, operator: ast.Operator, left: Type, right: Type, is_certain: bool) Error!?Type {
+pub fn change(heap: *Heap, operator: ast.Operator, left: Type, right: Type, is_strict: bool) Error!?Type {
     if (operator == .add and left == .list) {
-        const item = try item_of(heap, right, is_certain) orelse return null;
-        return try relations.collection(heap, .list, try relations.join(heap, left.list.*, item, is_certain));
+        const item = try item_of(heap, right, is_strict) orelse return null;
+        return try relations.collection(heap, .list, try relations.join(heap, left.list.*, item, is_strict));
     }
-    return calculate(heap, operator, left, right, is_certain);
+    return calculate(heap, operator, left, right, is_strict);
 }
 
 /// The type without what no operator looks at.
@@ -69,10 +70,10 @@ fn calculate_numbers(operator: ast.Operator, left: Type, right: Type) ?Type {
     };
 }
 
-fn add(heap: *Heap, left: Type, right: Type, is_certain: bool) Error!?Type {
+fn add(heap: *Heap, left: Type, right: Type, is_strict: bool) Error!?Type {
     if ((left == .string or left == .bytes) and std.meta.activeTag(left) == right) return left;
     if (left == .list and right == .list) {
-        return try relations.collection(heap, .list, try relations.join(heap, left.list.*, right.list.*, is_certain));
+        return try relations.collection(heap, .list, try relations.join(heap, left.list.*, right.list.*, is_strict));
     }
     if (left == .tuple and right == .tuple) {
         const items = try heap.allocate_array(Type, left.tuple.len + right.tuple.len);
@@ -81,36 +82,36 @@ fn add(heap: *Heap, left: Type, right: Type, is_certain: bool) Error!?Type {
         return type_module.bounded(.{ .tuple = items });
     }
     if (!is_tuple(left) or !is_tuple(right)) return null;
-    const first = (try item_of(heap, left, is_certain)).?;
-    const second = (try item_of(heap, right, is_certain)).?;
-    return try relations.collection(heap, .sequence, try relations.join(heap, first, second, is_certain));
+    const first = (try item_of(heap, left, is_strict)).?;
+    const second = (try item_of(heap, right, is_strict)).?;
+    return try relations.collection(heap, .sequence, try relations.join(heap, first, second, is_strict));
 }
 
 fn is_tuple(self: Type) bool {
     return self == .tuple or self == .sequence;
 }
 
-fn repeat(heap: *Heap, sequence: Type, count: Type, is_certain: bool) Error!?Type {
+fn repeat(heap: *Heap, sequence: Type, count: Type, is_strict: bool) Error!?Type {
     if (count != .integer) return null;
     return switch (sequence) {
         .string, .bytes, .list, .sequence => sequence,
-        .tuple => try relations.collection(heap, .sequence, (try item_of(heap, sequence, is_certain)).?),
+        .tuple => try relations.collection(heap, .sequence, (try item_of(heap, sequence, is_strict)).?),
         else => null,
     };
 }
 
-fn calculate_sets(heap: *Heap, operator: ast.Operator, left: Type, right: Type, is_certain: bool) Error!?Type {
+fn calculate_sets(heap: *Heap, operator: ast.Operator, left: Type, right: Type, is_strict: bool) Error!?Type {
     return switch (operator) {
         .subtract, .bit_and => left,
-        .bit_or, .bit_xor => try relations.collection(heap, .set, try relations.join(heap, left.set.*, right.set.*, is_certain)),
+        .bit_or, .bit_xor => try relations.collection(heap, .set, try relations.join(heap, left.set.*, right.set.*, is_strict)),
         else => null,
     };
 }
 
-fn join_dicts(heap: *Heap, left: Type, right: Type, is_certain: bool) Error!?Type {
+fn join_dicts(heap: *Heap, left: Type, right: Type, is_strict: bool) Error!?Type {
     if (left != .dict or right != .dict) return null;
-    const key = try relations.join(heap, left.dict.key, right.dict.key, is_certain);
-    return try relations.dict(heap, key, try relations.join(heap, left.dict.value, right.dict.value, is_certain));
+    const key = try relations.join(heap, left.dict.key, right.dict.key, is_strict);
+    return try relations.dict(heap, key, try relations.join(heap, left.dict.value, right.dict.value, is_strict));
 }
 
 fn is_ordered(left: Type, right: Type) bool {
@@ -164,7 +165,7 @@ fn can_contain(container: Type, item: Type) bool {
 }
 
 /// The type of the elements that a loop goes through.
-pub fn item_of(heap: *Heap, self: Type, is_certain: bool) Error!?Type {
+pub fn item_of(heap: *Heap, self: Type, is_strict: bool) Error!?Type {
     return switch (self) {
         .any, .never => .any,
         .list, .set, .iterable, .sequence => |item| item.*,
@@ -172,7 +173,7 @@ pub fn item_of(heap: *Heap, self: Type, is_certain: bool) Error!?Type {
         .range => .integer,
         .tuple => |items| blk: {
             var joined: Type = .never;
-            for (items) |item| joined = try relations.join(heap, joined, item, is_certain);
+            for (items) |item| joined = try relations.join(heap, joined, item, is_strict);
             break :blk joined;
         },
         else => null,
@@ -180,7 +181,7 @@ pub fn item_of(heap: *Heap, self: Type, is_certain: bool) Error!?Type {
 }
 
 /// `object[index]`. `place` is the value of the index when the source has it as a literal.
-pub fn element_of(heap: *Heap, object: Type, index: Type, place: ?i64, is_certain: bool) Error!?Type {
+pub fn element_of(heap: *Heap, object: Type, index: Type, place: ?i64, is_strict: bool) Error!?Type {
     if (object == .dict) return if (relations.fits(index, object.dict.key)) object.dict.value else null;
     if (is_open(object)) return .any;
     // A union with an integer in it was split before.
@@ -189,9 +190,9 @@ pub fn element_of(heap: *Heap, object: Type, index: Type, place: ?i64, is_certai
         .string, .choice => .string,
         .bytes, .range => .integer,
         // A set has no first element.
-        .iterable => |item| if (is_certain) null else item.*,
+        .iterable => |item| if (is_strict) null else item.*,
         .list, .sequence => |item| item.*,
-        .tuple => |items| if (place) |known| item_at(items, known) else try item_of(heap, object, is_certain),
+        .tuple => |items| if (place) |known| item_at(items, known) else try item_of(heap, object, is_strict),
         else => null,
     };
 }
@@ -204,12 +205,12 @@ fn item_at(items: []const Type, place: i64) ?Type {
 }
 
 /// `object[a:b]`
-pub fn slice_of(heap: *Heap, object: Type, is_certain: bool) Error!?Type {
+pub fn slice_of(heap: *Heap, object: Type, is_strict: bool) Error!?Type {
     return switch (object) {
         .any, .never => .any,
         .choice => .string,
         .list, .string, .bytes, .range, .sequence => object,
-        .tuple => try relations.collection(heap, .sequence, (try item_of(heap, object, is_certain)).?),
+        .tuple => try relations.collection(heap, .sequence, (try item_of(heap, object, is_strict)).?),
         else => null,
     };
 }

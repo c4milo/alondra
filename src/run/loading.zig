@@ -55,7 +55,7 @@ fn find_module(evaluator: *const Evaluator, name: *object.String) ?*Module {
 /// Compiles a file, after the modules that it loads. The source must stay valid until `reset` or `deinit`.
 fn compile(evaluator: *Evaluator, name: []const u8, source: []const u8) Error!*Module {
     if (evaluator.load_depth == limits.load_depth_max) {
-        return fail_in(evaluator, name, evaluator.fail("the modules load each other more than {d} deep", .{limits.load_depth_max}));
+        return fail_in(evaluator, name, refuse_depth(evaluator));
     }
     evaluator.load_depth += 1;
     defer evaluator.load_depth -= 1;
@@ -70,6 +70,10 @@ fn compile(evaluator: *Evaluator, name: []const u8, source: []const u8) Error!*M
     compile_tree(evaluator, module) catch |err| return fail_in(evaluator, name, err);
     module.state = .compiled;
     return module;
+}
+
+fn refuse_depth(evaluator: *Evaluator) Error {
+    return evaluator.fail("the modules load each other more than {d} deep", .{limits.load_depth_max});
 }
 
 fn add_module(evaluator: *Evaluator, name: []const u8, source: []const u8) Error!*Module {
@@ -93,7 +97,12 @@ fn compile_tree(evaluator: *Evaluator, module: *Module) Error!void {
     const file = try parser.parse(evaluator, module.source);
     try resolver.resolve(evaluator, file);
     const loaded = try evaluator.heap.allocate_scratch(*Module, file.loads.len);
-    for (loaded, file.loads) |*slot, statement| slot.* = try find_or_compile(evaluator, module, statement);
+    for (loaded, file.loads) |*slot, statement| {
+        slot.* = try find_or_compile(evaluator, module, statement);
+        module.height = @max(module.height, slot.*.height + 1);
+    }
+    // An earlier evaluation can have compiled some of them.
+    if (module.height >= limits.load_depth_max) return refuse_depth(evaluator);
     if (evaluator.options.dialect.types != .none) module.global_types = try checker.check(evaluator, loaded, file);
     module.code = try compiler_function.compile_file(evaluator, module, file.function);
     module.global_names = module.code.local_names[0..file.function.globals_len];

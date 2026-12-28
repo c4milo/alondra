@@ -50,9 +50,11 @@ pub const Dialect = struct {
     pub const Types = enum {
         /// An annotation is an error.
         none,
-        /// The checker reads the file before it runs. It takes a value without an annotation as it is used.
+        /// The checker reads each file before any file runs. A file can leave out an annotation. The checker then
+        /// finds the type itself, or allows every use.
         optional,
-        /// Each `def` needs annotations too, and the checker trusts nothing that could be wrong.
+        /// As `optional`, but each parameter and each result of a `def` needs an annotation, and code must be right
+        /// for every type that a value can have.
         required,
     };
 };
@@ -75,8 +77,8 @@ pub const Options = struct {
     /// No value is freed before `reset` or `deinit`.
     heap_bytes: usize = 256 << 20,
     /// The steps that all the files and calls can take together until `reset`, or null for no limit. A step is a
-    /// call of a Starlark function, a turn of a loop, or an element that a comparison or a built-in function
-    /// reads.
+    /// call of a Starlark function, a turn of a loop, an element that a comparison or a built-in function reads, or
+    /// an expression that the type checker reads. The checker reads the body of a loop more than once.
     steps_max: ?u64 = null,
     dialect: Dialect = .{},
     loader: ?Loader = null,
@@ -163,8 +165,8 @@ pub const Evaluator = struct {
         evaluator.* = undefined;
     }
 
-    /// Forgets every module, value and name of `define`, and starts the count of steps again. It keeps the
-    /// memory, so `define` the names again before the next file.
+    /// Forgets every module, every value, and every name of `define`, `define_function` and `define_type`, and
+    /// starts the count of steps again. It keeps the memory. Define the names again before the next file.
     pub fn reset(evaluator: *Evaluator) void {
         evaluator.heap.reset();
         evaluator.interned = .{};
@@ -194,7 +196,7 @@ pub const Evaluator = struct {
 
     /// Gives every later file a function in Zig: `fn (context, evaluator: *Evaluator, parameters: P) Error!R`, where
     /// `context` is a pointer. The fields of the struct `P` are its parameters, which a call names. The checker knows
-    /// their types and that of the result, and every call checks the values.
+    /// their types and that of the result, and every call checks the values. The README lists the Zig types that a field can have.
     pub fn define_function(evaluator: *Evaluator, name: []const u8, context: anytype, comptime function: anytype) Error!void {
         return definition.define_function(evaluator, name, context, function);
     }

@@ -46,8 +46,8 @@ pub const message_bytes_max: usize = 1024;
 /// The calls that a failure lists.
 pub const backtrace_max: usize = 32;
 
-/// The parts of one type, such as the three of `list[int | None]` without the union itself. The checker takes a
-/// larger one for `typing.Any`, and an annotation can have half as many names.
+/// The parts of one type. `list[int | None]` has four: the list, the union, `int` and `None`. The checker uses
+/// `typing.Any` in place of a larger type. An annotation can have half as many names.
 pub const type_parts_max: usize = 512;
 /// The types of a union that the checker makes. It takes `typing.Any` for a variable that can have more.
 pub const union_members_max: usize = 16;

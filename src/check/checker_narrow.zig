@@ -174,16 +174,8 @@ const type_names: std.StaticStringMap(Type) = .initComptime(.{
 
 /// What `type` returns for each value of the type, or null when that can differ.
 fn name_of(member: Type) ?[]const u8 {
-    return switch (member) {
-        .none => "NoneType",
-        .boolean => "bool",
-        .integer => "int",
-        .choice, .string => "string",
-        .sequence, .tuple => "tuple",
-        .float, .bytes, .range, .list, .dict, .set => @tagName(member),
-        .record => |record| record.name,
-        else => null,
-    };
+    if (member == .record) return member.record.name;
+    return if (checker_expression.kind_of(member)) |kind| kind.type_name() else null;
 }
 
 /// The members for which `type` returns `name`.
@@ -204,9 +196,7 @@ fn find_named(checker: *Checker, self: Type, name: []const u8) Error!Type {
     const named = type_names.get(name) orelse return self;
     if (self != .iterable) return named;
     return switch (named) {
-        .list => .{ .list = self.iterable },
-        .sequence => .{ .sequence = self.iterable },
-        .set => .{ .set = self.iterable },
+        inline .list, .sequence, .set => |_, tag| @unionInit(Type, @tagName(tag), self.iterable),
         .dict => relations.dict(checker.heap, self.iterable.*, .any),
         else => named,
     };
