@@ -1,0 +1,318 @@
+//! Tests of the type checker: what it refuses with each setting of `Dialect.types`, and what it accepts.
+const std = @import("std");
+const alondra = @import("alondra");
+
+const expect_string = std.testing.expectEqualStrings;
+
+const Case = struct { source: []const u8, message: ?[]const u8 = null };
+
+fn check_all(types: alondra.Dialect.Types, cases: []const Case) !void {
+    var evaluator: alondra.Evaluator = undefined;
+    try evaluator.init(std.testing.allocator, .{ .heap_bytes = 1 << 20, .dialect = .{ .types = types } });
+    defer evaluator.deinit(std.testing.allocator);
+    for (cases) |case| {
+        evaluator.reset();
+        try evaluator.define("struct", alondra.struct_constructor());
+        try check(&evaluator, case);
+    }
+}
+
+fn check(evaluator: *alondra.Evaluator, case: Case) !void {
+    errdefer std.debug.print("in the file:\n{s}\n", .{case.source});
+    if (evaluator.evaluate("test.star", case.source)) |_| {
+        if (case.message) |message| {
+            std.debug.print("expected the failure: {s}\n", .{message});
+            return error.TestUnexpectedResult;
+        }
+    } else |_| {
+        try expect_string(case.message orelse "", evaluator.failure.message());
+        try std.testing.expect(evaluator.failure.kind != .evaluation);
+    }
+}
+
+test "an argument must have the type of its parameter" {
+    try check_all(.optional, &.{
+        .{ .source = "def f(x: int): pass\nf(1)\nf(x = 2)\n" },
+        .{ .source = "def f(x: int): pass\ndef g(): f(\"a\")\n", .message = "f: for parameter x: got str, want int" },
+        .{ .source = "def f(x: int): pass\ndef g(): f(True)\n", .message = "f: for parameter x: got bool, want int" },
+        .{ .source = "def f(x: float): pass\ndef g(): f(1)\n", .message = "f: for parameter x: got int, want float" },
+        .{ .source = "def f(x: int): pass\ndef g(): f()\n", .message = "f: missing argument for x" },
+        .{ .source = "def f(x: int): pass\ndef g(): f(1, 2)\n", .message = "f: got 2 arguments, want at most 1" },
+        .{ .source = "def f(port): pass\ndef g(): f(prot = 2)\n", .message = "f: unexpected keyword argument prot (did you mean port?)" },
+        .{ .source = "def f(x): pass\ndef g(): f(1, x = 2)\n", .message = "f: got multiple values for parameter x" },
+        .{ .source = "def f(x, *, y: str = \"\"): pass\nf(1, y = \"a\")\ndef g(): f(1, y = 2)\n", .message = "f: for parameter y: got int, want str" },
+        .{ .source = "def f(*xs: int, **ys: str): pass\nf(1, 2, a = \"b\")\ndef g(): f(1, \"a\")\n", .message = "f: for parameter xs: got str, want int" },
+        .{ .source = "def f(*xs: int): return xs[0] + \"a\"\n", .message = "unknown binary op: int + str" },
+        .{ .source = "def f(x: int = \"a\"): pass\n", .message = "x: got str, want int" },
+        .{ .source = "xs = [1]\nxs()\n", .message = "invalid call of non-function (list)" },
+    });
+}
+
+test "a result must have the type after the arrow" {
+    try check_all(.optional, &.{
+        .{ .source = "def f(x) -> int:\n    return x\n" },
+        .{ .source = "def f() -> int:\n    return \"a\"\n", .message = "the result of f: got str, want int" },
+        .{ .source = "def f() -> int:\n    return\n", .message = "the result of f: got None, want int" },
+        .{ .source = "def f(x) -> int:\n    if x:\n        return 1\n", .message = "f can end without a return, and its result is int" },
+        .{ .source = "def f(x) -> int:\n    if x:\n        return 1\n    else:\n        fail(\"no\")\n" },
+        .{ .source = "def f(x) -> int:\n    for y in x:\n        return 1\n", .message = "f can end without a return, and its result is int" },
+        .{ .source = "def f() -> int: return 1\ndef g(): return f() + \"a\"\n", .message = "unknown binary op: int + str" },
+        .{ .source = "def f() -> None: pass\nx = f()\n" },
+    });
+}
+
+test "a display gets the type that its place expects" {
+    try check_all(.optional, &.{
+        .{ .source = "def f(xs: list[int | None]): pass\nf([1, None])\nf([])\n" },
+        .{ .source = "x: list[int] = [1, \"a\"]\n", .message = "an element: got str, want int" },
+        .{ .source = "x: dict[str, int] = {\"a\": 1, 2: 3}\n", .message = "a key: got int, want str" },
+        .{ .source = "x: dict[str, list[int]] = {k: [k] for k in \"ab\".elems()}\n", .message = "an element: got str, want int" },
+        .{ .source = "x: tuple[int, str] = (1, \"a\")\ny: tuple[int, ...] = (1, 2, 3)\n" },
+        .{ .source = "x: tuple[int, str] = (1, 2)\n", .message = "an element: got int, want str" },
+        .{ .source = "x: tuple[int, str] = (1, \"a\", 2)\n", .message = "x: got tuple[int, str, int], want tuple[int, str]" },
+        .{ .source = "x: list[int] = [1] if 2 > 1 else [\"a\"]\n", .message = "an element: got str, want int" },
+        .{ .source = "x: typing.Iterable[int] = [1]\ny: typing.Iterable[int] = {1: 2}\n" },
+    });
+}
+
+test "a condition tells the type of a variable" {
+    const head = "def f(x: int | None, y: str | int, z: list[int] | None = None):\n";
+    try check_all(.optional, &.{
+        .{ .source = head ++ "    return x + 1\n", .message = "unknown binary op: int | None + int" },
+        .{ .source = head ++ "    return x + 1 if x != None else 0\n" },
+        .{ .source = head ++ "    if x == None:\n        return 0\n    return x + 1\n" },
+        .{ .source = head ++ "    if not x or x > 5:\n        return 0\n    return x + 1\n" },
+        .{ .source = head ++ "    if x == None:\n        x = 3\n    return x + 1\n" },
+        .{ .source = head ++ "    if x != None and y:\n        pass\n    return x + 1\n", .message = "unknown binary op: int | None + int" },
+        .{ .source = head ++ "    for i in range(3):\n        if x == None:\n            continue\n        x += i\n    return 1\n" },
+        .{ .source = head ++ "    if type(y) == \"string\":\n        return y.upper()\n    return y + 1\n" },
+        .{ .source = head ++ "    if type(y) == \"int\":\n        return y.upper()\n", .message = "int has no .upper field or method" },
+        .{ .source = head ++ "    z = z or []\n    z.append(1)\n" },
+        .{ .source = head ++ "    z = z or []\n    z.append(\"a\")\n", .message = "append: for parameter 1: got str, want int" },
+        .{ .source = head ++ "    return [i for i in [x, x] if i != None]\n" },
+        .{ .source = head ++ "    return x and x + 1\n" },
+        .{ .source = head ++ "    def g(): return x + 1\n    return g\n", .message = "unknown binary op: int | None + int" },
+    });
+}
+
+test "a variable has the types of its values" {
+    try check_all(.optional, &.{
+        .{ .source = "def f():\n    x = 1\n    x = \"a\"\n    return x + \"b\"\n" },
+        .{ .source = "def f():\n    x = 1\n    x = \"a\"\n    return x + 1\n", .message = "unknown binary op: str + int" },
+        .{ .source = "def f(c):\n    x = 1\n    if c: x = \"a\"\n    return x + 1\n" },
+        .{ .source = "def f(c):\n    x = 1\n    if c: x = \"a\"\n    return x + None\n", .message = "unknown binary op: str | int + None" },
+        .{ .source = "def f(c):\n    x = None\n    for i in range(3):\n        if x != None: x.append(i)\n        x = [i]\n    return x\n" },
+        .{ .source = "def f():\n    x: int = 1\n    x = \"a\"\n", .message = "x: got str, want int" },
+        .{ .source = "def f():\n    x: int = 1\n    x: str = \"a\"\n", .message = "x already has the type int" },
+        .{ .source = "def f():\n    x = 1\n    x: int = 2\n", .message = "x already has a value: its first assignment must give the type" },
+        .{ .source = "def f():\n    x: int | None = None\n    for i in range(3):\n        if x == None or x < i: x = i\n    return x\n" },
+        .{ .source = "def f():\n    a, b = (1, \"b\")\n    return a + b\n", .message = "unknown binary op: int + str" },
+        .{ .source = "def f():\n    a, b = (1, 2, 3)\n", .message = "cannot assign tuple[int, int, int] to 2 variables" },
+        .{ .source = "def f(x: int): x[0] = 1\n", .message = "int value does not support item assignment" },
+        .{ .source = "def f(x: dict[str, int]): x[\"a\"] = \"b\"\n", .message = "a value: got str, want int" },
+        .{ .source = "def f(x: list[int]): x += [\"a\"]\n", .message = "an element: got str, want int" },
+        .{ .source = "limit = 3\ndef f(): return limit + \"a\"\n", .message = "unknown binary op: int + str" },
+    });
+}
+
+test "a loop that builds a deeper type each turn ends" {
+    try check_all(.optional, &.{
+        .{ .source = "def f():\n    x = ()\n    for i in range(9):\n        x = (x, i)\n    return x\n" },
+        .{ .source = "def f():\n    a, b, c, d, e = 1, None, (), \"\", 1.5\n    for i in range(9):\n        a = b\n        b = c\n        c = d\n        d = e\n    return a\n" },
+    });
+    const depth = 40;
+    comptime var source: []const u8 = "def f():\n x = ()\n";
+    comptime for (1..depth + 1) |i| {
+        source = source ++ " " ** i ++ "for i in range(2):\n";
+    };
+    try check_all(.optional, &.{.{ .source = source ++ " " ** (depth + 1) ++ "x = (x, i)\n" }});
+}
+
+test "attributes, indexes and loops" {
+    try check_all(.optional, &.{
+        .{ .source = "x = \"a\".uper()\n", .message = "str has no .uper field or method (did you mean .upper?)" },
+        .{ .source = "x = struct(port = 1).prot\n", .message = "struct has no .prot field or method (did you mean .port?)" },
+        .{ .source = "x = struct(port = 1).port + \"a\"\n", .message = "unknown binary op: int + str" },
+        .{ .source = "x = (1, \"a\")[1] + 1\n", .message = "unknown binary op: str + int" },
+        .{ .source = "x = (1, \"a\")[-3]\n", .message = "index -3 out of range of tuple[int, str]" },
+        .{ .source = "x = [1][\"a\"]\n", .message = "unhandled index operation list[str]" },
+        .{ .source = "x = [i for i in 3]\n", .message = "int value is not iterable" },
+        .{ .source = "x = [i for i in \"abc\"]\n", .message = "str value is not iterable" },
+        .{ .source = "def f(x: dict[str, int]): return [k + v for k, v in x.items()]\n" },
+        .{ .source = "def f(x: dict[str, int]): return x.get(\"a\") + 1\n" },
+        .{ .source = "def f(x: dict[str, int]): return x[1]\n", .message = "unhandled index operation dict[str, int][int]" },
+        .{ .source = "x = -\"a\"\n", .message = "unknown unary op: - str" },
+        .{ .source = "x = 1 < \"a\"\n", .message = "int < str not implemented" },
+        .{ .source = "x = \"a\"[\"b\":]\n", .message = "slice index: got str, want int" },
+        .{ .source = "x = max([1, 2]) + 1\ny = max(1, 2) + \"a\"\n", .message = "unknown binary op: int + str" },
+    });
+}
+
+test "an annotation is a type" {
+    try check_all(.optional, &.{
+        .{ .source = "x: typing.Callable[[int], str] = lambda i: str(i)\n" },
+        .{ .source = "def g(a: str) -> str: return a\nx: typing.Callable[[int], str] = g\n", .message = "x: got typing.Callable[[str], str], want typing.Callable[[int], str]" },
+        .{ .source = "x: strng = 1\n", .message = "unknown type: strng (did you mean str?)" },
+        .{ .source = "x: int[str] = 1\n", .message = "int has no type parameters" },
+        .{ .source = "x: typing.Text = 1\n", .message = "unknown type: typing.Text" },
+        .{ .source = "x: 3 = 1\n", .message = "got int literal, not an identifier" },
+        .{ .source = "x: " ++ "tuple[" ++ "int, " ** 300 ++ "] = ()\n", .message = "the type has more than 256 names" },
+        .{ .source = "x: typing.Any = 1\ny = x + \"a\" if False else 0\n" },
+    });
+}
+
+test "required types leave nothing open" {
+    try check_all(.required, &.{
+        .{ .source = "def f(x: int): return x\n", .message = "f needs the type of its result, such as -> None" },
+        .{ .source = "def f(x) -> int: return 1\n", .message = "f: parameter x needs a type" },
+        .{ .source = "def f(*, x: int) -> int: return x\ny = f(x = 1)\n" },
+        .{ .source = "x = sorted([3, 1], key = lambda i: -i)[0] + 1\n" },
+        .{ .source = "x = [1]\nx.append(\"a\")\n", .message = "append: for parameter 1: got str, want int" },
+        .{ .source = "def f(x: dict[str, int]) -> int: return x.get(\"a\") + 1\n", .message = "unknown binary op: int | None + int" },
+        .{ .source = "def f(x: dict[str, int]) -> int: return x.get(\"a\", 0) + 1\n" },
+        .{ .source = "def f(c: bool) -> int:\n    x = 1\n    if c: x = \"a\"\n    return x + 1\n", .message = "unknown binary op: str | int + int" },
+        .{ .source = "x = [a + b for a, b in zip([1, 2], [\"a\", \"b\"])]\n", .message = "unknown binary op: int + str" },
+        .{ .source = "x = [i + s for i, s in enumerate(\"a b\".split())]\n", .message = "unknown binary op: int + str" },
+        .{ .source = "x = [1, [2]]\nx[1][0] = 3\n", .message = "int | list[int] value does not support item assignment" },
+        .{ .source = "def f(x: list[int] | dict[int, str]) -> None: x[0] = 3\n", .message = "a value: got int, want str" },
+        .{ .source = "x = {\"a\": 1}[\"a\"] + \"b\"\n", .message = "unknown binary op: int + str" },
+    });
+}
+
+test "a loop has the types of all its turns" {
+    const filled_later = "def f(lines):\n    current = None\n    for line in lines:\n        if line.startswith(\"#\"): current = []\n        else: current.append(line)\nf([\"#a\", \"b\"])\n";
+    const shift = "def f():\n    a, b, c, d, e = None, \"\", (), [], 5\n    for i in range(4):\n        a = b\n        b = c\n        c = d\n        d = e\n    g = lambda: a + 1\n    return g()\nf()\n";
+    try check_all(.optional, &.{
+        .{ .source = filled_later },
+        .{ .source = shift },
+        .{ .source = "def f():\n    prev = None\n    for i in range(3):\n        if i > 0: y = prev + 1\n        prev = i\nf()\n" },
+        .{ .source = "def f():\n    for i in range(3):\n        for j in range(3):\n            def g(x = 1 + \"a\"): pass\n", .message = "unknown binary op: int + str" },
+    });
+    const too_hard = "the types of the variables in this loop are too hard to follow: move its body to a function, or give them types";
+    try check_all(.required, &.{
+        .{ .source = "def f() -> None:\n    x = 1\n    for i in range(2):\n        for j in range(2):\n            for k in range(2):\n                x = 1\n                for l in range(2):\n                    y = x + 1\n                    x = \"a\"\n", .message = "unknown binary op: int | str + int" },
+        .{ .source = "def f() -> None:\n    x = ()\n    for i in range(9): x = (x, i)\n", .message = too_hard },
+        .{ .source = "def f() -> None:\n    x: tuple = ()\n    for i in range(9): x = (x, i)\n" },
+    });
+}
+
+test "a test of a type tells the type of a variable" {
+    const head = "def f(x: typing.Iterable[int], y: str | int, z: int | None):\n";
+    try check_all(.optional, &.{
+        .{ .source = head ++ "    if type(x) == \"list\": x.append(1)\n" },
+        .{ .source = head ++ "    if type(x) == \"list\": x.append(\"a\")\n", .message = "append: for parameter 1: got str, want int" },
+        .{ .source = head ++ "    if type(y) == type(\"\"): return y.upper()\n    return y + 1\n" },
+        .{ .source = head ++ "    if type(y) in (\"string\", \"bytes\"): return y.upper()\n    return y + 1\n" },
+        .{ .source = head ++ "    if z in (None, 0): return 0\n    return z + 1\n" },
+        .{ .source = head ++ "    if z in (1, 2): return z + 1\n    return z + 1\n", .message = "unknown binary op: int | None + int" },
+        .{ .source = head ++ "    if type(z) == type(None): return 0\n    return z + 1\n" },
+        .{ .source = "s = struct(a = 1)\ny = s.b if hasattr(s, \"b\") else 0\n" },
+        .{ .source = "s = struct(a = 1)\ny = 0 if not hasattr(s, \"a\") else s.b\n", .message = "struct has no .b field or method" },
+    });
+}
+
+test "calls that depend on the types of their arguments" {
+    try check_all(.optional, &.{
+        .{ .source = "d = {}\nd.update([[\"a\", 1]])\nd.update([(\"a\", 1)], b = 2)\n" },
+        .{ .source = "def f(x: dict[str, int]): return x.setdefault(\"a\") + 1\n" },
+    });
+    const functions = "def f(x: int) -> int: return x + 1\ndef g(x: int) -> int: return x + 2\n";
+    try check_all(.required, &.{
+        .{ .source = functions ++ "y = (f if 2 > 1 else g)(1) + 1\n" },
+        .{ .source = functions ++ "y = (f if 2 > 1 else g)(\"a\")\n", .message = "function: for parameter x: got str, want int" },
+        .{ .source = functions ++ "y = sorted([1, 2], key = f)\nz = max([1, 2], key = f) + 1\n" },
+        .{ .source = functions ++ "y = sorted([\"a\"], key = f)\n", .message = "sorted: for parameter key: got typing.Callable[[int], int], want typing.Callable[[str], typing.Any] | None" },
+        .{ .source = functions ++ "y = max(\"a\", \"b\", key = f)\n", .message = "max: for parameter key: got typing.Callable[[int], int], want typing.Callable[[str], typing.Any] | None" },
+        .{ .source = "x: typing.Callable[[str], int] = abs\n", .message = "x: got typing.Callable[[int | float], typing.Any], want typing.Callable[[str], int]" },
+        .{ .source = "def f(x: dict[str, int]) -> int: return x.setdefault(\"a\") + 1\n", .message = "setdefault: without argument 2 it uses None, want int" },
+        .{ .source = "def f(x: dict[str, int]) -> int: return x.setdefault(\"a\", 2) + 1\n" },
+        .{ .source = "def f(x: typing.Iterable[int]) -> int: return x[0]\n", .message = "unhandled index operation typing.Iterable[int][int]" },
+        .{ .source = "def f(x: typing.Iterable[int]) -> bool: return 1 in x\n", .message = "unknown binary op: int in typing.Iterable[int]" },
+        .{ .source = "def f(x: list[int], y: list[str]) -> bool: return x < y\n", .message = "list[int] < list[str] not implemented" },
+        .{ .source = "def f(x: list[tuple[int, str]]) -> bool: return x < [(1, \"a\")]\n" },
+    });
+}
+
+/// Two structs whose fields share the struct of the line before, so that each line doubles their size.
+fn write_shared_structs(writer: *std.Io.Writer, lines: usize) !void {
+    for ([_][]const u8{ "a", "b" }) |name| {
+        try writer.print("{s}0 = 1\n", .{name});
+        for (1..lines) |i| try writer.print("{0s}{1d} = struct(x = {0s}{2d}, y = {0s}{2d})\n", .{ name, i, i - 1 });
+    }
+    try writer.print("c = a{0d} if a0 else b{0d}\n", .{lines - 1});
+}
+
+test "structs of structs end the check" {
+    var buffer: [1 << 14]u8 = undefined;
+    var writer: std.Io.Writer = .fixed(&buffer);
+    try write_shared_structs(&writer, 100);
+    try check_all(.optional, &.{.{ .source = writer.buffered() }});
+}
+
+test "a union of many types ends the check" {
+    var buffer: [1 << 15]u8 = undefined;
+    var writer: std.Io.Writer = .fixed(&buffer);
+    try writer.writeAll("def f(c):\n    x = 1\n");
+    for (0..70) |i| {
+        try writer.writeAll("    if c: x = (");
+        for (0..7) |bit| try writer.writeAll(if (i >> @intCast(bit) & 1 == 1) "1, " else "\"\", ");
+        try writer.writeAll(")\n");
+    }
+    for (0..300) |_| try writer.writeAll("    for i in c: y = x + x\n");
+    try check_all(.optional, &.{.{ .source = writer.buffered() }});
+}
+
+const with_module: alondra.Options = .{
+    .dialect = .{ .types = .optional },
+    .loader = .{ .find = find_module },
+    .heap_bytes = 1 << 20,
+};
+
+fn find_module(_: ?*anyopaque, name: []const u8) ?[]const u8 {
+    if (std.mem.eql(u8, name, "ports.star")) return "def port(name: str) -> int: return 80\nhttp = 80\nprint(\"ports\")\n";
+    if (std.mem.eql(u8, name, "wrong.star")) return "def f(): return 1 + \"a\"\n";
+    return null;
+}
+
+fn count_line(context: ?*anyopaque, _: []const u8) void {
+    const lines: *u32 = @ptrCast(@alignCast(context.?));
+    lines.* += 1;
+}
+
+test "every file is checked before the first one runs" {
+    var lines: u32 = 0;
+    var options = with_module;
+    options.printer = .{ .context = &lines, .write = count_line };
+    var evaluator: alondra.Evaluator = undefined;
+    try evaluator.init(std.testing.allocator, options);
+    defer evaluator.deinit(std.testing.allocator);
+    const load = "load(\"ports.star\", \"port\", \"http\")\n";
+    try std.testing.expectError(error.Failed, evaluator.evaluate("test.star", load ++ "x = port(1)\n"));
+    try expect_string("port: for parameter name: got int, want str", evaluator.failure.message());
+    try std.testing.expectEqual(.type, evaluator.failure.kind);
+    try std.testing.expectEqual(@as(u32, 2), evaluator.failure.position.line);
+    try std.testing.expectError(error.Failed, evaluator.evaluate("test.star", load ++ "load(\"wrong.star\", \"f\")\n"));
+    try expect_string("wrong.star", evaluator.failure.position.file);
+    try std.testing.expectError(error.Failed, evaluator.evaluate("test.star", load ++ "x = http + \"a\"\n"));
+    try std.testing.expectEqual(@as(u32, 0), lines);
+    _ = try evaluator.evaluate("test.star", load ++ "x = port(\"a\") + http\n");
+    try std.testing.expectEqual(@as(u32, 1), lines);
+}
+
+/// A source that the host corrects after the first run.
+var changing_source: []const u8 = "";
+
+fn find_changing(_: ?*anyopaque, _: []const u8) ?[]const u8 {
+    return changing_source;
+}
+
+test "a module that did not compile can load again" {
+    var evaluator: alondra.Evaluator = undefined;
+    try evaluator.init(std.testing.allocator, .{ .heap_bytes = 1 << 20, .loader = .{ .find = find_changing } });
+    defer evaluator.deinit(std.testing.allocator);
+    const source = "load(\"module.star\", \"x\")\ny = x\n";
+    changing_source = "x = :\n";
+    try std.testing.expectError(error.Failed, evaluator.evaluate("test.star", source));
+    changing_source = "x = 1\n";
+    _ = try evaluator.evaluate("test.star", source);
+}

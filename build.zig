@@ -64,6 +64,8 @@ fn add_tests(b: *std.Build, step: *std.Build.Step, modules: Modules) void {
     const suites = [_]struct { []const u8, []const u8 }{
         .{ "library", "test/library_test.zig" },
         .{ "hostile input", "test/hostile_input_test.zig" },
+        .{ "types", "test/types_test.zig" },
+        .{ "host types", "test/host_types_test.zig" },
         .{ "conformance", "test/conformance/conformance.zig" },
     };
     for (suites) |suite| {

@@ -2,8 +2,10 @@
 const object = @import("../value/object.zig");
 const stack_module = @import("stack.zig");
 const token_module = @import("token.zig");
+const type_module = @import("../types/type.zig");
 const value_module = @import("../value/value.zig");
 
+const Type = type_module.Type;
 const Value = value_module.Value;
 
 /// One name of a file. Every identifier with the same text shares it, so the resolver finds what a name
@@ -38,6 +40,18 @@ pub const Binding = struct {
     is_loaded: bool = false,
     /// The binding that this one hides. The resolver restores it at the end of the block.
     hidden: ?*Binding = null,
+
+    /// The checker sets the fields from here on. This one is the type of the annotation, or that of a loaded or
+    /// a predeclared name.
+    declared: ?Type = null,
+    /// The types of all the values that the variable gets.
+    assigned: Type = .never,
+    /// The type where the checker is, or null when it knows no more than `declared` and `assigned`.
+    current: ?Type = null,
+    /// The type at the end of a branch, while the checker joins it with another branch.
+    joined: ?Type = null,
+    /// Whether the checker has joined the type already.
+    is_joined: bool = false,
 
     pub const Kind = enum { local, global, predeclared };
 };
@@ -110,7 +124,7 @@ fn height_of_call(call: *const Call) u32 {
 
 fn height_of_lambda(function: *const Function) u32 {
     var height = function.body.expression.height;
-    for (function.parameters) |parameter| height = @max(height, height_or_zero(parameter.default), height_or_zero(parameter.annotation));
+    for (function.parameters) |parameter| height = @max(height, height_or_zero(parameter.default));
     return height;
 }
 
@@ -217,7 +231,7 @@ pub const Parameter = struct {
     kind: Kind,
     default: ?*Expression = null,
     /// The type after the colon, which only a dialect with types allows.
-    annotation: ?*Expression = null,
+    annotation: ?Type = null,
     binding: ?*Binding = null,
 
     pub const Kind = enum { plain, rest, options };
@@ -234,7 +248,7 @@ pub const Function = struct {
     /// Null for a lambda and for the file.
     symbol: ?*Symbol,
     parameters: []const *Parameter,
-    result: ?*Expression = null,
+    result: ?Type = null,
     body: Body,
 
     /// The resolver sets the fields from here on.
@@ -247,6 +261,8 @@ pub const Function = struct {
     globals_len: u32 = 0,
     /// The variables of the functions around it that this one uses, in the order of their cells.
     captured: stack_module.Stack(*Binding) = .{},
+    /// What the checker found for the calls of the function. Null until it has read the definition.
+    signature: ?*const type_module.Signature = null,
 
     pub const Body = union(enum) { statements: []const *Statement, expression: *Expression };
 };
@@ -270,7 +286,7 @@ pub const Statement = struct {
     };
 };
 
-pub const Assign = struct { target: *Expression, value: *Expression, annotation: ?*Expression = null };
+pub const Assign = struct { target: *Expression, value: *Expression, annotation: ?Type = null };
 pub const Augment = struct { operator: Operator, target: *Expression, value: *Expression };
 pub const If = struct { condition: *Expression, then: []const *Statement, otherwise: []const *Statement };
 pub const For = struct { target: *Expression, iterable: *Expression, body: []const *Statement };

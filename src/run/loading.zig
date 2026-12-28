@@ -1,6 +1,7 @@
 //! Compiles files and runs them, with the modules that they load.
 const std = @import("std");
 const ast = @import("../syntax/ast.zig");
+const checker = @import("../check/checker.zig");
 const code_module = @import("../compile/code.zig");
 const compiler_function = @import("../compile/compiler_function.zig");
 const evaluator_module = @import("evaluator.zig");
@@ -18,23 +19,25 @@ const Evaluator = evaluator_module.Evaluator;
 const Module = code_module.Module;
 const Value = value_module.Value;
 
-/// Runs a file, after the modules that it loads. Its values are frozen when it ends.
+/// Runs a file, after the modules that it loads. Every file is compiled and checked before the first one runs. The
+/// values of a file are frozen when it ends.
 pub fn run(evaluator: *Evaluator, name: []const u8, source: []const u8) Error!*Module {
-    if (evaluator.load_depth == limits.load_depth_max) {
-        return fail_in(evaluator, name, evaluator.fail("the modules load each other more than {d} deep", .{limits.load_depth_max}));
-    }
-    evaluator.load_depth += 1;
-    defer evaluator.load_depth -= 1;
-    const module = compile(evaluator, name, source) catch |err| return fail_in(evaluator, name, err);
-    try evaluator.modules.put_string(&evaluator.heap, try evaluator.intern(module.name), .from_object(module));
+    const module = try compile(evaluator, name, source);
+    try run_module(evaluator, module);
+    return module;
+}
+
+fn run_module(evaluator: *Evaluator, module: *Module) Error!void {
     errdefer module.state = .failed;
     // The modules that it loads run first. So no value of this file exists when one of them freezes the heap.
-    for (module.loads) |import| _ = try load(evaluator, module, import);
+    for (module.loads) |import| {
+        if (import.module.state == .compiled) try run_module(evaluator, import.module);
+        if (import.module.state == .failed) return refuse_failed(evaluator, module, import.position, import.module.name);
+    }
     module.state = .running;
     try run_code(evaluator, module);
     module.state = .done;
     evaluator.heap.freeze();
-    return module;
 }
 
 /// Names the file in a failure that has no place in it, such as a heap that the compiler filled.
@@ -49,40 +52,63 @@ fn find_module(evaluator: *const Evaluator, name: *object.String) ?*Module {
     return @ptrFromInt(evaluator.modules.entries[position].value.bits());
 }
 
-/// The source of the file must stay valid until `reset` or `deinit`.
+/// Compiles a file, after the modules that it loads. The source must stay valid until `reset` or `deinit`.
 fn compile(evaluator: *Evaluator, name: []const u8, source: []const u8) Error!*Module {
+    if (evaluator.load_depth == limits.load_depth_max) {
+        return fail_in(evaluator, name, evaluator.fail("the modules load each other more than {d} deep", .{limits.load_depth_max}));
+    }
+    evaluator.load_depth += 1;
+    defer evaluator.load_depth -= 1;
+    const module = add_module(evaluator, name, source) catch |err| return fail_in(evaluator, name, err);
+    // The host can give a corrected source to the next run.
+    errdefer evaluator.modules.remove(evaluator.modules.find_text(keys.hash_text(name), name).?);
+    const outer = evaluator.compiled;
+    evaluator.compiled = module;
+    defer evaluator.compiled = outer;
+    const mark = evaluator.heap.scratch_start;
+    defer evaluator.heap.release_scratch(mark);
+    compile_tree(evaluator, module) catch |err| return fail_in(evaluator, name, err);
+    module.state = .compiled;
+    return module;
+}
+
+fn add_module(evaluator: *Evaluator, name: []const u8, source: []const u8) Error!*Module {
     const heap = &evaluator.heap;
     const module: *Module = @ptrCast(try heap.allocate(@sizeOf(Module)));
+    const text = try evaluator.intern(name);
     module.* = .{
-        .name = (try evaluator.intern(name)).text(),
+        .name = text.text(),
         .source = source,
         .globals = undefined,
         .global_names = &.{},
         .is_exported = &.{},
         .code = undefined,
     };
-    const outer = evaluator.compiled;
-    evaluator.compiled = module;
-    defer evaluator.compiled = outer;
-    const mark = heap.scratch_start;
-    defer heap.release_scratch(mark);
-    const file = try parser.parse(evaluator, source);
-    try resolver.resolve(evaluator, file);
-    module.code = try compiler_function.compile_file(evaluator, module, file.function);
-    module.global_names = module.code.local_names[0..file.function.globals_len];
-    module.loads = try list_imports(evaluator, file);
-    module.is_exported = try list_exported(evaluator, module);
+    try evaluator.modules.put_string(heap, text, .from_object(module));
     return module;
 }
 
-fn list_imports(evaluator: *Evaluator, file: ast.File) Error![]const code_module.Import {
+/// The syntax tree lies in the scratch memory, and the trees of the modules that the file loads lie above it.
+fn compile_tree(evaluator: *Evaluator, module: *Module) Error!void {
+    const file = try parser.parse(evaluator, module.source);
+    try resolver.resolve(evaluator, file);
+    const loaded = try evaluator.heap.allocate_scratch(*Module, file.loads.len);
+    for (loaded, file.loads) |*slot, statement| slot.* = try find_or_compile(evaluator, module, statement);
+    if (evaluator.options.dialect.types != .none) module.global_types = try checker.check(evaluator, loaded, file);
+    module.code = try compiler_function.compile_file(evaluator, module, file.function);
+    module.global_names = module.code.local_names[0..file.function.globals_len];
+    module.loads = try list_imports(evaluator, file, loaded);
+    module.is_exported = try list_exported(evaluator, module);
+}
+
+fn list_imports(evaluator: *Evaluator, file: ast.File, loaded: []const *Module) Error![]const code_module.Import {
     var len: usize = 0;
     for (file.loads) |statement| len += statement.names.len;
     const imports = try evaluator.heap.allocate_array(code_module.Import, len);
     var next: usize = 0;
-    for (file.loads) |statement| {
+    for (file.loads, loaded) |statement, module| {
         for (statement.names) |name| {
-            imports[next] = .{ .module = statement.module, .original = name.original, .position = name.position, .index = name.binding.?.index };
+            imports[next] = .{ .module = module, .original = name.original, .position = name.position, .index = name.binding.?.index };
             next += 1;
         }
     }
@@ -96,40 +122,49 @@ fn list_exported(evaluator: *Evaluator, module: *const Module) Error![]const boo
     return is_exported;
 }
 
-/// The value that a `load` names, from a module that has already run or that this call runs.
-fn load(evaluator: *Evaluator, importer: *const Module, import: code_module.Import) Error!Value {
-    const module = try find_or_run(evaluator, importer, import);
-    const index = module.find(import.original.text());
-    if (index) |known| {
-        const value = module.globals[known];
-        if (module.is_exported[known] and value != .unbound) return value;
+/// The module of a `load`, which has each name that the statement takes from it.
+fn find_or_compile(evaluator: *Evaluator, importer: *const Module, statement: *const ast.Load) Error!*Module {
+    const position = statement.names[0].position;
+    const module = find_module(evaluator, statement.module) orelse try compile_module(evaluator, importer, position, statement.module.text());
+    switch (module.state) {
+        .compiled, .done => {},
+        .failed => return refuse_failed(evaluator, importer, position, module.name),
+        .compiling, .running => return fail_at(evaluator, importer, position, "cannot load {s}: cycle in load graph", .{module.name}),
     }
-    return refuse_name(evaluator, importer, import, module);
+    for (statement.names) |name| {
+        const index = module.find(name.original.text());
+        if (index == null or !module.is_exported[index.?]) return refuse_name(evaluator, importer, name.position, name.original.text(), module);
+    }
+    return module;
 }
 
-fn find_or_run(evaluator: *Evaluator, importer: *const Module, import: code_module.Import) Error!*Module {
-    const name = import.module.text();
-    if (find_module(evaluator, import.module)) |module| {
-        if (module.state == .done) return module;
-        return fail_at(evaluator, importer, import.position, "cannot load {s}: {s}", .{ name, if (module.state == .failed) "it failed before" else "cycle in load graph" });
-    }
+fn compile_module(evaluator: *Evaluator, importer: *const Module, position: u32, name: []const u8) Error!*Module {
     const loader = evaluator.options.loader orelse
-        return fail_at(evaluator, importer, import.position, "load not implemented by this application", .{});
+        return fail_at(evaluator, importer, position, "load not implemented by this application", .{});
     const source = loader.find(loader.context, name) orelse
-        return fail_at(evaluator, importer, import.position, "cannot load {s}: no such module", .{name});
-    return run(evaluator, name, source);
+        return fail_at(evaluator, importer, position, "cannot load {s}: no such module", .{name});
+    return compile(evaluator, name, source);
 }
 
-fn refuse_name(evaluator: *Evaluator, importer: *const Module, import: code_module.Import, module: *const Module) Error {
-    const wanted = import.original.text();
+fn refuse_failed(evaluator: *Evaluator, importer: *const Module, position: u32, name: []const u8) Error {
+    return fail_at(evaluator, importer, position, "cannot load {s}: it failed before", .{name});
+}
+
+/// The value of a global of a module that has run. The module can end without setting it.
+fn read_import(evaluator: *Evaluator, importer: *const Module, import: code_module.Import) Error!Value {
+    const name = import.original.text();
+    return import.module.get(name) orelse refuse_name(evaluator, importer, import.position, name, import.module);
+}
+
+fn refuse_name(evaluator: *Evaluator, importer: *const Module, position: u32, wanted: []const u8, module: *const Module) Error {
     var near: evaluator_module.Nearest = .init(wanted);
     for (module.global_names, module.is_exported) |name, is_exported| {
         if (is_exported) near.consider(name.text());
     }
     if (near.found) |found| {
-        return fail_at(evaluator, importer, import.position, "load: name {s} not found in module {s} (did you mean {s}?)", .{ wanted, module.name, found });
+        return fail_at(evaluator, importer, position, "load: name {s} not found in module {s} (did you mean {s}?)", .{ wanted, module.name, found });
     }
-    return fail_at(evaluator, importer, import.position, "load: name {s} not found in module {s}", .{ wanted, module.name });
+    return fail_at(evaluator, importer, position, "load: name {s} not found in module {s}", .{ wanted, module.name });
 }
 
 fn fail_at(evaluator: *Evaluator, module: *const Module, position: u32, comptime format: []const u8, arguments: anytype) Error {
@@ -149,7 +184,7 @@ fn run_code(evaluator: *Evaluator, module: *Module) Error!void {
     // The globals are the first registers while the file runs, and go to the heap at its end.
     module.globals = base;
     const globals = base[0..module.global_names.len];
-    for (module.loads) |import| base[import.index] = try load(evaluator, module, import);
+    for (module.loads) |import| base[import.index] = try read_import(evaluator, module, import);
     const kept = try evaluator.heap.allocate_array(Value, globals.len);
     // This runs after a failure too, because a function of the file can outlive the failed run.
     defer {

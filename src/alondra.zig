@@ -46,6 +46,8 @@ pub const struct_constructor = @import("builtin/structures.zig").constructor;
 pub const create_struct = @import("builtin/structures.zig").create;
 /// Goes through the elements of a list, a dict or another iterable value.
 pub const Iterator = @import("value/iteration.zig").Iterator;
+/// A dict in the parameters of a function for `Evaluator.define_function`.
+pub const Dict = @import("host/reflection.zig").Dict;
 /// The memory of the values, `Evaluator.heap`. It makes strings, tuples, floats and other objects.
 pub const Heap = @import("value/heap.zig").Heap;
 pub const limits = @import("limits.zig");
@@ -53,7 +55,13 @@ pub const limits = @import("limits.zig");
 test {
     std.testing.refAllDecls(@This());
     _ = @import("builtin/methods.zig");
+    _ = @import("builtin/signatures.zig");
+    _ = @import("check/value_type.zig");
+    _ = @import("types/operations.zig");
+    _ = @import("types/relations.zig");
+    _ = @import("types/type.zig");
     _ = @import("builtin/universal.zig");
+    _ = @import("host/reflection.zig");
     _ = @import("run/spelling.zig");
     _ = @import("syntax/scanner.zig");
     _ = @import("syntax/parser.zig");

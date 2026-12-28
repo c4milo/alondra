@@ -1,0 +1,281 @@
+//! The checker's half for calls: which argument goes to which parameter, and the type of the result.
+const std = @import("std");
+const ast = @import("../syntax/ast.zig");
+const checker_expression = @import("checker_expression.zig");
+const checker_module = @import("checker.zig");
+const evaluator_module = @import("../run/evaluator.zig");
+const operations = @import("../types/operations.zig");
+const relations = @import("../types/relations.zig");
+const type_module = @import("../types/type.zig");
+
+const Checker = checker_module.Checker;
+const Error = evaluator_module.Error;
+const Expression = ast.Expression;
+const Parameter = type_module.Parameter;
+const Signature = type_module.Signature;
+const Type = type_module.Type;
+
+/// What stands for each placeholder of a signature.
+const Replacements = std.EnumArray(type_module.Placeholder, ?Type);
+
+pub fn check(checker: *Checker, position: u32, call: *const ast.Call) Error!Type {
+    const function = try checker_expression.infer(checker, call.function);
+    const mark = checker.types.len;
+    defer checker.types.len = mark;
+    if (function == .function) return check_signature(checker, position, call, function.function);
+    if (function == .one_of and function.is_certain()) return check_each(checker, position, call, function);
+    for (call.positional) |argument| _ = try checker_expression.infer(checker, argument);
+    for (call.named) |argument| _ = try checker_expression.infer(checker, argument.value);
+    try check_unpacked(checker, call);
+    if (!can_call(function)) return checker.fail(position, "invalid call of non-function ({f})", .{function});
+    return .any;
+}
+
+/// A call of a value that can be any one of several functions.
+fn check_each(checker: *Checker, position: u32, call: *const ast.Call, function: Type) Error!Type {
+    var joined: Type = .never;
+    for (function.members()) |member| {
+        const result: Type = switch (member) {
+            .function => |signature| try check_signature(checker, position, call, signature),
+            .callable => .any,
+            else => return checker.fail(position, "invalid call of non-function ({f})", .{function}),
+        };
+        joined = try checker.join(joined, result);
+    }
+    return joined;
+}
+
+fn can_call(function: Type) bool {
+    for (function.members()) |member| {
+        const is_function = member == .function or member == .callable or operations.is_open(member);
+        if (is_function != function.is_certain()) return is_function;
+    }
+    return function.is_certain();
+}
+
+/// The `*rest` and the `**options` of a call.
+fn check_unpacked(checker: *Checker, call: *const ast.Call) Error!void {
+    if (call.rest) |rest| {
+        _ = try checker_expression.item_of(checker, rest.position, try checker_expression.infer(checker, rest));
+    }
+    if (call.options) |options| {
+        const found = try checker_expression.infer(checker, options);
+        const wanted: Type = .{ .dict = &.{ .key = .string, .value = .any } };
+        if (!relations.fits(found, wanted)) return checker.fail(options.position, "argument after ** must be a mapping, not {f}", .{found});
+    }
+}
+
+/// How failures name the function.
+fn name_of(function: *const Expression) []const u8 {
+    return switch (function.data) {
+        .identifier => |identifier| identifier.symbol.text(),
+        .dot => |dot| dot.symbol.text(),
+        else => "function",
+    };
+}
+
+fn check_signature(checker: *Checker, position: u32, call: *const ast.Call, signature: *const Signature) Error!Type {
+    const mark = checker.types.len;
+    const name = name_of(call.function);
+    for (call.positional, 0..) |argument, place| {
+        const parameter = find_positional(signature, place) orelse
+            return checker.fail(argument.position, "{s}: got {d} arguments, want at most {d}", .{ name, call.positional.len, place });
+        try check_argument(checker, name, argument, parameter, place + 1);
+    }
+    for (call.named) |argument| {
+        const parameter = try find_named(checker, name, call, signature, argument);
+        try check_argument(checker, name, argument.value, parameter, 0);
+    }
+    try check_unpacked(checker, call);
+    if (call.rest == null and call.options == null) try check_missing(checker, position, name, call, signature);
+    var result = signature.result;
+    if (signature.is_generic) {
+        const found = checker.types.items[mark..checker.types.len];
+        const replacements = try replace_arguments(checker, call, found);
+        try check_functions(checker, name, call, signature, found, &replacements);
+        result = try substitute(checker, result, &replacements);
+    }
+    return if (checker.is_strict or signature.is_from_file) result else loosen(checker, result);
+}
+
+fn check_argument(checker: *Checker, function: []const u8, argument: *const Expression, parameter: *const Parameter, number: usize) Error!void {
+    const found = try checker_expression.check(checker, argument, parameter.type);
+    try checker.expect(argument.position, found, parameter.type, .{ .parameter = .{ .function = function, .name = parameter.name, .number = number } });
+    try checker.types.push(checker.heap, found);
+}
+
+/// Checks the functions among the arguments, such as `key`, now that the types of the other arguments are known.
+fn check_functions(checker: *Checker, name: []const u8, call: *const ast.Call, signature: *const Signature, found: []const Type, replacements: *const Replacements) Error!void {
+    for (found, 0..) |given, i| {
+        if (given != .function) continue;
+        const named = if (i < call.positional.len) null else call.named[i - call.positional.len];
+        const parameter = if (named) |argument| try find_named(checker, name, call, signature, argument) else find_positional(signature, i).?;
+        const argument = if (named) |known| known.value else call.positional[i];
+        const wanted = try substitute(checker, parameter.type, replacements);
+        try checker.expect(argument.position, given, wanted, .{ .parameter = .{ .function = name, .name = parameter.name, .number = i + 1 } });
+    }
+}
+
+fn find_positional(signature: *const Signature, place: usize) ?*const Parameter {
+    if (place < signature.parameters.len and relations.is_positional(signature.parameters[place])) return &signature.parameters[place];
+    return signature.find_kind(.rest);
+}
+
+fn find_named(checker: *Checker, name: []const u8, call: *const ast.Call, signature: *const Signature, argument: ast.Call.Named) Error!*const Parameter {
+    const wanted = argument.symbol.text();
+    for (signature.parameters, 0..) |*parameter, place| {
+        const has_name = parameter.kind == .plain or parameter.kind == .named;
+        if (!has_name or !std.mem.eql(u8, parameter.name, wanted)) continue;
+        if (parameter.kind == .plain and place < call.positional.len) {
+            return checker.fail(argument.position, "{s}: got multiple values for parameter {s}", .{ name, wanted });
+        }
+        return parameter;
+    }
+    if (signature.find_kind(.options)) |options| return options;
+    var near: evaluator_module.Nearest = .init(wanted);
+    for (signature.parameters) |parameter| {
+        if (parameter.kind == .plain or parameter.kind == .named) near.consider(parameter.name);
+    }
+    if (near.found) |found| return checker.fail(argument.position, "{s}: unexpected keyword argument {s} (did you mean {s}?)", .{ name, wanted, found });
+    return checker.fail(argument.position, "{s}: unexpected keyword argument {s}", .{ name, wanted });
+}
+
+fn check_missing(checker: *Checker, position: u32, name: []const u8, call: *const ast.Call, signature: *const Signature) Error!void {
+    for (signature.parameters, 0..) |parameter, place| {
+        if (place >= call.positional.len) try check_absent(checker, position, name, place, parameter);
+        if (!parameter.is_required or parameter.kind == .rest or parameter.kind == .options) continue;
+        if (relations.is_positional(parameter) and place < call.positional.len) continue;
+        if (parameter.name.len == 0) return checker.fail(position, "{s}: got {d} arguments, want at least {d}", .{ name, call.positional.len, count_required(signature) });
+        if (!is_named(call, parameter.name)) return checker.fail(position, "{s}: missing argument for {s}", .{ name, parameter.name });
+    }
+}
+
+fn check_absent(checker: *Checker, position: u32, name: []const u8, place: usize, parameter: Parameter) Error!void {
+    const used = parameter.absent orelse return;
+    if (!checker.is_strict or relations.fits(used, parameter.type)) return;
+    return checker.fail(position, "{s}: without argument {d} it uses {f}, want {f}", .{ name, place + 1, used, parameter.type });
+}
+
+fn count_required(signature: *const Signature) usize {
+    var count: usize = 0;
+    for (signature.parameters) |parameter| count += @intFromBool(parameter.is_required and relations.is_positional(parameter));
+    return count;
+}
+
+fn is_named(call: *const ast.Call, name: []const u8) bool {
+    for (call.named) |argument| {
+        if (std.mem.eql(u8, argument.symbol.text(), name)) return true;
+    }
+    return false;
+}
+
+// Built-in functions whose types depend on the call.
+
+/// The signature of a method for this receiver.
+pub fn bind_receiver(checker: *Checker, signature: *const Signature, receiver: Type) Error!*const Signature {
+    var replacements: Replacements = .initFill(null);
+    switch (receiver) {
+        .list, .set => |item| replacements.set(.item, item.*),
+        .dict => |entry| {
+            replacements.set(.key, entry.key);
+            replacements.set(.value, entry.value);
+        },
+        else => {},
+    }
+    return substitute_all(checker, signature, &replacements);
+}
+
+fn substitute_all(checker: *Checker, signature: *const Signature, replacements: *const Replacements) Error!*const Signature {
+    const parameters = try checker.heap.allocate_array(Parameter, signature.parameters.len);
+    for (parameters, signature.parameters) |*parameter, known| {
+        parameter.* = known;
+        parameter.type = try substitute(checker, known.type, replacements);
+    }
+    var bound = signature.*;
+    bound.parameters = parameters;
+    bound.result = try substitute(checker, signature.result, replacements);
+    return relations.create(checker.heap, Signature, bound);
+}
+
+/// `found` has the types of the arguments in the order of the call. A call with `*rest` or `**options` can have
+/// more of them.
+fn replace_arguments(checker: *Checker, call: *const ast.Call, found: []const Type) Error!Replacements {
+    var replacements: Replacements = .initFill(.any);
+    const has_more = call.rest != null or call.options != null;
+    replacements.set(.fields, if (has_more) .structure else try create_structure(checker, call, found[call.positional.len..]));
+    if (has_more) return replacements;
+    const positional = found[0..call.positional.len];
+    replacements.set(.second, if (positional.len > 1) positional[1] else .never);
+    replacements.set(.second_or_none, if (positional.len > 1) positional[1] else .none);
+    replacements.set(.row, try create_row(checker, positional));
+    if (positional.len == 0) return replacements;
+    const first_item = try find_item(checker, positional[0]);
+    replacements.set(.first_item, first_item orelse .any);
+    var chosen = if (positional.len == 1) first_item orelse positional[0] else positional[0];
+    for (positional[1..]) |argument| chosen = try checker.join(chosen, argument);
+    replacements.set(.chosen, chosen);
+    return replacements;
+}
+
+fn find_item(checker: *Checker, iterable: Type) Error!?Type {
+    var joined: ?Type = null;
+    for (iterable.members()) |member| {
+        const item = try operations.item_of(checker.heap, member, checker.is_strict) orelse continue;
+        joined = try checker.join(joined orelse .never, item);
+    }
+    return joined;
+}
+
+fn create_row(checker: *Checker, columns: []const Type) Error!Type {
+    const items = try checker.heap.allocate_array(Type, columns.len);
+    for (items, columns) |*item, column| item.* = try find_item(checker, column) orelse .any;
+    return type_module.bounded(.{ .tuple = items });
+}
+
+fn create_structure(checker: *Checker, call: *const ast.Call, found: []const Type) Error!Type {
+    const fields = try checker.heap.allocate_array(type_module.Record.Field, found.len);
+    for (fields, call.named, found) |*field, argument, field_type| field.* = .{ .name = argument.symbol.text(), .type = field_type };
+    return relations.structure(checker.heap, fields);
+}
+
+fn substitute(checker: *Checker, self: Type, replacements: *const Replacements) Error!Type {
+    const heap = checker.heap;
+    return switch (self) {
+        .placeholder => |placeholder| replacements.get(placeholder) orelse self,
+        .list => |item| relations.collection(heap, .list, try substitute(checker, item.*, replacements)),
+        .set => |item| relations.collection(heap, .set, try substitute(checker, item.*, replacements)),
+        .iterable => |item| relations.collection(heap, .iterable, try substitute(checker, item.*, replacements)),
+        .sequence => |item| relations.collection(heap, .sequence, try substitute(checker, item.*, replacements)),
+        .dict => |entry| relations.dict(heap, try substitute(checker, entry.key, replacements), try substitute(checker, entry.value, replacements)),
+        .tuple => |items| {
+            const changed = try heap.allocate_array(Type, items.len);
+            for (changed, items) |*slot, item| slot.* = try substitute(checker, item, replacements);
+            return type_module.bounded(.{ .tuple = changed });
+        },
+        .one_of => |found| substitute_union(checker, found, replacements),
+        .function => |signature| .{ .function = if (signature.is_generic) try substitute_all(checker, signature, replacements) else signature },
+        else => self,
+    };
+}
+
+fn substitute_union(checker: *Checker, self: *const type_module.Union, replacements: *const Replacements) Error!Type {
+    var joined: Type = .never;
+    for (self.members) |member| joined = try checker.join(joined, try substitute(checker, member, replacements));
+    return joined;
+}
+
+/// The result of a built-in function without what it says about the elements of a new collection, because the code
+/// can add others to it.
+fn loosen(checker: *Checker, self: Type) Error!Type {
+    return switch (self) {
+        .list => .{ .list = &relations.any },
+        .set => .{ .set = &relations.any },
+        .dict => .{ .dict = &relations.any_entry },
+        .one_of => |found| {
+            var joined: Type = .never;
+            for (found.members) |member| joined = try checker.join(joined, try loosen(checker, member));
+            return joined;
+        },
+        else => self,
+    };
+}

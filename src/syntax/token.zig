@@ -27,6 +27,7 @@ pub const Kind = enum(u8) {
     less_less,
     greater_greater,
     dot,
+    ellipsis,
     comma,
     equal,
     semicolon,
@@ -109,6 +110,7 @@ const signs = [_]struct { []const u8, Kind }{
     .{ "'*='", .star_equal },      .{ "'/='", .slash_equal },      .{ "'//='", .slash_slash_equal },
     .{ "'%='", .percent_equal },   .{ "'&='", .ampersand_equal },  .{ "'|='", .bar_equal },
     .{ "'^='", .caret_equal },     .{ "'<<='", .less_less_equal }, .{ "'>>='", .greater_greater_equal },
+    .{ "'...'", .ellipsis },
 };
 
 pub const keywords: std.StaticStringMap(Kind) = .initComptime(.{

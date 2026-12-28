@@ -15,7 +15,13 @@ const options_refused = [_][]const u8{ "while", "recursion", "loadbindsglobally"
 /// No chunk of `check_static` expects more errors than this.
 const errors_max = 64;
 
-const Group = enum { run, resolve, syntax };
+/// What the lines contain whose failure a chunk expects: the failure itself, or code of a function that the chunk
+/// gives to `verify.fails`.
+const failing_code = [_][]const u8{ "fails(", "###", "some_dict |= []", "x += 1", "\"abc\"[1] = \"B\"", "for x in \"abc\":" };
+/// No chunk has more lines that must fail than this.
+const failing_lines_max = 512;
+
+const Group = enum { run, types, resolve, syntax };
 /// How some messages of the resolver start. The syntax tests use undefined names, so `check_static` ignores
 /// these errors there.
 const names_failures = [_][]const u8{ "undefined: ", "cannot reassign ", "for loop not within " };
@@ -50,6 +56,7 @@ fn check_file(file: []const u8, source: []const u8, group: Group) !void {
         evaluator.options.dialect = dialect_of(&chunk);
         switch (group) {
             .run => try check_run(&evaluator, &chunk, &report),
+            .types => try check_types(&evaluator, &chunk, &report),
             .resolve, .syntax => try check_static(&evaluator, &chunk, &report, group),
         }
     }
@@ -77,6 +84,44 @@ fn check_run(evaluator: *alondra.Evaluator, chunk: *const Chunk, report: *host.R
     } else |_| {
         compare(evaluator, wanted, report);
     }
+}
+
+/// Runs the chunk with the checker, which must refuse only the lines whose failure the chunk expects. This makes
+/// such a line empty and runs the chunk again. `check_run` looks at the values and at the other failures.
+fn check_types(evaluator: *alondra.Evaluator, chunk: *const Chunk, report: *host.Report) !void {
+    const text = try pad(chunk);
+    defer std.testing.allocator.free(text);
+    evaluator.options.dialect.types = .optional;
+    var ignored: host.Report = .{ .file = "", .is_silent = true };
+    host.active_report = &ignored;
+    defer host.active_report = report;
+    for (0..failing_lines_max) |_| {
+        evaluator.reset();
+        try host.define(evaluator);
+        if (evaluator.evaluate("test.star", text)) |_| return else |_| {}
+        const failure = &evaluator.failure;
+        if (failure.kind != .type) return;
+        const line = line_of(text, failure.position.line);
+        if (!must_fail(line)) return report.add(failure.position.line, "the checker refused: {s}", .{failure.message()});
+        const code = line[std.mem.findNone(u8, line, " ").?..];
+        const empty: []const u8 = if (code[code.len - 1] == ':') "if 1:" else "pass";
+        @memset(code, ' ');
+        @memcpy(code[0..empty.len], empty);
+    }
+    report.add(chunk.line, "more than {d} lines fail", .{failing_lines_max});
+}
+
+fn must_fail(line: []const u8) bool {
+    for (failing_code) |known| {
+        if (std.mem.find(u8, line, known) != null) return true;
+    }
+    return false;
+}
+
+fn line_of(text: []u8, number: u32) []u8 {
+    var start: usize = 0;
+    for (1..number) |_| start = std.mem.findScalarPos(u8, text, start, '\n').? + 1;
+    return text[start .. std.mem.findScalarPos(u8, text, start, '\n') orelse text.len];
 }
 
 fn compare(evaluator: *const alondra.Evaluator, wanted: ?Expected, report: *host.Report) void {
@@ -130,11 +175,9 @@ fn find_expected(chunk: *const Chunk, line: u32) struct { usize, ?Expected } {
 }
 
 fn erase_line(text: []u8, line: u32) void {
-    var start: usize = 0;
-    for (1..line) |_| start = std.mem.findScalarPos(u8, text, start, '\n').? + 1;
-    const end = std.mem.findScalarPos(u8, text, start, '\n') orelse text.len;
-    const code = std.mem.trimStart(u8, text[start..end], " \t");
-    const place = text[end - code.len .. end];
+    const whole = line_of(text, line);
+    const code = std.mem.trimStart(u8, whole, " \t");
+    const place = whole[whole.len - code.len ..];
     const own = std.mem.trimEnd(u8, code[0..std.mem.findScalar(u8, code, '#').?], " ");
     // `pass` cannot stand inside a statement of several lines, so a line that ends in a comma becomes empty.
     const is_operand = own.len == 0 or own[own.len - 1] == ',';
@@ -146,16 +189,24 @@ fn erase_line(text: []u8, line: u32) void {
     } else @memcpy(place[0..4], "pass");
 }
 
-test "starlark" {
+fn check_core(group: Group) !void {
     const names = .{ "assign", "bool", "builtins", "bytes", "control", "dict", "float", "function", "int", "list", "misc", "set", "string", "tuple", "recursion", "while" };
     var is_passed = true;
     inline for (names) |name| {
-        check_file(name ++ ".star", @embedFile("starlark_go/starlark/" ++ name ++ ".star"), .run) catch |err| switch (err) {
+        check_file(name ++ ".star", @embedFile("starlark_go/starlark/" ++ name ++ ".star"), group) catch |err| switch (err) {
             error.TestExpectedEqual => is_passed = false,
             else => return err,
         };
     }
     try std.testing.expect(is_passed);
+}
+
+test "starlark" {
+    try check_core(.run);
+}
+
+test "the checker accepts what runs" {
+    try check_core(.types);
 }
 
 test "resolve" {

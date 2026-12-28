@@ -106,7 +106,7 @@ test "types are an option of the dialect" {
     const source = "def f(x: int, y: list[str] = []) -> str:\n    return str(x)\nz = f(1)\n";
     try expect_failure(.{}, source, "this dialect has no type annotations");
     var fixture: Fixture = .{};
-    const evaluator = try fixture.init(.{ .dialect = .{ .types = true } });
+    const evaluator = try fixture.init(.{ .dialect = .{ .types = .optional } });
     defer fixture.deinit();
     const module = try evaluator.evaluate("test.star", source);
     try expect_string("\"1\"", try evaluator.representation_of(module.get("z").?));

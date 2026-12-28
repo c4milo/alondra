@@ -5,6 +5,7 @@ const arguments_module = @import("../run/arguments.zig");
 const evaluator_module = @import("../run/evaluator.zig");
 const heap_module = @import("../value/heap.zig");
 const object = @import("../value/object.zig");
+const signatures = @import("signatures.zig");
 const value_module = @import("../value/value.zig");
 
 const Arguments = arguments_module.Arguments;
@@ -13,7 +14,11 @@ const Evaluator = evaluator_module.Evaluator;
 const Heap = heap_module.Heap;
 const Value = value_module.Value;
 
-const constructor_object: object.Builtin = .init("struct", construct);
+const constructor_object: object.Builtin = blk: {
+    var made: object.Builtin = .init("struct", construct);
+    made.signature = &signatures.structure;
+    break :blk made;
+};
 
 pub fn constructor() Value {
     return .from_object(&constructor_object);

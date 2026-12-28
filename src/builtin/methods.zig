@@ -7,6 +7,7 @@ const methods_set = @import("methods_set.zig");
 const methods_string = @import("methods_string.zig");
 const instruction_module = @import("../compile/instruction.zig");
 const object = @import("../value/object.zig");
+const signatures = @import("signatures.zig");
 
 const Builtin = object.Builtin;
 const Kind = object.Kind;
@@ -58,7 +59,10 @@ fn builtins_of(comptime group: Group) type {
     return struct {
         const objects: [names_in(group).len]Builtin = blk: {
             var made: [names_in(group).len]Builtin = undefined;
-            for (&made, names_in(group)) |*builtin, name| builtin.* = .init(name, @field(group.methods, name));
+            for (&made, names_in(group)) |*builtin, name| {
+                builtin.* = .init(name, @field(group.methods, name));
+                builtin.signature = &@field(@field(signatures.methods, @tagName(group.kind)), name);
+            }
             break :blk made;
         };
     };

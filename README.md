@@ -66,6 +66,7 @@ sites.star:3:13: fail: site docs has no copies
 | To | Use |
 | --- | --- |
 | Give files a name of your own, such as `struct` or a function in Zig | `evaluator.define` |
+| Give files a function whose parameters are a Zig struct | `evaluator.define_function`, as [Types](#types) shows |
 | Let files `load` other files | `Options.loader`, which returns the source of a module |
 | Take the output of `print` | `Options.printer` |
 | Stop a run that takes too long | `Options.steps_max` counts calls, loop turns and the elements that built-in functions read |
@@ -84,7 +85,7 @@ with sets and floats. Three options of `Options.dialect` are off by default:
 
 | Option | Allows |
 | --- | --- |
-| `types` | Type annotations, such as `def f(x: int) -> str:`. Nothing checks them yet |
+| `types` | Type annotations, such as `def f(x: int) -> str:`, and a [check of the types](#types) before a file runs |
 | `global_reassignment` | A second value for a global variable |
 | `top_level_control` | `if` and `for` outside a function |
 
@@ -96,6 +97,60 @@ the others that we know:
 - `<`, `<=`, `>` and `>=` between two sets fail. Use `issubset` and `issuperset`.
 - An element of a bytes value is an integer: `b"a"[0]` is `97`.
 - There is no option for `while` or for recursion, and there are no modules `json`, `math` or `time`.
+
+## Types
+
+With `.dialect = .{ .types = .optional }`, Alondra checks the types of a file, and of every file that it loads, before the
+first one runs. The annotations are those of starlark-rust:
+
+```python
+def backup(site: str, days: list[int], zone: str | None = None) -> str:
+    if zone == None:
+        zone = "us-east"
+    return "%s in %s on %d days" % (site, zone.upper(), len(days))
+
+backup("shop", days = 7)
+```
+
+```text
+backup.star:6:23: backup: for parameter days: got int, want list[int]
+```
+
+The checker follows the code, so it knows that `zone` is a string after the `if`. It finds the types of the variables
+itself, and it knows those of the built-in functions and methods.
+
+| Setting | A file |
+| --- | --- |
+| `.none` | Cannot have annotations. This is the default |
+| `.optional` | Can leave out any annotation. The checker refuses only code that fails whenever it runs |
+| `.required` | Must give the types of the parameters and of the result of each `def`. The checker refuses code that could fail for one of the types that a value can have |
+
+The types are `None`, `bool`, `int`, `float`, `str`, `bytes`, `range`, `struct`, `list[T]`, `set[T]`, `dict[K, V]`,
+`tuple[A, B]`, `tuple[T, ...]`, `typing.Iterable[T]`, `typing.Callable[[A, B], R]`, `typing.Any`, and `A | B` for a value of
+either type.
+
+A host declares its own types and functions as Zig structs. The fields of the last parameter become the named parameters
+of the function, a field with a default is optional, and an enum takes one of a few strings:
+
+```zig
+const Scheme = enum { http, https };
+const Site = struct { name: []const u8, port: ?u16 = null, scheme: Scheme = .https };
+
+fn add_site(sites: *Sites, evaluator: *alondra.Evaluator, site: Site) alondra.Error!void {
+    if (!sites.add(site)) return evaluator.fail("site: {s} exists already", .{site.name});
+}
+
+try evaluator.define_type(Scheme);
+try evaluator.define_function("site", &sites, add_site);
+```
+
+A file with `site(name = "shop", scheme = "htps")` then fails with `"htps" is not a Scheme (did you mean "https"?)`.
+`define_type` lets annotations use the name of a Zig type. For a struct it also defines a function of that name, which makes
+a value of the type.
+
+Two things can still go wrong when a file runs. A value of `typing.Any` can have any type, and nothing checks it when it
+goes to a variable or a parameter with an annotation. A `list[int]` is accepted as a `list[int | None]`, so a function can
+add `None` to the list of its caller. A function from `define_function` checks every value that it gets.
 
 ## Speed
 
@@ -120,7 +175,8 @@ it takes each number.
 ## How it is tested
 
 `zig build test` runs starlark-go's test files for the core language. [Their README](test/conformance/README.md) lists
-what we changed in them. It also runs tests of the Zig API: modules, limits, failures and calls in both directions.
+what we changed in them. It runs them once more with the type checker, which must accept all the code in them that works. Other tests cover the Zig
+API: modules, limits, failures, and calls in both directions.
 
 ## Contributing
 

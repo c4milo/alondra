@@ -111,10 +111,11 @@ fn write_collection(builder: *TextBuilder, value: Value, outer: ?*const Outer) E
         .tuple => .{ "(", ")" },
         .dict => .{ "{", "}" },
         .set => .{ "set([", "])" },
-        .structure => .{ "struct(", ")" },
+        .structure => .{ "(", ")" },
         else => unreachable,
     };
     const here: Outer = .{ .value = value, .outer = outer, .depth = if (outer) |known| known.depth + 1 else 0 };
+    if (value.is_kind(.structure)) try builder.append(value.type_name());
     try builder.append(open);
     // Values that nest too deep become `...` too.
     if (here.depth == limits.value_depth_max or is_open(value, outer)) {

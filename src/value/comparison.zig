@@ -114,6 +114,7 @@ fn is_range_equal(left: *const object.Range, right: *const object.Range) bool {
 }
 
 fn is_structure_equal(evaluator: *Evaluator, left: *const object.Structure, right: *const object.Structure, depth: usize) Error!bool {
+    if (left.record != right.record) return false;
     return try is_slice_equal(evaluator, left.names(), right.names(), depth) and
         try is_slice_equal(evaluator, left.values(), right.values(), depth);
 }
