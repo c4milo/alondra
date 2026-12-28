@@ -1,5 +1,5 @@
-//! What the test files of starlark-go expect of the program that runs them: the module `verify.star`, and
-//! some names of their own.
+//! What the test files of starlark-go expect of the program that runs them: the modules `verify.star` and
+//! `math.star`, and some names of their own.
 const std = @import("std");
 const alondra = @import("alondra");
 const pattern_module = @import("pattern.zig");
@@ -12,6 +12,8 @@ const Builtin = alondra.object.Builtin;
 
 /// The source of `verify.star`. `define` gives it `_verify` and `_freeze`.
 const assert_source = "verify = _verify\nfreeze = _freeze\n";
+/// The source of `math.star`. `define` gives it `_math`.
+const math_source = "math = _math\n";
 
 const functions = [_]struct { []const u8, Builtin.Call }{
     .{ "eq", assert_equal },
@@ -48,6 +50,7 @@ pub const Report = struct {
 pub threadlocal var active_report: *Report = undefined;
 
 pub fn find_module(_: ?*anyopaque, name: []const u8) ?[]const u8 {
+    if (std.mem.eql(u8, name, "math.star")) return math_source;
     return if (std.mem.eql(u8, name, "verify.star")) assert_source else null;
 }
 
@@ -59,6 +62,7 @@ pub fn define(evaluator: *Evaluator) !void {
         value.* = .from_object(builtin);
     }
     try evaluator.define("_verify", try alondra.create_struct(&evaluator.heap, &names, &values));
+    try evaluator.define("_math", try alondra.create_math(evaluator));
     try evaluator.define("_freeze", .from_object(&freeze_object));
     try evaluator.define("struct", alondra.struct_constructor());
 }

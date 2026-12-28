@@ -53,7 +53,7 @@ def total(values):
 print(total([1, 2, 3]))
 #> 29
 
-# There is no `round`, so a file writes its own.
+# `math.round` gives a float, as math.star shows. This function gives an integer.
 def round_to_int(x):
     return int(x + 0.5) if x >= 0 else int(x - 0.5)
 

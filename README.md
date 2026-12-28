@@ -69,10 +69,12 @@ functions.
 | To | Use |
 | --- | --- |
 | Give files a name of your own, such as `struct` or a function in Zig | `evaluator.define` |
+| Give files the functions of `math` | `evaluator.define("math", try alondra.create_math(&evaluator))` |
 | Give files a function whose parameters are a Zig struct | `evaluator.define_function`, as [Types](#types) shows |
 | Let files `load` other files | `Options.loader`, which returns the source of a module |
 | Take the output of `print` | `Options.printer` |
-| Stop a run that takes too long | `Options.steps_max` counts calls, loop turns, the elements that built-in functions read, and the work of the type checker |
+| Limit the work of a run | `Options.steps_max`, as [Limits and cancellation](#limits-and-cancellation) explains |
+| Stop a run from another thread | `evaluator.cancel` |
 | Limit the memory of a run | `Options.heap_bytes` |
 | Call a function that a file defines | `evaluator.call` |
 | Run many files, each with nothing left from the last | `evaluator.reset`, which also removes what `define`, `define_function` and `define_type` added |
@@ -80,6 +82,39 @@ functions.
 Alondra allocates memory in `Evaluator.init` and never again. The values of a run fill one block, which nothing
 frees until `reset` or `deinit`. This makes allocation cheap, but a loop that builds and drops many large values
 needs a large block. A run that fills its block fails with a message, as it does at every other limit.
+
+### Limits and cancellation
+
+`Options.steps_max` is the number of steps that the runs of an evaluator can take before its next `reset`. Each of
+these is one step:
+
+- a call
+- an iteration of a loop
+- an element that an operation reads
+- 64 bytes of text that an operation reads
+- an expression that the type checker reads
+
+The default is 100 million. Most runs that use all of these steps take between one and ten seconds. A file with 3,000
+declarations takes about 70,000 steps. Null turns the limit off.
+
+The same file always stops at the same step, on every computer. To stop a run after some time, call `evaluator.cancel`
+from another thread or from a signal handler:
+
+- The run fails with the message `the run was cancelled`, and `evaluator.failure.kind` is `.cancelled`.
+- Every later `evaluate` and `call` fails too, until `reset`.
+- End the other thread before you call `reset` or `deinit`. A late `cancel` stops the next run, and after `deinit` the
+  evaluator does not exist.
+
+A run usually stops within a millisecond. The parser and the compiler do not check for a `cancel`. Some operations on
+a long string, such as `hash` and `replace`, do not check either. With the default heap of 256 MiB, the longest delay
+that we measured is under two seconds, for a text of 200 MB. A smaller heap makes it shorter.
+
+### The module `math`
+
+`math` has the functions of [starlark-go's module](https://pkg.go.dev/go.starlark.net/lib/math), and the type checker
+knows their types. A result has the same bits on every CPU and every operating system, because Alondra calculates it
+without the math library of the system. The result is nearly always the float nearest to the exact value. In a
+comparison of 900,000 results, there was no other case.
 
 ## The language
 
@@ -99,7 +134,7 @@ the others that we know:
 - A tab in the indentation is an error.
 - `<`, `<=`, `>` and `>=` between two sets fail. Use `issubset` and `issuperset`.
 - An element of a bytes value is an integer: `b"a"[0]` is `97`.
-- There is no option for `while` or for recursion, and there are no modules `json`, `math` or `time`.
+- There is no option for `while` or for recursion, and there are no modules `json` or `time`.
 
 ## Types
 

@@ -19,6 +19,7 @@ output with these lines.
 | [functions.star](language/core/functions.star) | Parameters, `*names`, `**labels`, `lambda`, and functions as values |
 | [strings.star](language/core/strings.star) | Quotes, slices, formats, every string method, and bytes |
 | [numbers.star](language/core/numbers.star) | Integers of any size, floats, division, bits and conversions |
+| [math.star](language/core/math.star) | The module `math`: rounding, powers, logarithms and angles |
 | [lists.star](language/core/lists.star) | Lists, tuples, ranges, `sorted`, `enumerate` and `zip` |
 | [dicts.star](language/core/dicts.star) | Dicts and their methods |
 | [sets.star](language/core/sets.star) | Sets, their operators and their methods |

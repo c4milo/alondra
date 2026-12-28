@@ -1,5 +1,5 @@
-//! What each built-in function and method takes and returns, for the checker. `methods.zig` and `universal.zig`
-//! look up the signature by the name of the function, so a function without one does not compile.
+//! What each built-in function and method takes and returns, for the checker. `methods.zig`, `universal.zig` and
+//! `math_module.zig` look up the signature by the name of the function, so a function without one does not compile.
 const relations = @import("../types/relations.zig");
 const type_module = @import("../types/type.zig");
 
@@ -189,6 +189,44 @@ pub const functions = struct {
     }, .{ .list = &first_item });
     pub const tuple = define(&.{maybe(iterable)}, .{ .sequence = &first_item });
     pub const zip = define(&.{rest(iterable)}, .{ .list = &.{ .placeholder = .row } });
+};
+
+/// The functions of the module `math`.
+pub const math = struct {
+    const number = either(&.{ .float, .integer });
+    const unary = define(&.{one(number)}, .float);
+    const binary = define(&.{ one(number), one(number) }, .float);
+
+    pub const ceil = define(&.{one(number)}, .integer);
+    pub const floor = define(&.{one(number)}, .integer);
+    pub const log = define(&.{ one(number), maybe(number) }, .float);
+
+    pub const acos = unary;
+    pub const acosh = unary;
+    pub const asin = unary;
+    pub const asinh = unary;
+    pub const atan = unary;
+    pub const atanh = unary;
+    pub const cos = unary;
+    pub const cosh = unary;
+    pub const degrees = unary;
+    pub const exp = unary;
+    pub const fabs = unary;
+    pub const gamma = unary;
+    pub const radians = unary;
+    pub const round = unary;
+    pub const sin = unary;
+    pub const sinh = unary;
+    pub const sqrt = unary;
+    pub const tan = unary;
+    pub const tanh = unary;
+
+    pub const atan2 = binary;
+    pub const copysign = binary;
+    pub const hypot = binary;
+    pub const mod = binary;
+    pub const pow = binary;
+    pub const remainder = binary;
 };
 
 /// `struct(a = 1)`, whose result has the fields that the call names.
