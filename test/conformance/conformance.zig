@@ -190,7 +190,7 @@ fn erase_line(text: []u8, line: u32) void {
 }
 
 fn check_core(group: Group) !void {
-    const names = .{ "assign", "bool", "builtins", "bytes", "control", "dict", "float", "function", "int", "list", "misc", "set", "string", "tuple", "recursion", "while" };
+    const names = .{ "assign", "bool", "builtins", "bytes", "control", "dict", "float", "function", "int", "list", "math", "misc", "set", "string", "tuple", "recursion", "while" };
     var is_passed = true;
     inline for (names) |name| {
         check_file(name ++ ".star", @embedFile("starlark_go/starlark/" ++ name ++ ".star"), group) catch |err| switch (err) {
