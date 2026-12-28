@@ -24,13 +24,20 @@ pub const TextBuilder = struct {
         return builder.start + @sizeOf(object.String);
     }
 
-    /// Room for `len` more bytes, which the caller writes.
-    pub inline fn reserve(builder: *TextBuilder, len: usize) Error![]u8 {
+    /// The bytes after the text, up to the scratch memory or the longest string.
+    inline fn free_bytes(builder: *const TextBuilder) Error![]u8 {
         const at = builder.bytes_start() + builder.len;
         const end = @min(builder.heap.scratch_start, builder.bytes_start() + limits.string_bytes_max);
-        if (at > end or len > end - at) return error.HeapFull;
+        if (at > end) return error.HeapFull;
+        return @as([*]u8, @ptrFromInt(at))[0 .. end - at];
+    }
+
+    /// Room for `len` more bytes, which the caller writes.
+    pub inline fn reserve(builder: *TextBuilder, len: usize) Error![]u8 {
+        const free = try builder.free_bytes();
+        if (len > free.len) return error.HeapFull;
         builder.len += len;
-        return @as([*]u8, @ptrFromInt(at))[0..len];
+        return free[0..len];
     }
 
     pub inline fn append(builder: *TextBuilder, text: []const u8) Error!void {
@@ -49,10 +56,7 @@ pub const TextBuilder = struct {
     }
 
     pub fn print(builder: *TextBuilder, comptime format: []const u8, arguments: anytype) Error!void {
-        const at = builder.bytes_start() + builder.len;
-        if (at > builder.heap.scratch_start) return error.HeapFull;
-        const free = @as([*]u8, @ptrFromInt(at))[0 .. builder.heap.scratch_start - at];
-        const text = std.fmt.bufPrint(free, format, arguments) catch return error.HeapFull;
+        const text = std.fmt.bufPrint(try builder.free_bytes(), format, arguments) catch return error.HeapFull;
         builder.len += text.len;
     }
 
