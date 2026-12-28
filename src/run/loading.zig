@@ -22,9 +22,34 @@ const Value = value_module.Value;
 /// Runs a file, after the modules that it loads. Every file is compiled and checked before the first one runs. The
 /// values of a file are frozen when it ends.
 pub fn run(evaluator: *Evaluator, name: []const u8, source: []const u8) Error!*Module {
-    const module = try compile(evaluator, name, source);
+    evaluator.type_errors.clear();
+    const compiled = compile(evaluator, name, source);
+    if (evaluator.type_errors.count() > 0) {
+        remove_refused(evaluator);
+        if (!has_other_failure(evaluator, compiled)) return evaluator.fail_types();
+    }
+    const module = try compiled;
     try run_module(evaluator, module);
     return module;
+}
+
+/// Removes the modules with type errors, because the host can give corrected sources to the next run.
+fn remove_refused(evaluator: *Evaluator) void {
+    for (evaluator.modules.all(), 0..) |entry, position| {
+        if (entry.key == .unbound) continue;
+        const module: *const Module = @ptrFromInt(entry.value.bits());
+        if (module.is_refused) evaluator.modules.remove(@intCast(position));
+    }
+}
+
+/// Whether the compilation also failed for a reason that the user must fix first, such as a syntax error. A check that
+/// ends at a limit does not hide the type errors before it.
+fn has_other_failure(evaluator: *const Evaluator, compiled: Error!*Module) bool {
+    _ = compiled catch return switch (evaluator.failure.kind) {
+        .heap_full, .step_limit => false,
+        .syntax, .type, .evaluation, .cancelled => true,
+    };
+    return false;
 }
 
 fn run_module(evaluator: *Evaluator, module: *Module) Error!void {
@@ -100,12 +125,18 @@ fn compile_tree(evaluator: *Evaluator, module: *Module) Error!void {
     for (loaded, file.loads) |*slot, statement| {
         slot.* = try find_or_compile(evaluator, module, statement);
         module.height = @max(module.height, slot.*.height + 1);
+        module.is_refused = module.is_refused or slot.*.is_refused;
     }
     // An earlier evaluation can have compiled some of them.
     if (module.height >= limits.load_depth_max) return refuse_depth(evaluator);
-    if (evaluator.options.dialect.types != .none) module.global_types = try checker.check(evaluator, loaded, file);
-    module.code = try compiler_function.compile_file(evaluator, module, file.function);
-    module.global_names = module.code.local_names[0..file.function.globals_len];
+    if (evaluator.options.dialect.types != .none) {
+        const errors_before = evaluator.type_errors.count();
+        module.global_types = try checker.check(evaluator, loaded, file);
+        module.is_refused = module.is_refused or evaluator.type_errors.count() > errors_before;
+    }
+    module.global_names = try compiler_function.list_names(evaluator, file.function, file.function.globals_len);
+    // The code of a refused file never runs. The files that load it still need its names, to find their own errors.
+    if (!module.is_refused) module.code = try compiler_function.compile_file(evaluator, module, file.function);
     module.loads = try list_imports(evaluator, file, loaded);
     module.is_exported = try list_exported(evaluator, module);
 }

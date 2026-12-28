@@ -17,7 +17,7 @@ const errors_max = 64;
 
 /// The checker may refuse a line that contains one of these texts. Such a line fails when it runs: it has a `###`
 /// comment, it calls `fails`, or it is in a function that the chunk gives to `verify.fails`.
-const failing_code = [_][]const u8{ "fails(", "###", "some_dict |= []", "x += 1", "\"abc\"[1] = \"B\"", "for x in \"abc\":" };
+const failing_code = [_][]const u8{ "fails(", "###", "some_dict |= []", "x += 1", "\"abc\"[1] = \"B\"", "b\"abc\"[1] = b\"B\"", "for x in \"abc\":", "mm = 100)," };
 /// No chunk has more lines that must fail than this.
 const failing_lines_max = 512;
 
@@ -87,7 +87,7 @@ fn check_run(evaluator: *alondra.Evaluator, chunk: *const Chunk, report: *host.R
 }
 
 /// Runs the chunk with the checker, which must refuse only the lines whose failure the chunk expects. This makes
-/// such a line empty and runs the chunk again. `check_run` looks at the values and at the other failures.
+/// each such line empty and runs the chunk again. `check_run` looks at the values and at the other failures.
 fn check_types(evaluator: *alondra.Evaluator, chunk: *const Chunk, report: *host.Report) !void {
     const text = try pad(chunk);
     defer std.testing.allocator.free(text);
@@ -99,16 +99,25 @@ fn check_types(evaluator: *alondra.Evaluator, chunk: *const Chunk, report: *host
         evaluator.reset();
         try host.define(evaluator);
         if (evaluator.evaluate("test.star", text)) |_| return else |_| {}
-        const failure = &evaluator.failure;
-        if (failure.kind != .type) return;
-        const line = line_of(text, failure.position.line);
-        if (!may_refuse(line)) return report.add(failure.position.line, "the checker refused: {s}", .{failure.message()});
-        const code = line[std.mem.findNone(u8, line, " ").?..];
-        const empty: []const u8 = if (code[code.len - 1] == ':') "if 1:" else "pass";
-        @memset(code, ' ');
-        @memcpy(code[0..empty.len], empty);
+        if (evaluator.failure.kind != .type) return;
+        var emptied: u32 = 0;
+        for (evaluator.failure.type_errors) |found| {
+            if (found.position.line == emptied) continue;
+            const line = line_of(text, found.position.line);
+            if (!may_refuse(line)) return report.add(found.position.line, "the checker refused: {s}", .{found.message});
+            empty_line(line);
+            emptied = found.position.line;
+        }
     }
     report.add(chunk.line, "more than {d} lines fail", .{failing_lines_max});
+}
+
+/// Removes the code of the line, but keeps the blocks around it.
+fn empty_line(line: []u8) void {
+    const code = line[std.mem.findNone(u8, line, " ").?..];
+    const kept: []const u8 = if (code[code.len - 1] == ':') "if 1:" else "pass";
+    @memset(code, ' ');
+    @memcpy(code[0..kept.len], kept);
 }
 
 fn may_refuse(line: []const u8) bool {

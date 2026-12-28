@@ -27,6 +27,7 @@ pub const Printer = evaluator.Printer;
 pub const Module = code.Module;
 pub const Failure = failure.Failure;
 pub const Position = failure.Position;
+pub const TypeError = failure.TypeError;
 /// What a function of the host gets from its caller. `bind` and `expect` check it.
 pub const Arguments = arguments.Arguments;
 
@@ -65,6 +66,7 @@ test {
     _ = @import("builtin/universal.zig");
     _ = @import("host/reflection.zig");
     _ = @import("run/spelling.zig");
+    _ = @import("run/type_errors.zig");
     _ = @import("syntax/byte_search.zig");
     _ = @import("syntax/scanner.zig");
     _ = @import("syntax/parser.zig");

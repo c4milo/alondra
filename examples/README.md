@@ -42,7 +42,7 @@ types and says what the checker does not see.
 | [narrowing.star](language/types/narrowing.star) | How a test, such as `if port == None`, tells the checker the type |
 | [functions.star](language/types/functions.star) | `typing.Callable`, `typing.Iterable` and `typing.Never` |
 | [inference.star](language/types/inference.star) | Types that the checker infers without an annotation |
-| [refused/](language/types/refused) | Files that the checker refuses, with its messages |
+| [refused/](language/types/refused) | Files that the checker refuses, with its messages. [several.star](language/types/refused/several.star) has more than one error |
 
 In [language/types_required](language/types_required), `Dialect.types` is `.required`.
 [strict.star](language/types_required/strict.star) passes, and the files in

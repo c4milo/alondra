@@ -34,7 +34,8 @@ cargo. `zig build run-file -Doptimize=ReleaseSafe -- --times 5 <file>` measures 
 
 - **A test that fails without it.** A change of the language goes into the conformance tests, and a change of the Zig
   API into [test/library_test.zig](test/library_test.zig). A change of the type checker goes into
-  [test/types_test.zig](test/types_test.zig), and one of `define_function` or `define_type` into
+  [test/types_test.zig](test/types_test.zig), or into [test/type_errors_test.zig](test/type_errors_test.zig) when it
+  is about several errors in one run. A change of `define_function` or `define_type` goes into
   [test/host_types_test.zig](test/host_types_test.zig). A change of a function of `math` goes into
   [test/math_test.zig](test/math_test.zig). [test/math_values.py](test/math_values.py) calculates the exact results that
   it compares with, and says how to run it.

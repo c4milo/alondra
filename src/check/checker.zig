@@ -70,7 +70,7 @@ pub const Checker = struct {
     /// Whether the checker only looks for the types that the variables of a loop get. A statement that fails then
     /// changes nothing: the types that it needs can come from a later turn.
     is_quiet: bool = false,
-    /// Whether the error on its way is a failure of a quiet statement.
+    /// Whether the `error.Failed` that `fail` returned is a type error, so that the checker can go on after it.
     is_refused: bool = false,
     /// What each variable was before its last changes.
     trail: Stack(struct { binding: *Binding, before: ?Type }) = .{},
@@ -83,21 +83,42 @@ pub const Checker = struct {
     /// The types of the parts of a call or of a display, until they are all known.
     types: Stack(Type) = .{},
 
+    /// Adds a type error, unless the checker is quiet. The caller goes on after it with `recover` or `skip`.
     pub fn fail(checker: *Checker, position: u32, comptime format: []const u8, arguments: anytype) Error {
-        checker.is_refused = checker.is_quiet;
-        return if (checker.is_quiet) error.Failed else checker.evaluator.fail_type(position, format, arguments);
+        if (!checker.is_quiet) checker.evaluator.add_type_error(position, format, arguments) catch |err| return err;
+        checker.is_refused = true;
+        return error.Failed;
     }
 
-    /// Goes on after a failure of a quiet statement. Any other error ends the check.
+    /// Adds a type error and returns, so that the caller continues. When the checker is quiet, it returns the error
+    /// instead.
+    pub fn report(checker: *Checker, position: u32, comptime format: []const u8, arguments: anytype) Error!void {
+        _ = try checker.recover(checker.fail(position, format, arguments));
+    }
+
+    /// Returns `typing.Any` as the type of an expression that has a type error, so that its uses give no more errors.
+    /// When the checker is quiet, it returns the error instead.
+    pub fn recover(checker: *Checker, err: Error) Error!Type {
+        if (checker.is_quiet) return err;
+        try checker.skip(err);
+        return .any;
+    }
+
+    pub fn count_errors(checker: *const Checker) usize {
+        return checker.evaluator.type_errors.count();
+    }
+
+    /// Goes on with the next statement after a type error. Any other error ends the check.
     pub fn skip(checker: *Checker, err: Error) Error!void {
         if (!checker.is_refused) return err;
         checker.is_refused = false;
     }
 
-    /// Fails unless a value of the type `found` can have this role.
-    pub fn expect(checker: *Checker, position: u32, found: Type, wanted: Type, role: Role) Error!void {
-        if (checker.is_quiet or relations.fits(found, wanted)) return;
-        return checker.fail(position, "{f}: got {f}, want {f}", .{ role, found, wanted });
+    /// Reports a value whose type `found` does not fit its role. Returns the type that the checker goes on with.
+    pub fn expect(checker: *Checker, position: u32, found: Type, wanted: Type, role: Role) Error!Type {
+        if (checker.is_quiet or relations.fits(found, wanted)) return found;
+        try checker.report(position, "{f}: got {f}, want {f}", .{ role, found, wanted });
+        return wanted;
     }
 
     pub fn join(checker: *Checker, left: Type, right: Type) Error!Type {
@@ -140,12 +161,24 @@ pub const Checker = struct {
     pub fn assign(checker: *Checker, binding: *Binding, position: u32, found: Type) Error!void {
         var kept = found;
         if (binding.declared) |declared| {
-            try checker.expect(position, found, declared, .{ .variable = binding.symbol.text() });
-            kept = try checker.narrow_to(declared, found);
+            kept = try checker.narrow_to(declared, try checker.expect(position, found, declared, .{ .variable = binding.symbol.text() }));
         }
         // A later reading of the loop has all the types.
         if (!checker.is_quiet) binding.assigned = try checker.join(binding.assigned, kept);
         try checker.set(binding, kept);
+    }
+
+    /// Gives the variable every type that it can have.
+    pub fn widen(checker: *Checker, binding: *Binding) Error!void {
+        if (binding.declared == null) binding.assigned = .any;
+        try checker.set(binding, binding.declared orelse .any);
+    }
+
+    /// Allows every use of the variable after a type error. A variable whose declared type is not a union keeps that
+    /// type.
+    pub fn forget(checker: *Checker, binding: *Binding) Error!void {
+        try checker.widen(binding);
+        if (binding.current.? == .one_of) try checker.set(binding, .any);
     }
 
     /// The members of the declared type that a value of the type `found` can have.
@@ -224,7 +257,7 @@ pub const Checker = struct {
                 try checker_statement.check_all(checker, statements);
                 const result = function.result orelse return checker.undo(0);
                 if (checker.is_reachable and !relations.fits(.none, result)) {
-                    return checker.fail(function.position, "{s} can end without a return, and its result is {f}", .{ function.symbol.?.text(), result });
+                    try checker.report(function.position, "{s} can end without a return, and its result is {f}", .{ function.symbol.?.text(), result });
                 }
             },
         }
@@ -232,10 +265,12 @@ pub const Checker = struct {
     }
 };
 
-/// Checks the file, and returns the types of its globals for the files that load it.
-/// `loaded` has the module of each `load`.
+/// Checks the file, and returns the types of its globals for the files that load it. The type errors go to
+/// `Evaluator.type_errors`. `loaded` has the module of each `load`.
 pub fn check(evaluator: *Evaluator, loaded: []const *code_module.Module, file: ast.File) Error![]const Type {
     const heap = &evaluator.heap;
+    const errors_start = evaluator.type_errors.len;
+    defer evaluator.type_errors.sort_from(errors_start);
     var checker: Checker = .{
         .evaluator = evaluator,
         .heap = heap,

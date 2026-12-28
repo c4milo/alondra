@@ -45,10 +45,35 @@ fn check_statement(checker: *Checker, statement: *const Statement) Error!void {
 }
 
 fn check_assign(checker: *Checker, assign: ast.Assign) Error!void {
-    if (assign.annotation) |annotation| try declare(checker, assign.target, annotation);
+    const errors_before = checker.count_errors();
+    if (assign.annotation) |annotation| declare(checker, assign.target, annotation) catch |err| {
+        try checker.skip(err);
+        _ = try checker_expression.infer(checker, assign.value);
+        return assign_unknown(checker, assign.target, assign.value.position);
+    };
     const declared = if (assign.target.data == .identifier) assign.target.data.identifier.binding.?.declared else null;
     const found = try checker_expression.check(checker, assign.value, declared);
     try assign_target(checker, assign.target, assign.value.position, found);
+    if (checker.count_errors() > errors_before) try forget_declared(checker, assign.target);
+}
+
+/// Assigns `typing.Any` to the target, after a type error in the assignment.
+fn assign_unknown(checker: *Checker, target: *const Expression, position: u32) Error!void {
+    try assign_target(checker, target, position, .any);
+    try forget_declared(checker, target);
+}
+
+/// Calls `forget` for each target that has an annotation. The value had a type error, so it does not tell which
+/// member of the annotation is in the variable.
+fn forget_declared(checker: *Checker, target: *const Expression) Error!void {
+    switch (target.data) {
+        .identifier => |identifier| {
+            const binding = identifier.binding.?;
+            if (binding.declared != null) try checker.forget(binding);
+        },
+        .tuple, .list => |targets| for (targets) |item| try forget_declared(checker, item),
+        else => {},
+    }
 }
 
 /// Gives the variable the type of its annotation.
@@ -68,8 +93,16 @@ fn declare(checker: *Checker, target: *const Expression, annotation: Type) Error
 pub fn assign_target(checker: *Checker, target: *const Expression, position: u32, found: Type) Error!void {
     switch (target.data) {
         .identifier => |identifier| try checker.assign(identifier.binding.?, position, found),
-        .tuple, .list => |targets| for (targets, 0..) |item, place| {
-            try assign_target(checker, item, position, try unpack(checker, position, found, place, targets.len));
+        .tuple, .list => |targets| {
+            var source = found;
+            for (targets, 0..) |item, place| {
+                const part = unpack(checker, position, source, place, targets.len) catch |err| blk: {
+                    // The other targets would fail for the same reason.
+                    source = try checker.recover(err);
+                    break :blk source;
+                };
+                try assign_target(checker, item, position, part);
+            }
         },
         .index => |index| try store(checker, target.position, index, position, found),
         .dot => |dot| _ = try checker_expression.infer(checker, dot.object),
@@ -109,8 +142,9 @@ fn store(checker: *Checker, sign: u32, index: ast.Index, position: u32, found: T
         can_store = can_store or is_right;
         if (is_right or !object.is_certain()) continue;
         const entry = wanted orelse break;
-        try checker.expect(index.index.position, key, entry.key, .key);
-        try checker.expect(position, found, entry.value, .value);
+        _ = try checker.expect(index.index.position, key, entry.key, .key);
+        _ = try checker.expect(position, found, entry.value, .value);
+        return;
     } else if (can_store) return;
     return checker.fail(sign, "{f} value does not support item assignment", .{object});
 }
@@ -126,13 +160,19 @@ fn entry_of(member: Type) ?type_module.Entry {
 }
 
 fn check_augment(checker: *Checker, position: u32, augment: ast.Augment) Error!void {
+    const errors_before = checker.count_errors();
     const before = try checker_expression.infer(checker, augment.target);
+    const is_target_valid = checker.count_errors() == errors_before;
     // A list or a dict takes elements of its own types, so those are what the value should have.
     const wanted = if (before == .list or before == .dict) before else null;
     const value = try checker_expression.check(checker, augment.value, wanted);
     const operation: checker_expression.Operation = .{ .operator = augment.operator, .is_change = true };
-    const found = try checker_expression.calculate(checker, position, operation, before, value);
-    try assign_target(checker, augment.target, augment.value.position, found);
+    const found = checker_expression.calculate(checker, position, operation, before, value) catch |err| {
+        _ = try checker.recover(err);
+        return if (augment.target.data == .identifier) assign_unknown(checker, augment.target, augment.value.position);
+    };
+    // An assignment checks the parts of the target again, and would report their errors again.
+    if (is_target_valid) try assign_target(checker, augment.target, augment.value.position, found);
 }
 
 fn check_return(checker: *Checker, position: u32, value: ?*const Expression) Error!void {
@@ -142,8 +182,8 @@ fn check_return(checker: *Checker, position: u32, value: ?*const Expression) Err
     const wanted = function.result;
     if (value) |expression| {
         const found = try checker_expression.check(checker, expression, wanted);
-        try checker.expect(expression.position, found, wanted orelse .any, .{ .result = name });
-    } else try checker.expect(position, .none, wanted orelse .any, .{ .result = name });
+        _ = try checker.expect(expression.position, found, wanted orelse .any, .{ .result = name });
+    } else _ = try checker.expect(position, .none, wanted orelse .any, .{ .result = name });
 }
 
 // Functions.
@@ -159,9 +199,9 @@ fn require_annotations(checker: *Checker, function: *const ast.Function) Error!v
     const name = function.symbol.?.text();
     for (function.parameters) |parameter| {
         const symbol = parameter.symbol orelse continue;
-        if (parameter.annotation == null) return checker.fail(parameter.position, "{s}: parameter {s} needs a type", .{ name, symbol.text() });
+        if (parameter.annotation == null) try checker.report(parameter.position, "{s}: parameter {s} needs a type", .{ name, symbol.text() });
     }
-    if (function.result == null) return checker.fail(function.position, "{s} needs the type of its result, such as -> None", .{name});
+    if (function.result == null) try checker.report(function.position, "{s} needs the type of its result, such as -> None", .{name});
 }
 
 pub fn read_head(checker: *Checker, function: *ast.Function) Error!*const type_module.Signature {
@@ -169,7 +209,7 @@ pub fn read_head(checker: *Checker, function: *ast.Function) Error!*const type_m
         const default = parameter.default orelse continue;
         const wanted = parameter.annotation orelse .any;
         const found = try checker_expression.check(checker, default, wanted);
-        try checker.expect(default.position, found, wanted, .{ .variable = parameter.symbol.?.text() });
+        _ = try checker.expect(default.position, found, wanted, .{ .variable = parameter.symbol.?.text() });
     }
     // A loop around the definition brings the checker here again.
     if (function.signature) |known| return known;
@@ -243,12 +283,11 @@ fn check_for(checker: *Checker, loop: *const ast.For) Error!void {
     }
     const mark = checker.loop_states.len;
     defer checker.loop_states.len = mark;
-    checker.is_quiet = true;
     const is_followed = checker.loop_depth <= limits.loop_depth_max;
-    if (!is_followed and checker.is_strict) {
-        checker.is_quiet = was_quiet;
-        return checker.fail(loop.iterable.position, "the checker follows loops up to {d} deep: move this one to a function", .{limits.loop_depth_max});
+    if (!is_followed and checker.is_strict and !was_quiet) {
+        try checker.report(loop.iterable.position, "the checker follows loops up to {d} deep: move this one to a function", .{limits.loop_depth_max});
     }
+    checker.is_quiet = true;
     const passes = if (is_followed) limits.loop_passes_max else 1;
     for (1..passes + 1) |pass| {
         checker.loop_states.len = mark;
@@ -257,10 +296,24 @@ fn check_for(checker: *Checker, loop: *const ast.For) Error!void {
         const changed = try join_turns(checker, states) orelse break;
         if (pass < passes) continue;
         checker.is_quiet = was_quiet;
-        try forget(checker, loop.iterable.position, changed, states);
+        // A loop that is too deep has its own error.
+        if (is_followed) try report_growing_type(checker, loop.iterable.position, changed);
+        for (states) |state| try checker.widen(state.binding);
     }
     checker.is_quiet = was_quiet;
-    if (!was_quiet and is_followed) try check_turn(checker, loop, item);
+    if (was_quiet or !is_followed) return;
+    checker.loop_states.len = mark;
+    try check_last_turn(checker, loop, item);
+}
+
+/// Reads the body with the types that the quiet turns found, and reports its errors.
+fn check_last_turn(checker: *Checker, loop: *const ast.For, item: Type) Error!void {
+    const errors_before = checker.count_errors();
+    const mark = checker.loop_states.len;
+    try check_turn(checker, loop, item);
+    if (checker.count_errors() == errors_before) return;
+    // The quiet turns stop at a statement with a type error, so they do not know which types it assigns.
+    for (checker.loop_states.items[mark..checker.loop_states.len]) |state| try checker.forget(state.binding);
 }
 
 /// Reads the body once, and adds what the variables are at its ends to `loop_states`.
@@ -287,15 +340,8 @@ fn join_turns(checker: *Checker, states: []const checker_module.State) Error!?*a
     return changed;
 }
 
-/// Gives up on the types of the variables that the loop changes, because that of `changed` still grows or the loop
-/// is too deep.
-fn forget(checker: *Checker, position: u32, changed: *const ast.Binding, states: []const checker_module.State) Error!void {
-    if (checker.is_strict and changed.declared == null) {
-        return checker.fail(position, "cannot find the type of {s} in this loop: give it an annotation where it first gets a value", .{changed.symbol.text()});
-    }
-    for (states) |state| {
-        const binding = state.binding;
-        if (binding.declared == null) binding.assigned = .any;
-        try checker.set(binding, binding.declared orelse .any);
-    }
+/// With strict types, reports a variable whose type still changes after the last quiet turn.
+fn report_growing_type(checker: *Checker, position: u32, changed: *const ast.Binding) Error!void {
+    if (!checker.is_strict or changed.declared != null) return;
+    try checker.report(position, "cannot find the type of {s} in this loop: give it an annotation where it first gets a value", .{changed.symbol.text()});
 }

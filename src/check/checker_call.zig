@@ -49,12 +49,15 @@ fn infer_argument(checker: *Checker, argument: *const Expression, parameter: ?*c
 /// A call of a value that can be any one of several functions.
 fn check_each(checker: *Checker, position: u32, call: *const ast.Call, function: Type, found: []const Type) Error!Type {
     var joined: Type = .never;
+    const errors_before = checker.count_errors();
     for (function.members()) |member| {
         const result: Type = switch (member) {
             .function => |signature| try check_signature(checker, position, call, signature, found),
             .callable => .any,
             else => return checker.fail(position, "invalid call of non-function ({f})", .{function}),
         };
+        // The next function would refuse the same argument again.
+        if (checker.count_errors() > errors_before) return .any;
         joined = try checker.join(joined, result);
     }
     return joined;
@@ -76,7 +79,7 @@ fn check_unpacked(checker: *Checker, call: *const ast.Call) Error!void {
     if (call.options) |options| {
         const found = try checker_expression.infer(checker, options);
         const wanted: Type = .{ .dict = &.{ .key = .string, .value = .any } };
-        if (!relations.fits(found, wanted)) return checker.fail(options.position, "argument after ** must be a mapping, not {f}", .{found});
+        if (!relations.fits(found, wanted)) try checker.report(options.position, "argument after ** must be a mapping, not {f}", .{found});
     }
 }
 
@@ -92,17 +95,13 @@ fn name_of(function: *const Expression) []const u8 {
 /// `found` has the types of the arguments.
 fn check_signature(checker: *Checker, position: u32, call: *const ast.Call, signature: *const Signature, found: []const Type) Error!Type {
     const name = name_of(call.function);
-    for (call.positional, 0..) |argument, place| {
-        const parameter = find_positional(signature, place) orelse return refuse_positional(checker, argument.position, name, call, signature, place);
-        try expect_argument(checker, name, argument, found[place], parameter.type, parameter, place + 1);
-    }
-    for (call.named, found[call.positional.len..]) |argument, given| {
-        const parameter = try find_free(checker, name, call, signature, argument);
-        try expect_argument(checker, name, argument.value, given, parameter.type, parameter, 0);
-    }
-    if (call.rest == null and call.options == null) try check_missing(checker, position, name, call, signature);
+    const is_matched = try check_arguments(checker, name, call, signature, found);
+    // When an argument has no parameter, its name is often misspelled. A second error for the missing parameter would
+    // not help.
+    if (is_matched and call.rest == null and call.options == null) try check_missing(checker, position, name, call, signature);
     var result = signature.result;
     if (signature.is_generic) {
+        if (!is_matched) return .any;
         const replacements: Replacements = .{ .call = call, .found = found };
         try check_functions(checker, name, call, signature, found, replacements);
         result = try substitute(checker, result, replacements);
@@ -110,21 +109,45 @@ fn check_signature(checker: *Checker, position: u32, call: *const ast.Call, sign
     return if (checker.is_strict or signature.is_from_file) result else loosen(checker, result);
 }
 
-fn expect_argument(checker: *Checker, function: []const u8, argument: *const Expression, found: Type, wanted: Type, parameter: *const Parameter, number: usize) Error!void {
-    try checker.expect(argument.position, found, wanted, .{ .parameter = .{ .function = function, .name = parameter.name, .number = number } });
+/// Checks each argument with its parameter. Returns whether each one has a parameter.
+fn check_arguments(checker: *Checker, name: []const u8, call: *const ast.Call, signature: *const Signature, found: []const Type) Error!bool {
+    var is_matched = true;
+    for (call.positional, 0..) |argument, place| {
+        const parameter = find_positional(signature, place) orelse {
+            try report_positional(checker, argument.position, name, call, signature, place);
+            is_matched = false;
+            break;
+        };
+        try expect_argument(checker, name, argument, found[place], parameter.type, parameter, place + 1);
+    }
+    for (call.named, found[call.positional.len..]) |argument, given| {
+        const parameter = try find_free(checker, name, call, signature, argument) orelse {
+            is_matched = false;
+            continue;
+        };
+        try expect_argument(checker, name, argument.value, given, parameter.type, parameter, 0);
+    }
+    return is_matched;
 }
 
-fn refuse_positional(checker: *Checker, position: u32, name: []const u8, call: *const ast.Call, signature: *const Signature, count_max: usize) Error {
-    if (count_max == 0 and signature.find_kind(.named) != null) return checker.fail(position, "{s}: takes named arguments only", .{name});
-    return checker.fail(position, "{s}: got {d} arguments, want at most {d}", .{ name, call.positional.len, count_max });
+fn expect_argument(checker: *Checker, function: []const u8, argument: *const Expression, found: Type, wanted: Type, parameter: *const Parameter, number: usize) Error!void {
+    _ = try checker.expect(argument.position, found, wanted, .{ .parameter = .{ .function = function, .name = parameter.name, .number = number } });
+}
+
+fn report_positional(checker: *Checker, position: u32, name: []const u8, call: *const ast.Call, signature: *const Signature, count_max: usize) Error!void {
+    if (count_max == 0 and signature.find_kind(.named) != null) return checker.report(position, "{s}: takes named arguments only", .{name});
+    return checker.report(position, "{s}: got {d} arguments, want at most {d}", .{ name, call.positional.len, count_max });
 }
 
 /// Checks the functions among the arguments, such as `key`, now that the types of the other arguments are known.
 fn check_functions(checker: *Checker, name: []const u8, call: *const ast.Call, signature: *const Signature, found: []const Type, replacements: Replacements) Error!void {
+    if (checker.is_quiet) return;
     for (found, 0..) |given, i| {
         if (given != .function) continue;
         const named = if (i < call.positional.len) null else call.named[i - call.positional.len];
         const parameter = (if (named) |argument| find_named(signature, argument.symbol.text()) else find_positional(signature, i)).?;
+        // `check_arguments` has reported this one.
+        if (!relations.fits(given, parameter.type)) continue;
         const argument = if (named) |known| known.value else call.positional[i];
         try expect_argument(checker, name, argument, given, try substitute(checker, parameter.type, replacements), parameter, i + 1);
     }
@@ -143,20 +166,24 @@ fn find_named(signature: *const Signature, name: []const u8) ?*const Parameter {
     return signature.find_kind(.options);
 }
 
-/// The parameter that a named argument gives. It fails when a positional argument gives it already.
-fn find_free(checker: *Checker, name: []const u8, call: *const ast.Call, signature: *const Signature, argument: ast.Call.Named) Error!*const Parameter {
+/// The parameter that a named argument gives. Null, after a report, when there is none or when a positional argument
+/// gives it already.
+fn find_free(checker: *Checker, name: []const u8, call: *const ast.Call, signature: *const Signature, argument: ast.Call.Named) Error!?*const Parameter {
     const wanted = argument.symbol.text();
     if (find_named(signature, wanted)) |parameter| {
         const place = parameter - signature.parameters.ptr;
         if (parameter.kind != .plain or place >= call.positional.len) return parameter;
-        return checker.fail(argument.position, "{s}: got multiple values for parameter {s}", .{ name, wanted });
+        try checker.report(argument.position, "{s}: got multiple values for parameter {s}", .{ name, wanted });
+        return null;
     }
     var near: evaluator_module.Nearest = .init(wanted);
     for (signature.parameters) |parameter| {
         if (parameter.kind == .plain or parameter.kind == .named) near.consider(parameter.name);
     }
-    if (near.found) |found| return checker.fail(argument.position, "{s}: unexpected keyword argument {s} (did you mean {s}?)", .{ name, wanted, found });
-    return checker.fail(argument.position, "{s}: unexpected keyword argument {s}", .{ name, wanted });
+    if (near.found) |found| {
+        try checker.report(argument.position, "{s}: unexpected keyword argument {s} (did you mean {s}?)", .{ name, wanted, found });
+    } else try checker.report(argument.position, "{s}: unexpected keyword argument {s}", .{ name, wanted });
+    return null;
 }
 
 fn check_missing(checker: *Checker, position: u32, name: []const u8, call: *const ast.Call, signature: *const Signature) Error!void {
@@ -164,15 +191,15 @@ fn check_missing(checker: *Checker, position: u32, name: []const u8, call: *cons
         if (place >= call.positional.len) try check_absent(checker, position, name, place, parameter);
         if (!parameter.is_required) continue;
         if (relations.is_positional(parameter) and place < call.positional.len) continue;
-        if (parameter.name.len == 0) return checker.fail(position, "{s}: got {d} arguments, want at least {d}", .{ name, call.positional.len, count_required(signature) });
-        if (!is_named(call, parameter.name)) return checker.fail(position, "{s}: missing argument for {s}", .{ name, parameter.name });
+        if (parameter.name.len == 0) return checker.report(position, "{s}: got {d} arguments, want at least {d}", .{ name, call.positional.len, count_required(signature) });
+        if (!is_named(call, parameter.name)) try checker.report(position, "{s}: missing argument for {s}", .{ name, parameter.name });
     }
 }
 
 fn check_absent(checker: *Checker, position: u32, name: []const u8, place: usize, parameter: Parameter) Error!void {
     const used = parameter.absent orelse return;
     if (!checker.is_strict or relations.fits(used, parameter.type)) return;
-    return checker.fail(position, "{s}: without argument {d} it uses {f}, want {f}", .{ name, place + 1, used, parameter.type });
+    try checker.report(position, "{s}: without argument {d} it uses {f}, want {f}", .{ name, place + 1, used, parameter.type });
 }
 
 fn count_required(signature: *const Signature) usize {
@@ -258,26 +285,6 @@ fn substitute_all(checker: *Checker, signature: *const Signature, replacements: 
     bound.parameters = parameters;
     bound.result = try substitute(checker, signature.result, replacements);
     return checker.heap.create(Signature, 0, bound);
-}
-
-/// `found` has the types of the arguments in the order of the call. A call with `*rest` or `**options` can have
-/// more of them.
-fn replace_arguments(checker: *Checker, call: *const ast.Call, found: []const Type) Error!Replacements {
-    var replacements: Replacements = .initFill(.any);
-    const has_more = call.rest != null or call.options != null;
-    replacements.set(.fields, if (has_more) .structure else try create_structure(checker, call, found[call.positional.len..]));
-    if (has_more) return replacements;
-    const positional = found[0..call.positional.len];
-    replacements.set(.second, if (positional.len > 1) positional[1] else .never);
-    replacements.set(.second_or_none, if (positional.len > 1) positional[1] else .none);
-    replacements.set(.row, try create_row(checker, positional));
-    if (positional.len == 0) return replacements;
-    const first_item = try find_item(checker, positional[0]);
-    replacements.set(.first_item, first_item orelse .any);
-    var chosen = if (positional.len == 1) first_item orelse positional[0] else positional[0];
-    for (positional[1..]) |argument| chosen = try checker.join(chosen, argument);
-    replacements.set(.chosen, chosen);
-    return replacements;
 }
 
 fn find_item(checker: *Checker, iterable: Type) Error!?Type {

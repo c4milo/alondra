@@ -28,6 +28,8 @@ pub const Module = struct {
     /// How deep the modules nest that it loads.
     height: usize = 0,
     state: State = .compiling,
+    /// Whether the checker found a type error in the file or in one that it loads. Such a module has no `code`.
+    is_refused: bool = false,
 
     pub const State = enum { compiling, compiled, running, done, failed };
 
