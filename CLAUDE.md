@@ -5,6 +5,8 @@ uses it.
 
 ## Read before you change behaviour
 
+- `REVIEW.md`, before you review a pull request or ask for a review: who reviews what, and what stops
+  a merge.
 - `README.md`: what a host can do, and where the language differs from starlark-go.
 - `src/value/heap.zig`: how memory works. Nothing is freed, and to freeze a module is to move one address.
 - `src/run/dispatch.zig`: how instructions run, and why a slow case has a handler of its own.
