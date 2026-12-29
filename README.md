@@ -89,6 +89,7 @@ functions.
 | Show a failure to a person, with the line of code and a marker | `evaluator.failure.render` |
 | Show where a file declared something, after the run | `evaluator.capture_trace`, as [Where a file declared something](#where-a-file-declared-something) shows |
 | Let a file pass on a value that it cannot read | `alondra.Handle(T)`, as [References and secrets](#references-and-secrets) shows |
+| Format a file | `evaluator.format_source`, as [The formatter](#the-formatter) shows |
 | Limit the work of a run | `Options.steps_max`, as [Limits and cancellation](#limits-and-cancellation) explains |
 | Stop a run from another thread | `evaluator.cancel` |
 | Limit the memory of a run | `Options.heap_bytes` |
@@ -320,6 +321,74 @@ runs, so a value of the wrong type can still reach a variable or a parameter in 
 - With `.optional`, the value has one of several types that the checker found, and only one of them is right.
 - A function adds `None` to a `list[int]` that it takes as a `list[int | None]`.
 - The host calls the function with `evaluator.call`.
+
+## The formatter
+
+`alondra fmt` gives every Starlark file the same layout. It has no style options. In a
+clone of this repository, `zig build -Doptimize=ReleaseSafe` installs the program as `zig-out/bin/alondra`:
+
+```sh
+alondra fmt sites.star infra/      # formats the file, and each .star file in the folder and its subfolders
+alondra fmt --check infra/         # changes nothing, and lists the files that are not formatted
+alondra fmt - < sites.star         # writes the result to standard output
+```
+
+It prints the name of each file that it changes in place.
+
+Before:
+
+```python
+load('network.star','subnet')
+def service(name,count=2,zones=['a','b']): # one machine in each zone
+  machines=[machine(name="%s-%d"%(name,index+1),zone=zones[index%len(zones)]) for index in range(count)]
+  return struct(name=name,machines=machines)
+```
+
+After:
+
+```python
+load("network.star", "subnet")
+
+def service(name, count = 2, zones = ["a", "b"]):  # one machine in each zone
+    machines = [
+        machine(name = "%s-%d" % (name, index + 1), zone = zones[index % len(zones)])
+        for index in range(count)
+    ]
+    return struct(name = name, machines = machines)
+```
+
+`--check` exits with status 1 when it lists a file. An error, such as a syntax error, gives status 2. In a folder,
+`alondra fmt` skips hidden folders, such as `.git`. It also skips symbolic links, because a link can name a file outside
+the folder.
+
+These are its rules:
+
+- Each statement has a line of its own, and a block is indented by four spaces.
+- Code has up to 100 columns in a line, and a comment after it can go past them. A longer line breaks inside brackets:
+  after each item, before operators, or before the `for` and `if` of a comprehension. A line stays too long when it has no
+  brackets to break, or when a break does not help, as with one long string.
+- Brackets that fit on one line go on one line. A comma before the closing bracket or a comment inside the brackets keeps
+  them broken. The comma that makes a tuple, as in `(a,)`, does not. A string of several lines also keeps them broken,
+  unless the only item starts with it. Brackets that hold only one call or collection share its lines, as
+  in `x.append(f(`.
+- `=` has a space on each side, also in calls and in parameters. A string has double quotes, unless it holds one.
+- A blank line stands before and after each function outside a block, and the comments directly above the function stay
+  with it. Between other statements, and between the items of brackets that break, one blank line stays where you put
+  one or more. A blank line at the start of a block, or before `elif` or `else`, goes away.
+- Comments keep their text. Inside brackets, a comment before a comma moves behind it. A comment after an operator, or
+  after the `for` or `if` of a comprehension, moves before it.
+
+The file means the same afterwards. The formatter does not add or remove parentheses, and it does not sort anything.
+
+A host can offer the same format. `format_source` runs nothing, does not load other files, and does not need the names
+and types that the host defines:
+
+```zig
+try evaluator.format_source("sites.star", source, writer);
+```
+
+For a file with a syntax error, the function returns `error.Failed`, and `evaluator.failure` has the position of the
+error. It also fails at a limit of the evaluator, such as `steps_max`. In both cases it writes nothing.
 
 ## Speed
 

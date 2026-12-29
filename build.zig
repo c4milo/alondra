@@ -1,7 +1,9 @@
 //! The build of alondra.
 //!
+//! - `zig build` installs the program `alondra` in `zig-out/bin`.
 //! - `zig build test` runs the tests, the lint and the format check.
 //! - `zig build run-file -- <path>` runs one Starlark file.
+//! - `zig build alondra -- fmt <path>...` formats Starlark files.
 //! - `zig build lint` scores cognitive complexity and runs the rules of tools/lint.zig.
 //! - `zig build prove -Dsapo` checks the proofs in `src/*_proofs.zig`, for every input inside their bounds.
 //! - `zig build lint-commits` checks the commit messages that this branch adds.
@@ -49,7 +51,8 @@ pub fn build(b: *std.Build) void {
     const modules: Modules = .{ .alondra = alondra, .stdx = stdx, .target = target, .optimize = optimize };
     const test_step = b.step("test", "Run the tests, the lint and the format check");
     add_tests(b, test_step, modules);
-    add_runner(b, modules);
+    _ = add_program(b, modules, .{ .name = "run-file", .root = "bench/run_file.zig", .description = "Run a Starlark file" });
+    add_commands(b, test_step, modules);
     prove.add(b, @This(), stdx);
     const pepegrillo = b.lazyDependency("pepegrillo", .{}) orelse return;
     const tools = lint.add(b, pepegrillo.module("pepegrillo"));
@@ -73,6 +76,8 @@ fn add_tests(b: *std.Build, step: *std.Build.Step, modules: Modules) void {
         .{ "stack trace", "test/stack_trace_test.zig" },
         .{ "host types", "test/host_types_test.zig" },
         .{ "handle", "test/handle_test.zig" },
+        .{ "format", "test/format_test.zig" },
+        .{ "commands", "command/alondra.zig" },
         .{ "math", "test/math_test.zig" },
         .{ "conformance", "test/conformance/conformance.zig" },
     };
@@ -91,10 +96,48 @@ fn add_tests(b: *std.Build, step: *std.Build.Step, modules: Modules) void {
     }
 }
 
-fn add_runner(b: *std.Build, modules: Modules) void {
-    const program = b.addExecutable(.{ .name = "run-file", .root_module = modules.create_user(b, "bench/run_file.zig") });
+/// The program `alondra`. `zig build test` checks the Starlark files in `examples` and `bench/scripts` with it, and tests
+/// its arguments, output and exit status.
+fn add_commands(b: *std.Build, test_step: *std.Build.Step, modules: Modules) void {
+    const program = add_program(b, modules, .{ .name = "alondra", .root = "command/alondra.zig", .description = "Run the program `alondra`" });
+    const check = b.addRunArtifact(program);
+    check.addArgs(&.{ "fmt", "--check", "examples", "bench/scripts" });
+    check.setCwd(b.path("."));
+    // The program reads the files when it runs, so the build does not see when one changes.
+    check.has_side_effects = true;
+    test_step.dependOn(&check.step);
+
+    const cases = [_]struct { arguments: []const []const u8, input: []const u8 = "", output: []const u8 = "", message: []const u8 = "", status: u8 }{
+        .{ .arguments = &.{ "fmt", "-" }, .input = "x=1\n", .output = "x = 1\n", .status = 0 },
+        .{ .arguments = &.{ "fmt", "--check", "-" }, .input = "x = 1\n", .status = 0 },
+        .{ .arguments = &.{ "fmt", "--check", "-" }, .input = "x=1\n", .output = "<stdin>\n", .status = 1 },
+        .{ .arguments = &.{ "fmt", "-" }, .input = "x = = 1\n", .message = "<stdin>:1:5", .status = 2 },
+        .{ .arguments = &.{ "fmt", "--chekc", "-" }, .message = "Unexpected argument: --chekc", .status = 2 },
+        .{ .arguments = &.{ "fmt", "missing.star" }, .message = "missing.star: No such file or directory", .status = 2 },
+        .{ .arguments = &.{"fmt"}, .message = "Usage: alondra fmt", .status = 2 },
+        .{ .arguments = &.{ "format", "-" }, .message = "Unknown command: format", .status = 2 },
+        .{ .arguments = &.{}, .message = "Usage: alondra <command>", .status = 2 },
+    };
+    for (cases) |case| {
+        const run = b.addRunArtifact(program);
+        run.addArgs(case.arguments);
+        run.setStdIn(.{ .bytes = case.input });
+        // `expectStdOutEqual` expects status 0 when no status is set before it.
+        run.expectExitCode(case.status);
+        run.expectStdOutEqual(case.output);
+        run.addCheck(.{ .expect_stderr_match = case.message });
+        test_step.dependOn(&run.step);
+    }
+}
+
+const Program = struct { name: []const u8, root: []const u8, description: []const u8 };
+
+/// Installs a program, and adds a step with its name that runs it.
+fn add_program(b: *std.Build, modules: Modules, options: Program) *std.Build.Step.Compile {
+    const program = b.addExecutable(.{ .name = options.name, .root_module = modules.create_user(b, options.root) });
     b.installArtifact(program);
     const run = b.addRunArtifact(program);
     if (b.args) |arguments| run.addArgs(arguments);
-    b.step("run-file", "Run a Starlark file").dependOn(&run.step);
+    b.step(options.name, options.description).dependOn(&run.step);
+    return program;
 }

@@ -124,6 +124,11 @@ fn binary_level(kind: Kind) ?Level {
     return .{ .precedence = precedence, .operator = .{ .binary = operator } };
 }
 
+/// How tightly a binary operator binds, or null for another token. `not` counts as the start of `not in`.
+pub fn precedence_of(kind: Kind) ?u8 {
+    return if (binary_level(kind)) |level| level.precedence else null;
+}
+
 fn parse_binary(parser: *Parser, minimum: u8) Error!*Expression {
     try parser.enter();
     defer parser.leave();

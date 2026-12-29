@@ -14,6 +14,8 @@ pub const indentation_max: usize = nesting_max;
 /// The parameters of one function, the arguments that the source of one call has, and the variables that a
 /// function shares with the functions around it.
 pub const parameters_max: usize = 255;
+/// The columns of a line that the formatter writes. A comment, or a line without a place to break, can go past them.
+pub const line_columns_max: usize = 100;
 /// The registers of one function: its variables and the values of its unfinished expressions.
 pub const registers_max: usize = 1 << 15;
 /// The global variables of one module. The code of a module keeps them in its registers.

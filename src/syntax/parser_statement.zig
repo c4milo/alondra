@@ -101,6 +101,11 @@ fn parse_annotated(parser: *Parser, target: *ast.Expression) Error!*ast.Statemen
 
 /// The type after the colon or the arrow at the token.
 fn parse_annotation(parser: *Parser) Error!type_module.Type {
+    if (!parser.reads_types) {
+        try parser.advance();
+        try annotation_module.skip(parser);
+        return .any;
+    }
     if (parser.evaluator.options.dialect.types == .none) return parser.fail(parser.token.start, "this dialect has no type annotations", .{});
     try parser.advance();
     return annotation_module.read(parser);

@@ -7,4 +7,5 @@ def wait(seconds: int) -> None:
 
 def restart() -> None:
     wait("10")
+
 #> types/refused/argument.star:9:10: wait: for parameter seconds: got str, want int

@@ -8,6 +8,7 @@ const comparison = @import("../value/comparison.zig");
 const definition = @import("../host/definition.zig");
 const dispatch = @import("dispatch.zig");
 const failure_module = @import("failure.zig");
+const formatter = @import("../format/formatter.zig");
 const function_call = @import("function_call.zig");
 const heap_module = @import("../value/heap.zig");
 const keys = @import("../value/keys.zig");
@@ -64,6 +65,8 @@ pub const Dialect = struct {
         required,
     };
 };
+
+const SourceFile = struct { name: []const u8, source: []const u8 };
 
 /// Gives the source of the modules that `load` names.
 pub const Loader = struct {
@@ -139,8 +142,8 @@ pub const Evaluator = struct {
     /// For each of them, the `ip` to restore when it returns. It means nothing for a call from outside a run.
     reentry_ips: [limits.reentries_max][*]const dispatch.Instruction = undefined,
     load_depth: u32 = 0,
-    /// The module that is compiled now.
-    compiled: ?*const Module = null,
+    /// The file that is compiled or formatted now.
+    compiled: ?SourceFile = null,
     failure: Failure = .{},
     /// The type errors that the checker has found so far in this `evaluate`. A host reads `Failure.type_errors`.
     type_errors: type_errors_module.TypeErrors = .{},
@@ -421,6 +424,15 @@ pub const Evaluator = struct {
     /// Calls any function with values, from the host or from a built-in function.
     pub fn call(evaluator: *Evaluator, function: Value, arguments: []const Value) error{Failed}!Value {
         return function_call.call_value(evaluator, function, .{ .positional = arguments }) catch |err| evaluator.explain(err);
+    }
+
+    /// Writes the file in the format of alondra. The result means the same as the file. It runs nothing, and it accepts
+    /// annotations in every dialect. When it returns `error.Failed`, such as for a syntax error, it has written
+    /// nothing, and `failure` tells why. The name and the text must stay valid while the host reads `failure`. The work
+    /// counts for `steps_max`. The heap needs room for the syntax tree and the tokens, which the function frees before
+    /// it returns.
+    pub fn format_source(evaluator: *Evaluator, name: []const u8, text: []const u8, writer: *std.Io.Writer) error{ Failed, WriteFailed }!void {
+        return formatter.format(evaluator, name, text, writer);
     }
 
     /// Returns the calls of Starlark functions that have not returned, the innermost first. A function of the host can

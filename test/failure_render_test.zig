@@ -148,3 +148,13 @@ test "a file cannot control the terminal" {
         \\
     );
 }
+
+test "a failure does not need the name that the host gave" {
+    var evaluator: alondra.Evaluator = undefined;
+    try evaluator.init(std.testing.allocator, untyped);
+    defer evaluator.deinit(std.testing.allocator);
+    var name = "test.star".*;
+    try std.testing.expectError(error.Failed, evaluator.evaluate(&name, "x = = 1\n"));
+    @memset(&name, 'x');
+    try std.testing.expectEqualStrings("test.star", evaluator.failure.position.file);
+}

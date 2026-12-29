@@ -71,6 +71,7 @@ test {
     _ = @import("types/relations.zig");
     _ = @import("types/type.zig");
     _ = @import("builtin/universal.zig");
+    _ = @import("format/comments.zig");
     _ = @import("host/reflection.zig");
     _ = @import("run/spelling.zig");
     _ = @import("run/source_excerpt.zig");
