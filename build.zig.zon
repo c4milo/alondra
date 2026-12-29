@@ -6,8 +6,8 @@
     .dependencies = .{
         // UTF-8, the classes and the cases of characters, and the features of the CPU.
         .stdx = .{
-            .url = "git+https://github.com/c4milo/stdx#adf6208666ba548c25a7f2648f25d65cf8f96929",
-            .hash = "stdx-0.13.0-BD60to-CcAALiUKvTSUwKkHfdhXipR9pPCDmiyyz5c-E",
+            .url = "git+https://github.com/c4milo/stdx#36423959ad0e642a4eb932214429f4aedfc67025",
+            .hash = "stdx-0.14.0-BD60tl5pegCQA9J0Z3NsWvDm0uX1354-IIkX7QH-sS0g",
         },
         // The linters, for alondra's own build alone.
         .pepegrillo = .{
