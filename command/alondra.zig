@@ -2,6 +2,7 @@
 //! and `program.zig` holds what they share.
 const std = @import("std");
 const format = @import("format.zig");
+const lint = @import("lint.zig");
 const program_module = @import("program.zig");
 const stdx = @import("stdx");
 
@@ -13,13 +14,14 @@ comptime {
     if (@import("builtin").mode != .Debug) @export(&stdx.platform.memset, .{ .name = "memset", .linkage = .strong });
 }
 
-const commands = [_]program_module.Command{format.command};
+const commands = [_]program_module.Command{ format.command, lint.command };
 
 const usage =
     \\Usage: alondra <command> [options] <path>...
     \\
     \\Commands:
-    \\  fmt  Format Starlark files
+    \\  fmt   Format Starlark files
+    \\  lint  Find functions that are too complex
     \\
     \\`alondra <command> --help` describes a command.
     \\
@@ -54,5 +56,6 @@ fn run(program: *Program, arguments: []const [:0]const u8) !void {
 
 test {
     _ = format;
+    _ = lint;
     _ = program_module;
 }

@@ -22,8 +22,9 @@ zig build test -Doptimize=ReleaseSafe
 ```
 
 The first command runs the tests, the lint and the format check. It also checks the output of the `alerts`,
-`language` and `references` [examples](examples/README.md), and runs `alondra fmt --check` on the Starlark files in
-`examples` and `bench/scripts`. To format these files, run `zig build alondra -- fmt examples bench/scripts`.
+`language` and `references` [examples](examples/README.md), and runs `alondra fmt --check` and `alondra lint` on the
+Starlark files in `examples` and `bench/scripts`. To format these files, run
+`zig build alondra -- fmt examples bench/scripts`.
 
 The second command matters because the interpreter's loop can differ. On x86-64 Linux, Zig's Debug mode uses a compiler
 backend without tail calls, so a plain loop starts each instruction. The last four commands build each example as a
@@ -47,9 +48,10 @@ cargo. `zig build run-file -Doptimize=ReleaseSafe -- --times 5 <file>` measures 
   [test/stack_trace_test.zig](test/stack_trace_test.zig). A change of `define_function` or `define_type` goes into
   [test/host_types_test.zig](test/host_types_test.zig), and a change of `Handle` into
   [test/handle_test.zig](test/handle_test.zig). A change of a function of `math` goes into
-  [test/math_test.zig](test/math_test.zig), and a change of the formatter into
-  [test/format_test.zig](test/format_test.zig). [test/math_values.py](test/math_values.py) calculates the exact results
-  that `test/math_test.zig` compares with, and says how to run it.
+  [test/math_test.zig](test/math_test.zig), a change of the formatter into
+  [test/format_test.zig](test/format_test.zig), and a change of the cognitive complexity scores into
+  [test/complexity_test.zig](test/complexity_test.zig). [test/math_values.py](test/math_values.py)
+  calculates the exact results that `test/math_test.zig` compares with, and says how to run it.
 - **No I/O, no clock and no thread** in `src/`, and no allocation outside `Evaluator.init`. The lint refuses the parts
   of Zig's `std` for these.
 - **A limit with a name** in [src/limits.zig](src/limits.zig) for each recursion and each buffer.
@@ -79,6 +81,7 @@ A Starlark file passes through the parser in `src/syntax/`, the resolver in `src
 | [src/host/](src/host) | The conversion between Zig values and Starlark values, for `define_function` and `define_type` |
 | [src/run/](src/run) | The evaluator, the handler of each instruction, and the operators |
 | [src/format/](src/format) | The formatter, which works on the tokens of a file and not on its syntax tree |
+| [src/lint/](src/lint) | The score of cognitive complexity, which reads the syntax tree |
 | [src/builtin/](src/builtin) | The global functions and the methods of the types |
 | [src/math/](src/math) | The functions of `math`, which use no math library of the system |
 | [src/value/](src/value) | The values, the heap that holds them, and the hash table of dicts and sets |

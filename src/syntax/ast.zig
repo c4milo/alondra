@@ -288,7 +288,13 @@ pub const Statement = struct {
 
 pub const Assign = struct { target: *Expression, value: *Expression, annotation: ?Type = null };
 pub const Augment = struct { operator: Operator, target: *Expression, value: *Expression };
-pub const If = struct { condition: *Expression, then: []const *Statement, otherwise: []const *Statement };
+pub const If = struct {
+    condition: *Expression,
+    then: []const *Statement,
+    otherwise: []const *Statement,
+    /// Whether the source has `elif`. The statement is then alone in the `otherwise` of another `if`.
+    is_elif: bool,
+};
 pub const For = struct { target: *Expression, iterable: *Expression, body: []const *Statement };
 
 pub const Load = struct {

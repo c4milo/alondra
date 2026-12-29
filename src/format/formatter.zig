@@ -273,7 +273,7 @@ pub fn format(evaluator: *Evaluator, name: []const u8, source: []const u8, write
 
 fn write_source(evaluator: *Evaluator, source: []const u8, writer: *std.Io.Writer) (evaluator_module.Error || Error)!void {
     const mark = evaluator.heap.scratch_start;
-    try parser.check_syntax(evaluator, source);
+    _ = try parser.parse_without_types(evaluator, source);
     evaluator.heap.release_scratch(mark);
     var formatter: Formatter = .{ .evaluator = evaluator, .writer = writer, .source = source, .tokens = try layout.read(evaluator, source) };
     // From here on, only the writer can fail. So a source that is refused writes nothing.

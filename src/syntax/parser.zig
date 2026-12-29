@@ -26,8 +26,8 @@ pub const Parser = struct {
     token: Token,
     /// The levels of expressions and blocks around the token.
     depth: u32 = 0,
-    /// Whether an annotation is read as a type. The formatter does not know the types of the host, so it checks only
-    /// the syntax of an annotation.
+    /// Whether an annotation is read as a type. The formatter and the linter do not know the types of the host,
+    /// so for them the parser checks only the syntax of an annotation.
     reads_types: bool = true,
     /// The symbol of each name, as an address. The table lies in the heap, and so do the names.
     symbols: table_module.Table = .{},
@@ -119,9 +119,9 @@ pub fn parse(evaluator: *Evaluator, source: []const u8) Error!ast.File {
     return parse_file(evaluator, source, true);
 }
 
-/// Checks the syntax of a file. It takes annotations in every dialect, with any names.
-pub fn check_syntax(evaluator: *Evaluator, source: []const u8) Error!void {
-    _ = try parse_file(evaluator, source, false);
+/// Parses a file, but reads no annotation as a type. It takes annotations in every dialect, with any names.
+pub fn parse_without_types(evaluator: *Evaluator, source: []const u8) Error!ast.File {
+    return parse_file(evaluator, source, false);
 }
 
 fn parse_file(evaluator: *Evaluator, source: []const u8, reads_types: bool) Error!ast.File {
