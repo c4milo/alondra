@@ -89,6 +89,17 @@ fn measure_string(text: []const u8) usize {
     return text.len;
 }
 
+/// Whether each character of the text is safe to show, or a tab.
+pub fn is_visible_text(text: []const u8) bool {
+    var rest = text;
+    while (rest.len > 0) {
+        const character = characters.first_code_point(rest);
+        if (character.value != '\t' and !is_visible(character)) return false;
+        rest = rest[character.len..];
+    }
+    return true;
+}
+
 /// Whether the character is safe to show. A control character is not, nor is one that changes the direction of the text
 /// or that nobody sees.
 fn is_visible(character: characters.CodePoint) bool {

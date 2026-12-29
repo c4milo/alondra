@@ -416,22 +416,23 @@ def _old_service(name):
 ```
 
 ```text
-sites.star:3:25: zone is never used
-sites.star:4:5: the result of this expression is not used
-sites.star:6:5: this code never runs
-sites.star:8:1: _old_service is never used
+sites.star:3:25: zone is never used [unused-name]
+sites.star:4:5: the result of this expression is not used [unused-expression]
+sites.star:6:5: this code never runs [unreachable-code]
+sites.star:8:1: _old_service is never used [unused-name]
 ```
 
 These are its rules:
 
-- **A name that is never used:** a name that a `load` binds, a parameter, a variable in a function or a comprehension, or
-  a private function or value of the file, whose name starts with `_`. Other files and the host can use the other global
-  names, so the linter accepts them. It also accepts the parameters of a `lambda`, because its caller often decides them.
-- **Code that never runs:** the statements after a `return`, a `break`, a `continue` or a call of `fail`, or after an
-  `if` whose branches all end that way.
-- **An expression whose result is not used:** one alone on a line, such as `port == 80`. A call can have a side effect,
-  so the linter accepts it, also as the last part of `ok or fail("no zone")` or in `[add(zone) for zone in zones]`. It
-  also accepts a string alone, which is a comment.
+- **A name that is never used** (`unused-name`): a name that a `load` binds, a parameter, a variable in a function or a
+  comprehension, or a private function or value of the file, whose name starts with `_`. Other files and the host can
+  use the other global names, so the linter accepts them. It also accepts the parameters of a `lambda`, because its
+  caller often decides them.
+- **Code that never runs** (`unreachable-code`): the statements after a `return`, a `break`, a `continue` or a call of
+  `fail`, or after an `if` whose branches all end that way.
+- **An expression whose result is not used** (`unused-expression`): one alone on a line, such as `port == 80`. A call
+  can have a side effect, so the linter accepts it, also as the last part of `ok or fail("no zone")` or in
+  `[add(zone) for zone in zones]`. It also accepts a string alone, which is a comment.
 
 To say that a loaded name, a parameter, a local variable or the variable of a loop has no use, start it with `_`. The
 same holds for each name in `_host, port = address`. It does not hold for other global names, such as `_old_service`:
@@ -448,6 +449,31 @@ def on_start(_event):
 When callers pass a parameter by its name, keep the name, and write `_ = zone` in the function. Do the same at the top
 of the file for a loaded name that only the host reads, with `module.get`: `_ = sites`. For several names, write
 `_ = (sites, zones)`, because by default a file can set a global variable only once.
+
+To accept other code, disable the rule for it with a comment. The linter prints the name of the rule in brackets, after
+each mistake that a comment can accept:
+
+```python
+def on_stop(zone):
+    return
+    # alondra: disable=unreachable-code -- needed again when the new load balancer runs
+    drain(zone)
+
+def _restore(zone):  # alondra: disable=unused-name -- an operator calls it by hand
+    copy(zone)
+```
+
+A comment at the end of a line applies to the last statement on that line. A comment alone on a line applies to the next
+statement. For a `def`, an `if` or a `for`, that is the part before its block. A statement can continue on more lines,
+inside brackets or after a backslash.
+
+In a block, the linter reports only the first statement that never runs. So a comment there disables `unreachable-code`
+for the rest of that block.
+
+The rules are `unused-name`, `unreachable-code`, `unused-expression` and `complexity`. One comment can name several:
+`disable=unused-name,complexity -- <reason>`. Without a reason, the comment disables nothing, and the linter reports it.
+The linter also reports a comment that disables a rule where nothing breaks it, because such a comment could hide a later
+mistake. It also reports a comment that starts with `alondra:` and has another form.
 
 The linter does not report a name that is not defined, because the host can define it. It looks at names and not at
 values: one read of a variable anywhere in the file is a use, also when the code assigns another value first. `x += 1`
@@ -473,10 +499,10 @@ The name and the source must stay valid as long as you read the result.
 
 `alondra lint` also scores the [cognitive complexity](https://www.sonarsource.com/resources/cognitive-complexity/) of
 each `def`, and prints those with a score over the threshold, which is 15 by default. `--threshold=20` accepts scores of
-up to 20.
+up to 20. The comment `# alondra: disable=complexity -- <reason>` accepts any score for one function.
 
 ```text
-infra/network.star:12:1: plan_subnets has a cognitive complexity of 21, and the threshold is 15
+infra/network.star:12:1: plan_subnets has a cognitive complexity of 21, and the threshold is 15 [complexity]
 ```
 
 This function scores 6:
@@ -508,14 +534,17 @@ These are its rules:
 - Code outside every `def` has no score.
 
 A host can decide itself which scores to accept. `measure_cognitive_complexity` returns the name, the position and the
-score of each function. It works as `lint_source` does, but it does not find errors such as a `return` outside a
-function:
+score of each function, and in `is_suppressed` whether a comment disables the rule `complexity` for it. It works as
+`lint_source` does, but it does not find errors such as a `return` outside a function:
 
 ```zig
 for (try evaluator.measure_cognitive_complexity("sites.star", source)) |function| {
-    if (function.score > 10) try complain(function);
+    if (function.score > 10 and !function.is_suppressed) try complain(function);
 }
 ```
+
+`lint_source` does not know which scores the host accepts. So it does not report a comment that disables `complexity` for
+a function with a low score.
 
 ## Speed
 

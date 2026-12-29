@@ -101,6 +101,14 @@ test "a result has the name and the position of each function" {
     }
 }
 
+test "a comment says that a function can have any score" {
+    var evaluator: Evaluator = undefined;
+    try evaluator.init(gpa, .{ .heap_bytes = 1 << 20 });
+    defer evaluator.deinit(gpa);
+    const functions = try evaluator.measure_cognitive_complexity("test.star", "def f():\n    # alondra: disable=complexity -- why\n    def g(): pass\ndef h(): pass # alondra: disable=unused-name -- why\n");
+    for ([_]bool{ false, true, false }, functions) |is_suppressed, function| try std.testing.expectEqual(is_suppressed, function.is_suppressed);
+}
+
 test "a syntax error and the limit of steps are failures with the name of the file" {
     var evaluator: Evaluator = undefined;
     try evaluator.init(gpa, .{ .heap_bytes = 1 << 20, .steps_max = 3 });

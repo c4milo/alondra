@@ -14,9 +14,9 @@ const std = @import("std");
 const arguments = @import("run/arguments.zig");
 const code = @import("compile/code.zig");
 const cognitive_complexity = @import("lint/cognitive_complexity.zig");
+const diagnostic = @import("lint/diagnostic.zig");
 const evaluator = @import("run/evaluator.zig");
 const failure = @import("run/failure.zig");
-const linter = @import("lint/linter.zig");
 const stack_trace = @import("run/stack_trace.zig");
 
 /// One interpreter with its memory. A program starts here.
@@ -35,7 +35,7 @@ pub const Call = failure.Call;
 /// A function and its score: the result of `Evaluator.measure_cognitive_complexity`.
 pub const FunctionComplexity = cognitive_complexity.FunctionComplexity;
 /// A probable mistake in a file: the result of `Evaluator.lint_source`.
-pub const Diagnostic = linter.Diagnostic;
+pub const Diagnostic = diagnostic.Diagnostic;
 /// The calls that had not returned at one moment of a run: the result of `Evaluator.capture_trace`.
 pub const StackTrace = stack_trace.StackTrace;
 /// What a function of the host gets from its caller. `bind` and `expect` check it.

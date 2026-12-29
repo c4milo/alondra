@@ -92,6 +92,14 @@ pub const Kind = enum(u8) {
             else => name,
         };
     }
+
+    /// Whether the token starts a statement with a block, when it is the first one of a statement.
+    pub fn starts_block(kind: Kind) bool {
+        return switch (kind) {
+            .keyword_def, .keyword_if, .keyword_elif, .keyword_else, .keyword_for => true,
+            else => false,
+        };
+    }
 };
 
 /// Every sign, in the quotes that a failure puts around it.
