@@ -27,6 +27,8 @@ uses it.
 - Use stdx before Zig's `std`.
 - A failure has the words of starlark-go where it has a message for the case, because users know them.
 - A function and a `test` block have a cognitive complexity of 15 or less. Split it, and never raise the limit.
+- An assertion checks what our own code guarantees. It ends the process, so no mistake in a Starlark file may reach
+  one. Such a mistake gets a failure with a message.
 - A hand-written file has 500 lines or fewer.
 - Use the standard term. Before you name a thing, look up its term in the specification or in the literature on
   compilers. Make up a word only when no term exists.

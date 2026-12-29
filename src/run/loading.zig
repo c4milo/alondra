@@ -152,6 +152,7 @@ fn list_imports(evaluator: *Evaluator, file: ast.File, loaded: []const *Module) 
             next += 1;
         }
     }
+    std.debug.assert(next == imports.len);
     return imports;
 }
 
@@ -214,6 +215,9 @@ fn fail_at(evaluator: *Evaluator, module: *const Module, position: u32, comptime
 }
 
 fn run_code(evaluator: *Evaluator, module: *Module) Error!void {
+    std.debug.assert(module.state == .running);
+    // A refused module has no code.
+    std.debug.assert(!module.is_refused);
     const code = module.code;
     const function = (try function_call.create(evaluator, code, &.{})).cast(object.Function);
     const stack_top = evaluator.stack_top;

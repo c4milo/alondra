@@ -56,7 +56,7 @@ pub const Excerpt = struct {
 /// The start of the character that has the byte at `at`.
 fn character_start(text: []const u8, at: usize) usize {
     var start = at;
-    while (start > 0 and start < text.len and text[start] & 0xC0 == 0x80) start -= 1;
+    while (start > 0 and start < text.len and characters.is_continuation_byte(text[start])) start -= 1;
     return start;
 }
 

@@ -84,8 +84,8 @@ pub const Printer = struct {
 
 pub const Options = struct {
     /// The size of the heap, which holds the values, the compiled code and the working memory of the compiler.
-    /// No value is freed before `reset` or `deinit`.
-    heap_bytes: usize = 256 << 20,
+    /// No value is freed before `reset` or `deinit`. The default is 256 MiB.
+    heap_bytes: usize = 268_435_456,
     /// The steps that all the files and calls can take together until `reset`, or null for no limit. A step is a call
     /// of a function, a call in the result of `capture_trace`, an iteration of a loop, an element or 64 bytes of text
     /// that an operation reads, or an expression that the type checker reads. The checker reads the body of a loop more
@@ -406,10 +406,7 @@ pub const Evaluator = struct {
     }
 
     fn unwind(evaluator: *Evaluator, base: [*]Frame) void {
-        while (evaluator.frame != base) : (evaluator.frame -= 1) {
-            evaluator.frame[0].code.is_active = false;
-            evaluator.globals = evaluator.frame[0].globals;
-        }
+        while (evaluator.frame != base) _ = function_call.leave(evaluator);
     }
 
     /// Runs a file. The source must stay valid until `reset` or `deinit`. After an error, `failure` tells what

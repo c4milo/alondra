@@ -8,6 +8,7 @@ const ast = @import("../syntax/ast.zig");
 const code_module = @import("code.zig");
 const evaluator_module = @import("../run/evaluator.zig");
 const instruction_module = @import("instruction.zig");
+const keys = @import("../value/keys.zig");
 const limits = @import("../limits.zig");
 const object = @import("../value/object.zig");
 const stack_module = @import("../syntax/stack.zig");
@@ -37,6 +38,11 @@ pub const Loop = struct {
     held: ?u16,
 };
 
+/// The bits of one word of `Compiler.assigned`, and of a value.
+const word_bits = 64;
+/// The bits of a hash that choose a place in `Compiler.recent`.
+const recent_bits = 8;
+
 pub const Compiler = struct {
     evaluator: *Evaluator,
     module: *code_module.Module,
@@ -47,7 +53,7 @@ pub const Compiler = struct {
     children: Stack(*code_module.Code) = .{},
     held_loops: Stack(code_module.Code.HeldLoop) = .{},
     /// The place in `constants` of the last constant with each hash. It saves most repeats.
-    recent: [256]u32 = @splat(0),
+    recent: [1 << recent_bits]u32 = @splat(0),
     /// The first register above the unfinished expressions.
     top: u32,
     registers_len: u32,
@@ -61,7 +67,7 @@ pub const Compiler = struct {
     cleared_end: u32 = 0,
 
     pub fn init(evaluator: *Evaluator, module: *code_module.Module, function: *const ast.Function) Error!Compiler {
-        const assigned = try evaluator.heap.allocate_scratch(u64, function.locals_len / 64 + 1);
+        const assigned = try evaluator.heap.allocate_scratch(u64, function.locals_len / word_bits + 1);
         @memset(assigned, 0);
         return .{
             .evaluator = evaluator,
@@ -84,6 +90,7 @@ pub const Compiler = struct {
     // Instructions.
 
     pub fn emit(compiler: *Compiler, position: u32, instruction: Instruction) Error!void {
+        std.debug.assert(compiler.instructions.len == compiler.positions.len);
         const heap = &compiler.evaluator.heap;
         if (compiler.instructions.len == limits.instructions_max) return compiler.fail(position, "the function is too long", .{});
         try compiler.instructions.push(heap, instruction);
@@ -106,14 +113,17 @@ pub const Compiler = struct {
     pub fn land(compiler: *Compiler, jumps: Jumps) void {
         var at = jumps.last;
         while (at != Jumps.none) {
+            std.debug.assert(at < compiler.here());
             const instruction = &compiler.instructions.items[at];
             const earlier = instruction.c;
+            std.debug.assert(earlier < at or earlier == Jumps.none);
             instruction.c = instruction_module.jump_operand(at, compiler.here());
             at = earlier;
         }
     }
 
     pub fn emit_jump_back(compiler: *Compiler, position: u32, instruction: Instruction, target: u24) Error!void {
+        std.debug.assert(target <= compiler.here());
         var jump = instruction;
         jump.c = instruction_module.jump_operand(compiler.here(), target);
         try compiler.emit(position, jump);
@@ -123,6 +133,7 @@ pub const Compiler = struct {
 
     /// `count` consecutive registers, above the unfinished expressions.
     pub fn reserve(compiler: *Compiler, position: u32, count: usize) Error!u16 {
+        std.debug.assert(compiler.top <= compiler.registers_len);
         const first = compiler.top;
         if (first + count > limits.registers_max) return compiler.fail(position, "the function needs more than {d} registers", .{limits.registers_max});
         compiler.top += @intCast(count);
@@ -142,7 +153,7 @@ pub const Compiler = struct {
         // An address must not decide which constants repeat, because each run must use as much of the heap as
         // the last one.
         const word = if (value.as(object.String)) |string| string.hash else if (value.is_object()) 0 else value.bits();
-        const hash: u8 = @truncate((word *% 0x9e3779b97f4a7c15) >> 56);
+        const hash = (word *% keys.hash_multiplier) >> (word_bits - recent_bits);
         const near = compiler.recent[hash];
         if (near < compiler.constants.len and compiler.constants.items[near] == value) return @intCast(near);
         if (compiler.constants.len == limits.constants_max) return compiler.fail(position, "the function has too many constants", .{});
@@ -159,19 +170,23 @@ pub const Compiler = struct {
     // Which variables have a value.
 
     pub fn is_assigned(compiler: *const Compiler, register: u32) bool {
-        return compiler.assigned[register / 64] >> @intCast(register % 64) & 1 == 1;
+        std.debug.assert(register < compiler.function.locals_len);
+        return compiler.assigned[register / word_bits] >> @intCast(register % word_bits) & 1 == 1;
     }
 
     pub fn mark_assigned(compiler: *Compiler, register: u32) void {
-        compiler.assigned[register / 64] |= @as(u64, 1) << @intCast(register % 64);
+        std.debug.assert(register < compiler.function.locals_len);
+        compiler.assigned[register / word_bits] |= @as(u64, 1) << @intCast(register % word_bits);
     }
 
     pub fn mark_unassigned(compiler: *Compiler, register: u32) void {
-        compiler.assigned[register / 64] &= ~(@as(u64, 1) << @intCast(register % 64));
+        std.debug.assert(register < compiler.function.locals_len);
+        compiler.assigned[register / word_bits] &= ~(@as(u64, 1) << @intCast(register % word_bits));
     }
 
     /// The register must hold no value when the function starts.
     pub fn clear_at_start(compiler: *Compiler, register: u32) void {
+        std.debug.assert(register < compiler.function.locals_len);
         compiler.cleared_start = @min(compiler.cleared_start, register);
         compiler.cleared_end = @max(compiler.cleared_end, register + 1);
     }

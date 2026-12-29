@@ -26,6 +26,7 @@ pub const TextBuilder = struct {
 
     /// The bytes after the text, up to the scratch memory or the longest string.
     inline fn free_bytes(builder: *const TextBuilder) Error![]u8 {
+        std.debug.assert(builder.heap.end == builder.start);
         const at = builder.bytes_start() + builder.len;
         const end = @min(builder.heap.scratch_start, builder.bytes_start() + limits.string_bytes_max);
         if (at > end) return error.HeapFull;

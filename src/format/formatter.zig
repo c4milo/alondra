@@ -170,6 +170,7 @@ const LineWriter = struct {
             if (tokens[first].kind == .end_of_file) return;
             writer.blocks.depth = depth;
             next = try writer.write_line(first);
+            std.debug.assert(tokens[next - 1].kind == .newline);
             end_of_last = tokens[next - 1].end;
         }
     }
@@ -220,6 +221,8 @@ const LineWriter = struct {
         const formatter = writer.formatter;
         const tokens = formatter.tokens;
         const depth = writer.blocks.depth;
+        std.debug.assert(formatter.line_break != null);
+        std.debug.assert(tokens[first].kind != .newline);
         if (depth == 0) writer.is_after_function = tokens[first].kind == .keyword_def;
         var indent = depth * indent_columns;
         var start = first;

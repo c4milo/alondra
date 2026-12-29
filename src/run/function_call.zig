@@ -30,10 +30,14 @@ pub const Given = struct {
 
 /// Whether there is room for the call, and the function does not run already.
 pub inline fn can_enter(evaluator: *const Evaluator, code: *const Code, base: [*]Value) bool {
-    const stack_end = @intFromPtr(evaluator.stack.ptr) + limits.stack_registers_max * @sizeOf(Value);
     const frames_end = evaluator.frames.ptr + limits.frames_max;
-    return !code.is_active and evaluator.frame != frames_end and !evaluator.must_stop() and
-        @intFromPtr(base) + @as(usize, code.registers_len) * @sizeOf(Value) <= stack_end;
+    return !code.is_active and evaluator.frame != frames_end and !evaluator.must_stop() and fits_stack(evaluator, code, base);
+}
+
+/// Whether the registers of the call, which start at `base`, end inside the stack.
+inline fn fits_stack(evaluator: *const Evaluator, code: *const Code, base: [*]const Value) bool {
+    const stack_end = @intFromPtr(evaluator.stack.ptr) + limits.stack_registers_max * @sizeOf(Value);
+    return @intFromPtr(base) + @as(usize, code.registers_len) * @sizeOf(Value) <= stack_end;
 }
 
 pub fn refuse_entry(evaluator: *Evaluator, code: *const Code) Error {
@@ -43,8 +47,11 @@ pub fn refuse_entry(evaluator: *Evaluator, code: *const Code) Error {
     return evaluator.fail("stack overflow: the calls nest too deep", .{});
 }
 
-/// Starts the call. The caller has asked `can_enter`.
-pub inline fn enter(evaluator: *Evaluator, code: *Code, frame: evaluator_module.Frame) void {
+/// Starts the call, whose registers start at `base`. The caller has asked `can_enter`.
+pub inline fn enter(evaluator: *Evaluator, code: *Code, base: [*]const Value, frame: evaluator_module.Frame) void {
+    std.debug.assert(!code.is_active);
+    std.debug.assert(evaluator.frame != evaluator.frames.ptr + limits.frames_max);
+    std.debug.assert(fits_stack(evaluator, code, base));
     evaluator.steps_left -= 1;
     code.is_active = true;
     evaluator.frame += 1;
@@ -52,11 +59,14 @@ pub inline fn enter(evaluator: *Evaluator, code: *Code, frame: evaluator_module.
     evaluator.globals = code.module.globals;
 }
 
-/// Ends the innermost call, whose frame is `frame`.
-pub inline fn leave(evaluator: *Evaluator, frame: *const evaluator_module.Frame) void {
+/// Ends the innermost call, and returns its frame. The next call overwrites the frame.
+pub inline fn leave(evaluator: *Evaluator) *const evaluator_module.Frame {
+    std.debug.assert(evaluator.frame != evaluator.frames.ptr);
+    const frame = &evaluator.frame[0];
     frame.code.is_active = false;
     evaluator.globals = frame.globals;
     evaluator.frame -= 1;
+    return frame;
 }
 
 /// The object of a nested function. Its defaults lie at `values`, and then its shared variables.
@@ -100,7 +110,7 @@ fn call_starlark(evaluator: *Evaluator, function: *object.Function, given: Given
 pub fn run(evaluator: *Evaluator, code: *Code, base: [*]Value) Error!Value {
     var result: Value = .unbound;
     const outer = evaluator.frame;
-    enter(evaluator, code, .{
+    enter(evaluator, code, base, .{
         .code = code,
         .ip = &dispatch.halt_code,
         .registers = base,
@@ -130,6 +140,7 @@ fn push(evaluator: *Evaluator, value: Value) Error!void {
 pub fn gather(evaluator: *Evaluator, first: [*]Value, count: usize, shape: instruction_module.CallShape, constants: [*]const Value) Error!Given {
     const named = first[count..][0..shape.named_len];
     const names: []const Value = if (shape.named_len == 0) &.{} else constants[shape.names].cast(object.Tuple).slice();
+    std.debug.assert(names.len == named.len);
     var given: Given = .{ .positional = first[0..count], .names = names, .named = named };
     var next = first + count + shape.named_len;
     if (shape.has_rest) {
@@ -168,6 +179,7 @@ fn spread_options(evaluator: *Evaluator, given: *Given, options: Value) Error!vo
     for (dict.table.all()) |*entry| {
         if (entry.key != .unbound) try push(evaluator, entry.value);
     }
+    std.debug.assert(evaluator.stack_top == start + 2 * count);
     given.names = start[0..count];
     given.named = start[count..][0..count];
 }
@@ -243,6 +255,7 @@ fn fill_defaults(function: *const object.Function, parameters: []Value) void {
         if (parameter.* == .unbound) parameter.* = function.defaults()[next];
         next += 1;
     }
+    std.debug.assert(next == function.defaults_len);
 }
 
 fn refuse_missing(evaluator: *Evaluator, code: *const Code, parameters: []const Value) Error {

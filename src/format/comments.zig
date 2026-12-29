@@ -20,12 +20,17 @@ pub const Iterator = struct {
     line_ends: u32 = 0,
 
     pub fn init(source: []const u8, start: usize, end: usize) Iterator {
+        std.debug.assert(start <= end);
+        std.debug.assert(end <= source.len);
         return .{ .source = source, .at = start, .end = end };
     }
 
     /// For the space before a statement, which starts at the start of a line.
     pub fn init_lines(source: []const u8, start: usize, end: usize) Iterator {
-        return .{ .source = source, .at = start, .end = end, .is_own_line = true, .line_ends = 1 };
+        var iterator: Iterator = .init(source, start, end);
+        iterator.is_own_line = true;
+        iterator.line_ends = 1;
+        return iterator;
     }
 
     pub fn next(iterator: *Iterator) ?Comment {

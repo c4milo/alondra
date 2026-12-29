@@ -38,11 +38,15 @@ const faulty_source =
     \\    _ = std.time;
     \\    while (true) {}
     \\    const silence_ns = 1;
+    \\    try may_fail();
+    \\    defer release();
+    \\    std.mem.copyForwards(u8, shared[0..1234], shared[1..]);
     \\}
+    \\var shared: []u8 = &.{};
     \\
 ++ "//\n" ** 500;
 
-const rule_names = [_][]const u8{ "heap", "io", "determinism", "unbounded-loop", "file-length", "markdown", "standard-terms" };
+const rule_names = [_][]const u8{ "heap", "io", "determinism", "unbounded-loop", "file-length", "markdown", "standard-terms", "magic-numbers", "global-state", "defer-order", "slow-std" };
 
 /// The path in each example. The folder of an example can also hold packages that Zig fetched, which are not ours.
 fn example_paths(comptime path: []const u8) [examples.len][]const u8 {

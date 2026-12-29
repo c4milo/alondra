@@ -60,7 +60,7 @@ fn find_type(comptime Host: type, comptime direction: Direction) Type {
     return switch (@typeInfo(Host)) {
         .void => .none,
         .bool => .boolean,
-        .int => |int| if (int.bits <= 64) .integer else refuse(Host),
+        .int => |int| if (int.bits <= @bitSizeOf(u64)) .integer else refuse(Host),
         .float => if (direction == .to_file) .float else .{ .one_of = &.{ .members = &.{ .float, .integer } } },
         .optional => |optional| optional_of(optional.child, direction),
         .pointer => list_of(Host, direction),
