@@ -75,7 +75,9 @@ pub const Table = extern struct {
             const place = table.places[cursor.next];
             if (place.position == 0) return null;
             cursor.next = (cursor.next + 1) & mask;
-            if (place.hash == hash) return place.position - 1;
+            if (place.hash != hash) continue;
+            std.debug.assert(place.position <= table.len);
+            return place.position - 1;
         }
         unreachable;
     }
@@ -113,6 +115,8 @@ pub const Table = extern struct {
     pub fn append(table: *Table, heap: *Heap, hash: u32, key: Value, value: Value) Heap.Error!void {
         std.debug.assert(key != .unbound);
         if (table.len == table.capacity) try table.grow(heap);
+        std.debug.assert(table.count <= table.len);
+        std.debug.assert(table.len < table.capacity);
         const position = table.len;
         table.entries[position] = .{ .key = key, .value = value, .hash = hash };
         table.len += 1;
@@ -121,6 +125,7 @@ pub const Table = extern struct {
     }
 
     pub fn remove(table: *Table, position: u32) void {
+        std.debug.assert(position < table.len);
         std.debug.assert(table.entries[position].key != .unbound);
         // The place in the index stays. It leads to this entry, which no longer equals any key.
         table.entries[position].key = .unbound;
@@ -163,6 +168,7 @@ pub const Table = extern struct {
     fn move(table: *Table, heap: *Heap, wanted: usize) Heap.Error!void {
         if (wanted > limits.elements_max) return error.HeapFull;
         const capacity = std.math.ceilPowerOfTwoAssert(usize, @max(wanted, capacity_first));
+        std.debug.assert(capacity > table.count);
         const entries = try heap.allocate_array(Entry, capacity);
         // The table changes only when it has both blocks, because a host can read it after a full heap.
         const places: []Place = if (capacity > linear_max) try heap.allocate_array(Place, capacity * 2) else &.{};

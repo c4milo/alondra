@@ -17,10 +17,10 @@ const Table = table_module.Table;
 const Value = value_module.Value;
 
 /// 2^64 divided by the golden ratio, made odd: a multiplication by it spreads near numbers.
-const spread: u64 = 0x9e3779b97f4a7c15;
+pub const hash_multiplier: u64 = 0x9e3779b97f4a7c15;
 
 inline fn mix(word: u64) u32 {
-    const product = @as(u128, word) * spread;
+    const product = @as(u128, word) * hash_multiplier;
     return @truncate(@as(u64, @truncate(product)) ^ @as(u64, @truncate(product >> 64)));
 }
 
@@ -95,7 +95,7 @@ fn hash_items(evaluator: *Evaluator, items: []const Value, seed: u32, depth: usi
     var state: u64 = seed;
     for (items) |item| {
         const one = if (item.is_small()) mix(item.bits()) else try hash_other(evaluator, item, depth + 1);
-        state = (state ^ one) *% spread;
+        state = (state ^ one) *% hash_multiplier;
         state ^= state >> 32;
     }
     return @truncate(state);

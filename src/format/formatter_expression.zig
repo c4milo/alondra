@@ -235,6 +235,7 @@ fn is_operand(tokens: []const Token, first: usize, end: usize) bool {
 /// Writes brackets with their content on lines of its own.
 fn write_broken(formatter: *Formatter, opener: usize, indent: u32) Error!void {
     const closer = formatter.tokens[opener].match;
+    std.debug.assert(closer > opener);
     const content: Range = .{ .first = opener + 1, .end = closer, .indent = indent + indent_columns };
     try formatter.write_text(opener);
     switch (formatter.tokens[opener].bracket) {
@@ -264,6 +265,7 @@ fn write_clauses(formatter: *Formatter, content: Range) Error!void {
         try write_item(formatter, .{ .first = first, .end = index, .indent = content.indent }, content.indent + indent_columns);
         first = index;
     }
+    std.debug.assert(first == content.end);
 }
 
 /// Writes each item on a line of its own, with a comma after it. An index gets no comma after its last item, because

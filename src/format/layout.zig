@@ -195,8 +195,11 @@ const Reader = struct {
     }
 
     fn close(reader: *Reader, token: *Token, previous: *const Token) void {
+        std.debug.assert(reader.depth > 0);
         const closed = reader.level();
         const opener = &reader.tokens.items[closed.opener];
+        std.debug.assert(opener.bracket != .none);
+        std.debug.assert(opener.match == 0);
         const is_tuple = opener.bracket == .group and (closed.commas > 0 or previous == opener);
         // The comma of `(a,)` and of `x[a,]` makes a tuple, so it says nothing about the layout.
         const needs_comma = closed.commas == 1 and (is_tuple or opener.bracket == .subscript);
@@ -287,6 +290,7 @@ pub fn read(evaluator: *Evaluator, source: []const u8) Error![]const Token {
         try evaluator.spend(1);
         try reader.add(try scanner.next());
     }
+    std.debug.assert(reader.depth == 0);
     return reader.tokens.all();
 }
 

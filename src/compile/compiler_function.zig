@@ -97,6 +97,9 @@ fn make_cell(compiler: *Compiler, binding: *const ast.Binding) Error!void {
 fn finish(compiler: *Compiler) Error!*Code {
     const heap = &compiler.evaluator.heap;
     const function = compiler.function;
+    std.debug.assert(compiler.loop == null);
+    // The result of a lambda can hold a register above those of the variables.
+    std.debug.assert(function.body == .expression or compiler.top == function.locals_len);
     const captured = try heap.allocate_array(*object.String, function.captured.len);
     for (captured, function.captured.all()) |*name, binding| name.* = binding.symbol.name;
     const shape = count_parameters(function);
@@ -125,7 +128,26 @@ fn finish(compiler: *Compiler) Error!*Code {
         .captured_names = captured,
         .held_loops = try compiler.held_loops.keep(heap),
     };
+    assert_consistent(code);
     return code;
+}
+
+/// The interpreter reads the code and the registers without bounds checks, so it relies on these numbers.
+fn assert_consistent(code: *const Code) void {
+    std.debug.assert(code.instructions.len > 0);
+    std.debug.assert(code.instructions.len == code.positions.len);
+    std.debug.assert(code.required_len <= code.positional_len);
+    std.debug.assert(code.positional_len <= code.parameters_len);
+    std.debug.assert(code.has_default.len == code.parameters_len);
+    std.debug.assert(code.parameters_len + @intFromBool(code.has_rest) + @intFromBool(code.has_options) <= code.registers_len);
+    std.debug.assert(code.cleared_start <= code.cleared_end);
+    std.debug.assert(code.cleared_end <= code.registers_len);
+    std.debug.assert(code.local_names.len <= code.registers_len);
+    for (code.held_loops) |loop| {
+        std.debug.assert(loop.start <= loop.end);
+        std.debug.assert(loop.end < code.instructions.len);
+        std.debug.assert(loop.state < code.registers_len);
+    }
 }
 
 const Shape = struct { plain: u32 = 0, positional: u32 = 0, required: u32 = 0, has_rest: bool = false, has_options: bool = false };
@@ -156,6 +178,7 @@ fn fill_defaults(function: *const ast.Function, has_default: []bool) void {
         has_default[index] = parameter.default != null;
         index += 1;
     }
+    std.debug.assert(index == has_default.len);
 }
 
 /// The names of the first `count` variables of the function, by register. In the function of a file, the globals are
@@ -184,6 +207,7 @@ pub fn compile_nested(compiler: *Compiler, function: *const ast.Function, target
         try load_cell_itself(compiler, position, binding, next);
         next += 1;
     }
+    std.debug.assert(next == first + count);
     if (compiler.children.len == limits.constants_max) return compiler.fail(position, "too many nested functions", .{});
     const child = try compile_function(compiler, function);
     try compiler.children.push(&compiler.evaluator.heap, child);

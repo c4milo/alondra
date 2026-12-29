@@ -35,9 +35,11 @@ pub const Handler = *const fn (ip: [*]const Instruction, registers: [*]Value, co
 
 const has_tail_calls = builtin.zig_backend == .stage2_llvm;
 
-/// Operations are eight bits, so with a handler for each number no lookup can leave the table.
-const handlers: [256]Handler = blk: {
-    var table: [256]Handler = @splat(&halt);
+/// The table has a handler for each number that the bits of an operation can hold, so no lookup can leave it.
+const handlers_len = 1 << @bitSizeOf(Operation);
+
+const handlers: [handlers_len]Handler = blk: {
+    var table: [handlers_len]Handler = @splat(&halt);
     for (.{ dispatch_values, dispatch_operators, dispatch_jumps, dispatch_loops, dispatch_collections, dispatch_calls }) |group| {
         for (@typeInfo(group.handlers).@"struct".decls) |declaration| {
             const operation = @field(Operation, declaration.name);

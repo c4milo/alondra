@@ -82,6 +82,7 @@ pub const Heap = struct {
         const bytes = len * @sizeOf(Item) + @alignOf(Item);
         if (bytes > heap.scratch_start - heap.end) return error.HeapFull;
         heap.scratch_start = std.mem.alignBackward(usize, heap.scratch_start - len * @sizeOf(Item), @alignOf(Item));
+        std.debug.assert(heap.scratch_start >= heap.end);
         return @as([*]Item, @ptrFromInt(heap.scratch_start))[0..len];
     }
 
@@ -99,6 +100,7 @@ pub const Heap = struct {
 
     /// Freezes every object that the heap holds now.
     pub fn freeze(heap: *Heap) void {
+        std.debug.assert(heap.mutable_start <= heap.end);
         heap.mutable_start = heap.end;
     }
 

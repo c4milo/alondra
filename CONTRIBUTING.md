@@ -55,6 +55,8 @@ cargo. `zig build run-file -Doptimize=ReleaseSafe -- --times 5 <file>` measures 
 - **No I/O, no clock and no thread** in `src/`, and no allocation outside `Evaluator.init`. The lint refuses the parts
   of Zig's `std` for these.
 - **A limit with a name** in [src/limits.zig](src/limits.zig) for each recursion and each buffer.
+- **Assertions** where a function relies on what other code of alondra did. They stay on in `ReleaseSafe`. A failed one
+  ends the process, so a mistake in a Starlark file gets a failure with a message instead.
 - **Small pieces.** A function scores 15 or less on cognitive complexity, and a file has 500 lines or fewer.
   Split it, and do not raise the limit.
 

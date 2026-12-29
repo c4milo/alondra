@@ -64,11 +64,16 @@ pub fn first_code_point(text: []const u8) CodePoint {
     return .{ .value = code_point, .len = len };
 }
 
+/// Whether UTF-8 has this byte only after the first byte of a code point.
+pub fn is_continuation_byte(byte: u8) bool {
+    return byte & 0xc0 == 0x80;
+}
+
 /// The code point that a text ends with, by the same rules.
 pub fn last_code_point(text: []const u8) CodePoint {
     // A code point has four bytes at most, and each byte after its first is a continuation byte.
     for (1..@min(text.len, 4) + 1) |len| {
-        if (text[text.len - len] & 0xc0 == 0x80) continue;
+        if (is_continuation_byte(text[text.len - len])) continue;
         const found = first_code_point(text[text.len - len ..]);
         if (found.len == len) return found;
         break;

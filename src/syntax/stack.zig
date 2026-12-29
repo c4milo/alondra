@@ -38,6 +38,7 @@ pub fn Stack(comptime Item: type) type {
 
         /// Takes the items above `mark`, an earlier `len`, as a list of their own.
         pub fn take(stack: *Self, heap: *Heap, mark: usize) Heap.Error![]Item {
+            std.debug.assert(mark <= stack.len);
             const taken = try heap.allocate_scratch(Item, stack.len - mark);
             @memcpy(taken, stack.items[mark..stack.len]);
             stack.len = mark;

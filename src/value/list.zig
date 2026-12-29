@@ -39,6 +39,7 @@ pub fn create_with_capacity(heap: *Heap, capacity: usize) Heap.Error!*List {
 
 pub inline fn append(heap: *Heap, list: *List, value: Value) Heap.Error!void {
     if (list.len == list.capacity) try grow(heap, list, 1);
+    std.debug.assert(list.len < list.capacity);
     list.items[list.len] = value;
     list.len += 1;
 }
@@ -46,12 +47,15 @@ pub inline fn append(heap: *Heap, list: *List, value: Value) Heap.Error!void {
 pub fn extend(heap: *Heap, list: *List, items: []const Value) Heap.Error!void {
     // `items` can be the elements of this same list. `grow` leaves the old block as it is, so they stay valid.
     if (list.len + items.len > list.capacity) try grow(heap, list, items.len);
+    std.debug.assert(list.len + items.len <= list.capacity);
     for (list.items[list.len..][0..items.len], items) |*slot, item| slot.* = item;
     list.len += @intCast(items.len);
 }
 
 fn grow(heap: *Heap, list: *List, more: usize) Heap.Error!void {
     @branchHint(.unlikely);
+    std.debug.assert(list.len <= list.capacity);
+    std.debug.assert(list.len + more > list.capacity);
     const wanted = @max(list.len + more, @as(usize, list.capacity) * 2, capacity_first);
     if (wanted > limits.elements_max) return error.HeapFull;
     const block_end = @intFromPtr(list.items + list.capacity);
@@ -76,6 +80,7 @@ pub fn insert(heap: *Heap, list: *List, index: usize, value: Value) Heap.Error!v
 }
 
 pub fn remove(list: *List, index: usize) Value {
+    std.debug.assert(index < list.len);
     const items = list.slice();
     const removed = items[index];
     @memmove(items[index .. items.len - 1], items[index + 1 ..]);

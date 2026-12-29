@@ -32,7 +32,7 @@ pub const handlers = struct {
         const code = function.code;
         if (!code.is_simple or ip[0].c != code.parameters_len) return dispatch.leave_to(call_other, ip, registers, constants, evaluator);
         if (!function_call.can_enter(evaluator, code, base)) return dispatch.leave_to(refuse_entry, ip, registers, constants, evaluator);
-        function_call.enter(evaluator, code, .{
+        function_call.enter(evaluator, code, base, .{
             .code = code,
             .ip = ip + 1,
             .registers = registers,
@@ -87,17 +87,15 @@ pub const handlers = struct {
 
     pub fn @"return"(ip: [*]const Instruction, registers: [*]Value, constants: [*]const Value, evaluator: *Evaluator) Status {
         _ = constants;
-        const frame = &evaluator.frame[0];
+        const frame = function_call.leave(evaluator);
         frame.destination.* = registers[ip[0].a];
-        function_call.leave(evaluator, frame);
         return dispatch.go(frame.ip, frame.registers, frame.constants, evaluator);
     }
 
     pub fn return_none(ip: [*]const Instruction, registers: [*]Value, constants: [*]const Value, evaluator: *Evaluator) Status {
         _ = .{ ip, registers, constants };
-        const frame = &evaluator.frame[0];
+        const frame = function_call.leave(evaluator);
         frame.destination.* = .none;
-        function_call.leave(evaluator, frame);
         return dispatch.go(frame.ip, frame.registers, frame.constants, evaluator);
     }
 };
@@ -177,7 +175,7 @@ fn begin_general(evaluator: *Evaluator, function: Value, shape: CallShape, len: 
     };
     const base = evaluator.stack_top + 1;
     try function_call.prepare(evaluator, starlark, given, base);
-    function_call.enter(evaluator, starlark.code, .{
+    function_call.enter(evaluator, starlark.code, base, .{
         .code = starlark.code,
         .ip = ip + len,
         .registers = registers,
