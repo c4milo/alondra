@@ -15,6 +15,7 @@ const arguments = @import("run/arguments.zig");
 const code = @import("compile/code.zig");
 const evaluator = @import("run/evaluator.zig");
 const failure = @import("run/failure.zig");
+const stack_trace = @import("run/stack_trace.zig");
 
 /// One interpreter with its memory. A program starts here.
 pub const Evaluator = evaluator.Evaluator;
@@ -28,6 +29,9 @@ pub const Module = code.Module;
 pub const Failure = failure.Failure;
 pub const Position = failure.Position;
 pub const TypeError = failure.TypeError;
+pub const Call = failure.Call;
+/// The calls that had not returned at one moment of a run: the result of `Evaluator.capture_trace`.
+pub const StackTrace = stack_trace.StackTrace;
 /// What a function of the host gets from its caller. `bind` and `expect` check it.
 pub const Arguments = arguments.Arguments;
 

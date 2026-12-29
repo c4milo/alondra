@@ -82,8 +82,13 @@ pub fn call_value(evaluator: *Evaluator, callee: Value, given: Given) Error!Valu
 
 fn call_starlark(evaluator: *Evaluator, function: *object.Function, given: Given) Error!Value {
     if (evaluator.reentries == limits.reentries_max) return evaluator.fail("stack overflow: too many built-in functions call back", .{});
+    evaluator.reentry_ips[evaluator.reentries] = evaluator.ip;
     evaluator.reentries += 1;
-    defer evaluator.reentries -= 1;
+    // The built-in function that made the call can still ask for its own position.
+    defer {
+        evaluator.reentries -= 1;
+        evaluator.ip = evaluator.reentry_ips[evaluator.reentries];
+    }
     const stack_top = evaluator.stack_top;
     defer evaluator.stack_top = stack_top;
     const base = stack_top + 1;

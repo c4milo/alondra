@@ -42,8 +42,8 @@ fn remove_refused(evaluator: *Evaluator) void {
     }
 }
 
-/// Whether the compilation also failed for a reason that the user must fix first, such as a syntax error. A check that
-/// ends at a limit does not hide the type errors before it.
+/// Whether the compilation failed for a reason that the run reports in place of the type errors. A syntax error and a
+/// cancelled run are such reasons. A check that ends at a limit does not hide the type errors before it.
 fn has_other_failure(evaluator: *const Evaluator, compiled: Error!*Module) bool {
     _ = compiled catch return switch (evaluator.failure.kind) {
         .heap_full, .step_limit => false,

@@ -1,6 +1,6 @@
 //! Reads the alerts that `alerts.star` declares, compares them with some measurements, and prints a message for each
-//! contact of an alert that fires. It shows types and functions of the host, `load`, the limits of a run, and a call
-//! from Zig to a function of the file.
+//! contact of an alert that fires. It shows types and functions of the host, `load`, the limits of a run, a call from
+//! Zig to a function of the file, and the lines that declared an alert.
 const std = @import("std");
 const alondra = @import("alondra");
 
@@ -31,22 +31,25 @@ const Alert = struct {
     labels: alondra.Dict([]const u8, []const u8) = .{ .entries = &.{} },
 };
 
+/// An alert, and the calls that declared it.
+const Declaration = struct { alert: Alert, trace: alondra.StackTrace };
+
 /// The alerts of the files. The evaluator owns their strings and slices until `reset` or `deinit`.
 const Alerts = struct {
-    storage: [alerts_max]Alert = undefined,
+    storage: [alerts_max]Declaration = undefined,
     len: usize = 0,
 
     /// The function `alert` of the files. An error stops the run, and its message gets the position of the call.
     fn add(alerts: *Alerts, evaluator: *alondra.Evaluator, alert: Alert) alondra.Error!void {
         for (alerts.items()) |known| {
-            if (std.mem.eql(u8, known.name, alert.name)) return evaluator.fail("alert: {s} exists already", .{alert.name});
+            if (std.mem.eql(u8, known.alert.name, alert.name)) return evaluator.fail("alert: {s} exists already", .{alert.name});
         }
         if (alerts.len == alerts_max) return evaluator.fail("alert: more than {d} alerts", .{alerts_max});
-        alerts.storage[alerts.len] = alert;
+        alerts.storage[alerts.len] = .{ .alert = alert, .trace = try evaluator.capture_trace() };
         alerts.len += 1;
     }
 
-    fn items(alerts: *const Alerts) []const Alert {
+    fn items(alerts: *const Alerts) []const Declaration {
         return alerts.storage[0..alerts.len];
     }
 };
@@ -85,14 +88,38 @@ fn define(evaluator: *alondra.Evaluator, alerts: *Alerts) alondra.Error!void {
     try evaluator.define_function("alert", alerts, Alerts.add);
 }
 
+fn is_measured(metric: []const u8) bool {
+    for (measurements) |measurement| {
+        if (std.mem.eql(u8, measurement.metric, metric)) return true;
+    }
+    return false;
+}
+
+/// Refuses an alert whose metric has no measurement. The files have run, so the evaluator has no position for this
+/// error. The trace has the lines that declared the alert.
+fn check_metrics(alerts: *const Alerts, output: *Io.Writer) !void {
+    for (alerts.items()) |declaration| {
+        const alert = &declaration.alert;
+        if (is_measured(alert.metric)) continue;
+        try output.print("alert {s}: there is no metric {s}\n  declared at\n", .{ alert.name, alert.metric });
+        for (0..declaration.trace.len()) |index| {
+            const call = declaration.trace.call(index);
+            try output.print("    {s}:{d}:{d} in {s}\n", .{ call.position.file, call.position.line, call.position.column, call.function });
+        }
+        return error.UnknownMetric;
+    }
+}
+
 /// Runs the source, and then writes the messages of the alerts that fire.
 fn report(evaluator: *alondra.Evaluator, source: []const u8, alerts: *const Alerts, output: *Io.Writer) !void {
     const module = try evaluator.evaluate(file_name, source);
+    try check_metrics(alerts, output);
     const message = module.get("message") orelse return error.MissingMessage;
     for (measurements) |measurement| {
-        for (alerts.items()) |alert| {
+        for (alerts.items()) |*declaration| {
+            const alert = &declaration.alert;
             const is_firing = std.mem.eql(u8, alert.metric, measurement.metric) and measurement.value > alert.above;
-            if (is_firing) try notify(evaluator, message, &alert, measurement.value, output);
+            if (is_firing) try notify(evaluator, message, alert, measurement.value, output);
         }
     }
 }
@@ -131,6 +158,8 @@ fn run(gpa: Allocator, files: *Files, source: []const u8, output: *Io.Writer) !R
         switch (err) {
             // `explain` writes the message of a full heap, which `notify` can find when it makes a string.
             error.Failed, error.HeapFull => |known| evaluator.explain(known) catch {},
+            // `check_metrics` has written what is wrong.
+            error.UnknownMetric => return .failed,
             else => return err,
         }
         try output.print("{f}", .{evaluator.failure});
@@ -181,6 +210,21 @@ test "a function of the host can refuse a call" {
     try expect_output("[alert(name = \"slow\", metric = m, above = 2) for m in [\"web.seconds\", \"api.seconds\"]]\n",
         \\alerts.star:1:7: alert: slow exists already
         \\  alerts.star:1:7: in <toplevel>
+        \\
+    );
+}
+
+test "an error after the run shows where the alert was declared" {
+    try expect_output(
+        \\def slow(service: str) -> None:
+        \\    alert(name = "slow " + service, metric = service + ".seconds", above = 2)
+        \\
+        \\[slow(service) for service in ["web", "api"]]
+    ,
+        \\alert slow api: there is no metric api.seconds
+        \\  declared at
+        \\    alerts.star:2:10 in slow
+        \\    alerts.star:4:6 in <toplevel>
         \\
     );
 }

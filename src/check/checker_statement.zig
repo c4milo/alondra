@@ -262,14 +262,14 @@ fn check_if(checker: *Checker, branch: ast.If) Error!void {
     checker.states.len = states_mark;
 }
 
-/// Adds what the variables are here to the states that the loop can end a turn with.
+/// Adds what the variables are here to the states that an iteration of the loop can end with.
 fn save_loop_states(checker: *Checker) Error!void {
     // A break at the top of a file has no loop, and the resolver refuses it.
     if (checker.is_reachable) try checker.save_states(&checker.loop_states, checker.loop_mark.?);
 }
 
-/// Finds the types that the variables have at the start of any turn, and then checks the body with them. The code
-/// after the loop sees the types from before the loop and those of every turn.
+/// Finds the types that the variables have at the start of any iteration, and then checks the body with them. The
+/// code after the loop sees the types from before the loop and those of every iteration.
 fn check_for(checker: *Checker, loop: *const ast.For) Error!void {
     const iterable = try checker_expression.infer(checker, loop.iterable);
     const item = try checker_expression.item_of(checker, loop.iterable.position, iterable);
@@ -291,9 +291,9 @@ fn check_for(checker: *Checker, loop: *const ast.For) Error!void {
     const passes = if (is_followed) limits.loop_passes_max else 1;
     for (1..passes + 1) |pass| {
         checker.loop_states.len = mark;
-        try check_turn(checker, loop, item);
+        try check_pass(checker, loop, item);
         const states = checker.loop_states.items[mark..checker.loop_states.len];
-        const changed = try join_turns(checker, states) orelse break;
+        const changed = try join_iterations(checker, states) orelse break;
         if (pass < passes) continue;
         checker.is_quiet = was_quiet;
         // A loop that is too deep has its own error.
@@ -303,21 +303,21 @@ fn check_for(checker: *Checker, loop: *const ast.For) Error!void {
     checker.is_quiet = was_quiet;
     if (was_quiet or !is_followed) return;
     checker.loop_states.len = mark;
-    try check_last_turn(checker, loop, item);
+    try check_final_pass(checker, loop, item);
 }
 
-/// Reads the body with the types that the quiet turns found, and reports its errors.
-fn check_last_turn(checker: *Checker, loop: *const ast.For, item: Type) Error!void {
+/// Reads the body with the types that the quiet passes found, and reports its errors.
+fn check_final_pass(checker: *Checker, loop: *const ast.For, item: Type) Error!void {
     const errors_before = checker.count_errors();
     const mark = checker.loop_states.len;
-    try check_turn(checker, loop, item);
+    try check_pass(checker, loop, item);
     if (checker.count_errors() == errors_before) return;
-    // The quiet turns stop at a statement with a type error, so they do not know which types it assigns.
+    // The quiet passes stop at a statement with a type error, so they do not know which types it assigns.
     for (checker.loop_states.items[mark..checker.loop_states.len]) |state| try checker.forget(state.binding);
 }
 
 /// Reads the body once, and adds what the variables are at its ends to `loop_states`.
-fn check_turn(checker: *Checker, loop: *const ast.For, item: Type) Error!void {
+fn check_pass(checker: *Checker, loop: *const ast.For, item: Type) Error!void {
     const was_reachable = checker.is_reachable;
     defer checker.is_reachable = was_reachable;
     checker.loop_mark = checker.trail.len;
@@ -327,8 +327,8 @@ fn check_turn(checker: *Checker, loop: *const ast.For, item: Type) Error!void {
     checker.undo(checker.loop_mark.?);
 }
 
-/// Joins the ends of the turns with the types from before the loop. Returns a variable whose type that changed.
-fn join_turns(checker: *Checker, states: []const checker_module.State) Error!?*ast.Binding {
+/// Joins the ends of the iterations with the types from before the loop. Returns a variable whose type that changed.
+fn join_iterations(checker: *Checker, states: []const checker_module.State) Error!?*ast.Binding {
     var changed: ?*ast.Binding = null;
     for (states) |state| {
         const before = try checker.read_unchanged(state.binding);
@@ -340,7 +340,7 @@ fn join_turns(checker: *Checker, states: []const checker_module.State) Error!?*a
     return changed;
 }
 
-/// With strict types, reports a variable whose type still changes after the last quiet turn.
+/// With strict types, reports a variable whose type still changes after the last quiet pass.
 fn report_growing_type(checker: *Checker, position: u32, changed: *const ast.Binding) Error!void {
     if (!checker.is_strict or changed.declared != null) return;
     try checker.report(position, "cannot find the type of {s} in this loop: give it an annotation where it first gets a value", .{changed.symbol.text()});

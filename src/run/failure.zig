@@ -42,7 +42,7 @@ pub const Position = struct {
     }
 };
 
-/// One call that had not returned.
+/// One call that had not returned, and the position that it had reached.
 pub const Call = struct {
     function: []const u8,
     position: Position,

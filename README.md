@@ -87,6 +87,7 @@ functions.
 | Let files `load` other files | `Options.loader`, which returns the source of a module |
 | Take the output of `print` | `Options.printer` |
 | Show a failure to a person, with the line of code and a marker | `evaluator.failure.render` |
+| Show where a file declared something, after the run | `evaluator.capture_trace`, as [Where a file declared something](#where-a-file-declared-something) shows |
 | Limit the work of a run | `Options.steps_max`, as [Limits and cancellation](#limits-and-cancellation) explains |
 | Stop a run from another thread | `evaluator.cancel` |
 | Limit the memory of a run | `Options.heap_bytes` |
@@ -97,12 +98,40 @@ Alondra allocates memory in `Evaluator.init` and never again. The values of a ru
 frees until `reset` or `deinit`. This makes allocation cheap, but a loop that builds and drops many large values
 needs a large block. A run that fills its block fails with a message, as it does at every other limit.
 
+### Where a file declared something
+
+A host can find a mistake after the files have run, such as an alert on a metric that does not exist. When a loop or a
+function builds the name of the alert, a search for that name finds nothing in the files. To show the lines later, call
+`capture_trace` in the function that the file calls, and keep the result with the alert:
+
+```zig
+fn add_alert(alerts: *Alerts, evaluator: *alondra.Evaluator, alert: Alert) alondra.Error!void {
+    try alerts.add(alert, try evaluator.capture_trace());
+}
+
+try evaluator.define_function("alert", &alerts, add_alert);
+```
+
+`trace.len()` is the number of calls. `trace.call(0)` has the position where a file calls `alert`, and the name of the
+function around it. The next one has the same for the call of that function, and so on. A built-in function, such as
+`sorted`, is not in the trace. [examples/alerts](examples/alerts) prints the calls for an alert on an unknown metric:
+
+```text
+alert slow api: there is no metric api.seconds
+  declared at
+    alerts.star:2:10 in slow
+    alerts.star:4:6 in <toplevel>
+```
+
+A trace takes 16 bytes of the heap for each call, and stays valid until `reset` or `deinit`.
+
 ### Limits and cancellation
 
 `Options.steps_max` is the number of steps that the runs of an evaluator can take before its next `reset`. Each of
 these is one step:
 
 - a call
+- a call in the result of `capture_trace`
 - an iteration of a loop
 - an element that an operation reads
 - 64 bytes of text that an operation reads
@@ -185,12 +214,12 @@ backup("blog", days = [1, "4"])
 
 One run reports the type errors of all the files. `evaluator.failure.type_errors` has the position and the message of
 each one. The list has room for 64, and `type_errors_omitted` counts the rest. After an expression with no valid type,
-such as `1 + "a"`, the checker allows any use of its value. When a value does not fit an annotation, the checker goes on
-with the type of the annotation.
+such as `1 + "a"`, the checker allows any use of its value. A variable with an annotation keeps its type when it gets a
+wrong value. When that type is a union, such as `int | None`, the checker then allows any use of the variable.
 
-A syntax error, an undefined name, an unknown type in an annotation or a `load` of a missing file ends the check, and
-is then the only error. When the check reaches the limit of steps or of memory, the list has the errors before it.
-A cancelled run reports no type errors.
+A syntax error, an undefined name, an unknown type in an annotation or a `load` that fails ends the check, and is then
+the only error. When the check reaches the limit of steps or of memory, the list has the errors before it. A cancelled
+run reports no type errors.
 
 The checker follows the code, so it knows that `zone` is a string after the `if`. It finds the types of the variables
 itself, and it knows those of the built-in functions and methods.

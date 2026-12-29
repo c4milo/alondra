@@ -16,6 +16,7 @@ const loading = @import("loading.zig");
 const object = @import("../value/object.zig");
 const representation = @import("../value/representation.zig");
 const spelling = @import("spelling.zig");
+const stack_trace = @import("stack_trace.zig");
 const table_module = @import("../value/table.zig");
 const text_builder = @import("../value/text_builder.zig");
 const type_errors_module = @import("type_errors.zig");
@@ -81,10 +82,10 @@ pub const Options = struct {
     /// The size of the heap, which holds the values, the compiled code and the working memory of the compiler.
     /// No value is freed before `reset` or `deinit`.
     heap_bytes: usize = 256 << 20,
-    /// The steps that all the files and calls can take together until `reset`, or null for no limit. A step is a
-    /// call of a function, an iteration of a loop, an element or 64 bytes of text that an operation reads, or an
-    /// expression that the type checker reads. The checker reads the body of a loop more than once. A sort reads its
-    /// elements several times.
+    /// The steps that all the files and calls can take together until `reset`, or null for no limit. A step is a call
+    /// of a function, a call in the result of `capture_trace`, an iteration of a loop, an element or 64 bytes of text
+    /// that an operation reads, or an expression that the type checker reads. The checker reads the body of a loop more
+    /// than once. A sort reads its elements several times.
     ///
     /// A file with 3,000 declarations of a resource takes about 70,000 steps, and most runs of 100 million take between
     /// one and ten seconds.
@@ -117,9 +118,10 @@ pub const Evaluator = struct {
     is_cancelled: std.atomic.Value(bool) = .init(false),
     /// Where the free registers start, while a built-in function runs.
     stack_top: [*]Value,
-    /// The instruction and the registers of the function that failed. Without tail calls, they are the state
-    /// between two instructions too.
+    /// The instruction that failed, or the one that called a built-in function or read an attribute. Without tail
+    /// calls, `ip`, `registers` and `constants` are the state between two instructions too.
     ip: [*]const dispatch.Instruction = undefined,
+    /// The registers of the function that failed.
     registers: [*]Value = undefined,
     constants: [*]const Value = undefined,
 
@@ -132,12 +134,15 @@ pub const Evaluator = struct {
     modules: table_module.Table = .{},
     /// The types of the host that annotations can name, as addresses.
     types: table_module.Table = .{},
+    /// How many calls from Zig to a Starlark function have not returned.
     reentries: u32 = 0,
+    /// For each of them, the `ip` to restore when it returns. It means nothing for a call from outside a run.
+    reentry_ips: [limits.reentries_max][*]const dispatch.Instruction = undefined,
     load_depth: u32 = 0,
     /// The module that is compiled now.
     compiled: ?*const Module = null,
     failure: Failure = .{},
-    /// What the checker has found in the files of this `evaluate`.
+    /// The type errors that the checker has found so far in this `evaluate`. A host reads `Failure.type_errors`.
     type_errors: type_errors_module.TypeErrors = .{},
 
     /// The unit in which the heap is allocated. It gives the memory the alignment that the heap needs.
@@ -300,6 +305,7 @@ pub const Evaluator = struct {
             errors.omitted += 1;
             return;
         }
+        // `failure` holds the message, cut to its limit, until the heap has a copy.
         evaluator.failure = .{};
         evaluator.failure.write_message(format, arguments);
         const message = try evaluator.heap.new_string(evaluator.failure.message());
@@ -414,6 +420,13 @@ pub const Evaluator = struct {
     /// Calls any function with values, from the host or from a built-in function.
     pub fn call(evaluator: *Evaluator, function: Value, arguments: []const Value) error{Failed}!Value {
         return function_call.call_value(evaluator, function, .{ .positional = arguments }) catch |err| evaluator.explain(err);
+    }
+
+    /// Returns the calls of Starlark functions that have not returned, the innermost first. A function of the host can
+    /// keep them with what it makes, so that the host can show later where a file declared it. The result is valid
+    /// until `reset` or `deinit`. Each call takes 16 bytes of the heap and one step. Outside a run, there are no calls.
+    pub fn capture_trace(evaluator: *Evaluator) Error!stack_trace.StackTrace {
+        return stack_trace.capture(evaluator);
     }
 
     // What a host can ask of values.

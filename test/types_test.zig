@@ -115,7 +115,7 @@ test "a variable has the types of its values" {
     });
 }
 
-test "the check of a loop that nests a type deeper each turn ends" {
+test "the check of a loop that nests a type deeper in each iteration ends" {
     try check_all(.optional, &.{
         .{ .source = "def f():\n    x = ()\n    for i in range(9):\n        x = (x, i)\n    return x\n" },
         .{ .source = "def f():\n    a, b, c, d, e = 1, None, (), \"\", 1.5\n    for i in range(9):\n        a = b\n        b = c\n        c = d\n        d = e\n    return a\n" },
@@ -179,7 +179,7 @@ test "required types refuse a missing annotation and a type that could be wrong"
     });
 }
 
-test "a loop has the types of all its turns" {
+test "a loop has the types of all its iterations" {
     const filled_later = "def f(lines):\n    current = None\n    for line in lines:\n        if line.startswith(\"#\"): current = []\n        else: current.append(line)\nf([\"#a\", \"b\"])\n";
     const shift = "def f():\n    a, b, c, d, e = None, \"\", (), [], 5\n    for i in range(4):\n        a = b\n        b = c\n        c = d\n        d = e\n    g = lambda: a + 1\n    return g()\nf()\n";
     try check_all(.optional, &.{
