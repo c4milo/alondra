@@ -55,7 +55,7 @@ const unbounded_loop = rules.unbounded_loop.Rule(.{
 });
 
 const file_length = rules.file_length.Rule(.{
-    .scope = .{ .extensions = &.{".zig"}, .include_directories = &.{ "bench", "build", "examples", "src", "test", "tools" } },
+    .scope = .{ .extensions = &.{".zig"}, .include_directories = &.{ "bench", "build", "command", "examples", "src", "test", "tools" } },
     .lines_max = 500,
     .message_suffix = "; split the file",
 });

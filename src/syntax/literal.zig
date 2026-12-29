@@ -43,13 +43,27 @@ pub fn read_float(evaluator: *Evaluator, token: Token) Error!Value {
 /// The bytes that a value can hold in another form than its source: the start of an escape, and a carriage return.
 const special_bytes = [_]u8{ '\\', '\r' };
 
+/// The parts of a string or bytes literal.
+pub const TextLiteral = struct {
+    /// The letters before the quotes, such as `rb`.
+    prefix: []const u8,
+    /// One quote or three.
+    quotes: []const u8,
+    content: []const u8,
+};
+
+pub fn split_text(text: []const u8) TextLiteral {
+    const prefix_len = std.mem.findAny(u8, text, "\"'").?;
+    const quotes_len: usize = if (text.len >= prefix_len + 6 and std.mem.allEqual(u8, text[prefix_len..][0..3], text[prefix_len])) 3 else 1;
+    const content_start = prefix_len + quotes_len;
+    return .{ .prefix = text[0..prefix_len], .quotes = text[prefix_len..content_start], .content = text[content_start .. text.len - quotes_len] };
+}
+
 /// The value of a string or bytes literal. Equal strings of the source are one object.
 pub fn read_text(evaluator: *Evaluator, token: Token) Error!Value {
-    const text = token.text(evaluator.source());
-    const prefix_len = std.mem.findAny(u8, text, "\"'").?;
-    const is_raw = std.ascii.findIgnoreCase(text[0..prefix_len], "r") != null;
-    const quote_len: usize = if (text.len >= prefix_len + 6 and std.mem.allEqual(u8, text[prefix_len..][0..3], text[prefix_len])) 3 else 1;
-    const content = text[prefix_len + quote_len .. text.len - quote_len];
+    const literal = split_text(token.text(evaluator.source()));
+    const is_raw = std.ascii.findIgnoreCase(literal.prefix, "r") != null;
+    const content = literal.content;
     const is_bytes = token.kind == .bytes;
     const special_at = byte_search.find_any(content, special_bytes) orelse {
         if (is_bytes) return .from_object(try evaluator.heap.new_bytes(content));
@@ -58,7 +72,7 @@ pub fn read_text(evaluator: *Evaluator, token: Token) Error!Value {
     var reader: Reader = .{
         .evaluator = evaluator,
         .content = content,
-        .start = token.start + @as(u32, @intCast(prefix_len + quote_len)),
+        .start = token.start + @as(u32, @intCast(literal.prefix.len + literal.quotes.len)),
         .is_raw = is_raw,
         .is_bytes = is_bytes,
         .builder = .init(&evaluator.heap),

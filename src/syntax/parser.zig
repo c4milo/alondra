@@ -26,6 +26,9 @@ pub const Parser = struct {
     token: Token,
     /// The levels of expressions and blocks around the token.
     depth: u32 = 0,
+    /// Whether an annotation is read as a type. The formatter does not know the types of the host, so it checks only
+    /// the syntax of an annotation.
+    reads_types: bool = true,
     /// The symbol of each name, as an address. The table lies in the heap, and so do the names.
     symbols: table_module.Table = .{},
     expressions: Stack(*ast.Expression) = .{},
@@ -113,9 +116,18 @@ pub const Parser = struct {
 };
 
 pub fn parse(evaluator: *Evaluator, source: []const u8) Error!ast.File {
+    return parse_file(evaluator, source, true);
+}
+
+/// Checks the syntax of a file. It takes annotations in every dialect, with any names.
+pub fn check_syntax(evaluator: *Evaluator, source: []const u8) Error!void {
+    _ = try parse_file(evaluator, source, false);
+}
+
+fn parse_file(evaluator: *Evaluator, source: []const u8, reads_types: bool) Error!ast.File {
     if (source.len > limits.source_bytes_max) return evaluator.fail_syntax(0, "the file has more than {d} bytes", .{limits.source_bytes_max});
     if (!stdx.unicode.utf8.is_valid(source, evaluator.options.features)) return evaluator.fail_syntax(0, "the file is not UTF-8", .{});
-    var parser: Parser = .{ .evaluator = evaluator, .scanner = .init(evaluator, source), .token = undefined };
+    var parser: Parser = .{ .evaluator = evaluator, .scanner = .init(evaluator, source), .token = undefined, .reads_types = reads_types };
     try parser.advance();
     return parser_statement.parse_file(&parser);
 }

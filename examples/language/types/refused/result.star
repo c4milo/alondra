@@ -5,4 +5,5 @@ def gigabytes(size: str) -> int:
         return 1
     if size == "large":
         return 8
+
 #> types/refused/result.star:3:1: gigabytes can end without a return, and its result is int

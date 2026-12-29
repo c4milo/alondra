@@ -154,3 +154,33 @@ fn parse_callable(parser: *Parser) Error!Type {
     const signature = try heap.create(type_module.Signature, 0, .{ .parameters = parameters, .result = result, .is_from_file = true });
     return type_module.bounded(.{ .function = signature });
 }
+
+/// Reads past the annotation at the token, and checks only its syntax. It accepts names that are no type, and any
+/// number of type parameters.
+pub fn skip(parser: *Parser) Error!void {
+    try parser.enter();
+    defer parser.leave();
+    try skip_member(parser);
+    while (try parser.accept(.bar)) try skip_member(parser);
+}
+
+fn skip_member(parser: *Parser) Error!void {
+    _ = try parser.expect_identifier();
+    if (try parser.accept(.dot)) _ = try parser.expect_identifier();
+    if (parser.is_at(.left_bracket)) try skip_parameters(parser, .with_list);
+}
+
+/// `[a, b]`, where each item is a type, `...`, or with `.with_list` also a list of types, as in
+/// `typing.Callable[[a], b]`.
+fn skip_parameters(parser: *Parser, items: enum { with_list, types }) Error!void {
+    _ = try parser.expect(.left_bracket);
+    while (!parser.is_at(.right_bracket)) {
+        if (items == .with_list and parser.is_at(.left_bracket)) {
+            try skip_parameters(parser, .types);
+        } else if (!try parser.accept(.ellipsis)) {
+            try skip(parser);
+        }
+        if (!try parser.accept(.comma)) break;
+    }
+    _ = try parser.expect(.right_bracket);
+}

@@ -6,7 +6,7 @@ const std = @import("std");
 
 /// Never raise it: split the function.
 const cognitive_complexity_max = "15";
-const source_paths = [_][]const u8{ "build", "src", "test", "tools" } ++ example_paths("/src");
+const source_paths = [_][]const u8{ "build", "command", "src", "test", "tools" } ++ example_paths("/src");
 const source_files = [_][]const u8{ "build.zig", "bench/run_file.zig" } ++ example_paths("/build.zig");
 const examples = [_][]const u8{ "alerts", "language", "references", "sites" };
 const document_paths = [_][]const u8{ "README.md", "CONTRIBUTING.md", "SECURITY.md", "CODE_OF_CONDUCT.md", "CLAUDE.md", "examples/README.md", "test/conformance/README.md", ".github/pull_request_template.md" };

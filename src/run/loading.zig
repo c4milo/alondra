@@ -66,7 +66,7 @@ fn run_module(evaluator: *Evaluator, module: *Module) Error!void {
 }
 
 /// Adds the name of the file to a failure without one, such as when the heap fills while a file is compiled.
-fn fail_in(evaluator: *Evaluator, name: []const u8, err: Error) Error {
+pub fn fail_in(evaluator: *Evaluator, name: []const u8, err: Error) error{Failed} {
     const failed = evaluator.explain(err);
     if (evaluator.failure.position.file.len == 0) evaluator.failure.position.file = name;
     return failed;
@@ -88,7 +88,7 @@ fn compile(evaluator: *Evaluator, name: []const u8, source: []const u8) Error!*M
     // The host can give a corrected source to the next run.
     errdefer evaluator.modules.remove(evaluator.modules.find_text(keys.hash_text(name), name).?);
     const outer = evaluator.compiled;
-    evaluator.compiled = module;
+    evaluator.compiled = .{ .name = module.name, .source = module.source };
     defer evaluator.compiled = outer;
     const mark = evaluator.heap.scratch_start;
     defer evaluator.heap.release_scratch(mark);

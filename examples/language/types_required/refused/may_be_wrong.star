@@ -3,4 +3,5 @@
 
 def next_port(ports: dict[str, int], name: str) -> int:
     return ports.get(name) + 1
+
 #> types_required/refused/may_be_wrong.star:5:28: unknown binary op: (int | None) + int
