@@ -4,6 +4,7 @@ const std = @import("std");
 const stdx = @import("stdx");
 const attributes = @import("attributes.zig");
 const code_module = @import("../compile/code.zig");
+const cognitive_complexity = @import("../lint/cognitive_complexity.zig");
 const comparison = @import("../value/comparison.zig");
 const definition = @import("../host/definition.zig");
 const dispatch = @import("dispatch.zig");
@@ -142,7 +143,7 @@ pub const Evaluator = struct {
     /// For each of them, the `ip` to restore when it returns. It means nothing for a call from outside a run.
     reentry_ips: [limits.reentries_max][*]const dispatch.Instruction = undefined,
     load_depth: u32 = 0,
-    /// The file that is compiled or formatted now.
+    /// The file that is compiled, formatted or scored now.
     compiled: ?SourceFile = null,
     failure: Failure = .{},
     /// The type errors that the checker has found so far in this `evaluate`. A host reads `Failure.type_errors`.
@@ -433,6 +434,14 @@ pub const Evaluator = struct {
     /// it returns.
     pub fn format_source(evaluator: *Evaluator, name: []const u8, text: []const u8, writer: *std.Io.Writer) error{ Failed, WriteFailed }!void {
         return formatter.format(evaluator, name, text, writer);
+    }
+
+    /// Scores the cognitive complexity of each `def` of the file, in the order of the file. It runs nothing, and it
+    /// accepts annotations in every dialect. When the file has a syntax error, `failure` tells where the error is. The
+    /// name and the text must stay valid while the host reads the result or `failure`. The result is valid until `reset`
+    /// or `deinit`. The work counts for `steps_max`.
+    pub fn measure_cognitive_complexity(evaluator: *Evaluator, name: []const u8, text: []const u8) error{Failed}![]const cognitive_complexity.FunctionComplexity {
+        return cognitive_complexity.measure(evaluator, name, text);
     }
 
     /// Returns the calls of Starlark functions that have not returned, the innermost first. A function of the host can

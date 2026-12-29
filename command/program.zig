@@ -22,7 +22,7 @@ pub const Command = struct {
     /// The first argument of the program, which chooses the command.
     name: []const u8,
     usage: []const u8,
-    /// The options that it takes, besides `--help`.
+    /// The options that it takes, besides `--help`. One that ends in `=` takes a whole number after it.
     options: []const []const u8 = &.{},
     /// Runs once for each file, after a reset of the evaluator.
     process_file: *const fn (program: *Program, file: File) anyerror!void,
@@ -134,6 +134,16 @@ pub const Program = struct {
         return false;
     }
 
+    /// The number after an option, from the last argument that has it. `run` has checked each one.
+    pub fn number_of(program: *const Program, option: []const u8) ?u64 {
+        var number: ?u64 = null;
+        for (program.arguments) |argument| {
+            const text = std.mem.cutPrefix(u8, argument, option) orelse continue;
+            number = std.fmt.parseUnsigned(u64, text, 10) catch unreachable;
+        }
+        return number;
+    }
+
     /// Runs the command on each path of the arguments.
     pub fn run(program: *Program, command: Command, arguments: []const [:0]const u8) !void {
         program.command = command;
@@ -143,8 +153,8 @@ pub const Program = struct {
         for (program.arguments) |argument| {
             if (!is_option(argument)) {
                 paths_len += 1;
-            } else if (!program.takes_option(argument)) {
-                return program.refuse("Unexpected argument", argument);
+            } else if (program.find_mistake(argument)) |mistake| {
+                return program.refuse(mistake, argument);
             }
         }
         if (paths_len == 0) {
@@ -162,11 +172,17 @@ pub const Program = struct {
         return argument.len > 1 and argument[0] == '-';
     }
 
-    fn takes_option(program: *const Program, argument: []const u8) bool {
+    /// What is wrong with an option, or null when the command takes it.
+    fn find_mistake(program: *const Program, argument: []const u8) ?[]const u8 {
         for (program.command.options) |option| {
-            if (std.mem.eql(u8, argument, option)) return true;
+            if (!std.mem.endsWith(u8, option, "=")) {
+                if (std.mem.eql(u8, argument, option)) return null;
+            } else if (std.mem.cutPrefix(u8, argument, option)) |number| {
+                _ = std.fmt.parseUnsigned(u64, number, 10) catch return "Not a whole number";
+                return null;
+            }
         }
-        return false;
+        return "Unexpected argument";
     }
 };
 

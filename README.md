@@ -90,6 +90,7 @@ functions.
 | Show where a file declared something, after the run | `evaluator.capture_trace`, as [Where a file declared something](#where-a-file-declared-something) shows |
 | Let a file pass on a value that it cannot read | `alondra.Handle(T)`, as [References and secrets](#references-and-secrets) shows |
 | Format a file | `evaluator.format_source`, as [The formatter](#the-formatter) shows |
+| Find functions that are too complex | `evaluator.measure_cognitive_complexity`, as [The linter](#the-linter) shows |
 | Limit the work of a run | `Options.steps_max`, as [Limits and cancellation](#limits-and-cancellation) explains |
 | Stop a run from another thread | `evaluator.cancel` |
 | Limit the memory of a run | `Options.heap_bytes` |
@@ -375,8 +376,8 @@ These are its rules:
 - A blank line stands before and after each function outside a block, and the comments directly above the function stay
   with it. Between other statements, and between the items of brackets that break, one blank line stays where you put
   one or more. A blank line at the start of a block, or before `elif` or `else`, goes away.
-- Comments keep their text. Inside brackets, a comment before a comma moves behind it. A comment after an operator, or
-  after the `for` or `if` of a comprehension, moves before it.
+- Comments keep their text. Inside brackets, a comment before a comma moves behind it. A comment after a binary
+  operator, or after a `for`, `if` or `else` inside an expression, moves before it.
 
 The file means the same afterwards. The formatter does not add or remove parentheses, and it does not sort anything.
 
@@ -389,6 +390,66 @@ try evaluator.format_source("sites.star", source, writer);
 
 For a file with a syntax error, the function returns `error.Failed`, and `evaluator.failure` has the position of the
 error. It also fails at a limit of the evaluator, such as `steps_max`. In both cases it writes nothing.
+
+## The linter
+
+`alondra lint` finds functions that are hard to follow. It scores the
+[cognitive complexity](https://www.sonarsource.com/resources/cognitive-complexity/) of each `def`, and prints those with
+a score over the threshold, which is 15 by default:
+
+```sh
+alondra lint sites.star infra/     # reads the file, and each .star file in the folder and its subfolders
+alondra lint --threshold=20 infra/ # accepts scores of up to 20
+alondra lint - < sites.star        # reads standard input
+```
+
+```text
+infra/network.star:12:1: plan_subnets has a cognitive complexity of 21, and the threshold is 15
+```
+
+It exits with status 1 when it prints a function, and with status 2 for an error, such as a syntax error. It skips
+the same folders and links as `alondra fmt`.
+
+This function scores 6:
+
+```python
+def plan(zones, is_public):
+    for zone in zones:  # 1
+        if zone.is_full and not is_public:  # 2, because it is inside the loop, and 1 for the `and`
+            continue
+        elif zone.is_new:  # 1
+            prepare(zone)
+        else:  # 1
+            subnet(zone)
+```
+
+These are its rules:
+
+- An `if`, a `for`, a conditional expression and a comprehension each add one, and one more for each level of nesting
+  around them.
+- These are one level deeper: the block of an `if`, `elif`, `else` or `for`, the two values of a conditional expression,
+  and all of a comprehension except its first `for`.
+- An `elif`, the `else` of an `if` statement, and each `for` or `if` of a comprehension after the first `for` add one at
+  any level. The `else` of a conditional expression adds nothing.
+- Each run of `and`, and each run of `or`, adds one: `a and b and c` adds one, and `a or b and c or d` adds three.
+  Parentheses alone do not end a run. The code inside `not (...)`, a call or a list has runs of its own, so
+  `a and not (b and c)` adds two.
+- The body of a `def` or a `lambda` inside another function counts for the outer function, one level deeper. An inner
+  `def` also has a score of its own, which does not count the levels around it.
+- Code outside every `def` has no score.
+
+A host can decide itself which scores to accept. `measure_cognitive_complexity` runs nothing, loads no other file, and
+returns the name, the position and the score of each function:
+
+```zig
+for (try evaluator.measure_cognitive_complexity("sites.star", source)) |function| {
+    if (function.score > 10) try complain(function);
+}
+```
+
+For a file with a syntax error, the function returns `error.Failed`, and `evaluator.failure` has the position of the
+error. It also fails at a limit of the evaluator, such as `steps_max`. The result is valid until `reset` or `deinit`.
+The name and the source must stay valid as long as you read the result.
 
 ## Speed
 

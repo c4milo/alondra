@@ -145,6 +145,7 @@ fn parse_suite(parser: *Parser) Error![]const *ast.Statement {
 
 fn parse_if(parser: *Parser) Error!*ast.Statement {
     const position = parser.token.start;
+    const is_elif = parser.is_at(.keyword_elif);
     try parser.advance();
     const condition = try parser_expression.parse_test(parser);
     const then = try parse_suite(parser);
@@ -152,6 +153,7 @@ fn parse_if(parser: *Parser) Error!*ast.Statement {
         .condition = condition,
         .then = then,
         .otherwise = try parse_otherwise(parser),
+        .is_elif = is_elif,
     } });
 }
 
