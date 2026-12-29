@@ -38,6 +38,8 @@ pub const Binding = struct {
     is_captured: bool = false,
     /// Whether a `load` binds the name, so that other modules cannot load it from here.
     is_loaded: bool = false,
+    /// Whether the file reads the variable. Only the linter sets it.
+    is_read: bool = false,
     /// The binding that this one hides. The resolver restores it at the end of the block.
     hidden: ?*Binding = null,
 
@@ -268,6 +270,8 @@ pub const Function = struct {
 };
 
 pub const Statement = struct {
+    start: u32,
+    /// The offset in the source that a failure names: that of the operator for an assignment, or else the start.
     position: u32,
     data: Data,
 

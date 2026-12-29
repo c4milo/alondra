@@ -48,7 +48,7 @@ print(find_section(["[web]", "port", "host", "[mail]", "relay"], "web"))
 #> ["port", "host"]
 
 # `pass` does nothing. A block needs at least one statement.
-def ignore(event):
+def ignore(_event):
     pass
 
 print(ignore("start"))

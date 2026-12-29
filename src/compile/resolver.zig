@@ -22,6 +22,9 @@ const Symbol = ast.Symbol;
 const Resolver = struct {
     evaluator: *Evaluator,
     function: *Function,
+    /// Whether the evaluator has the names and the dialect of the host. The linter does not know them, so for it the
+    /// resolver accepts each name and each dialect.
+    knows_host: bool,
     /// The loops around the statement, inside its function.
     loops: u32 = 0,
     /// The bindings of the open blocks, the innermost last.
@@ -70,7 +73,16 @@ const Resolver = struct {
 };
 
 pub fn resolve(evaluator: *Evaluator, file: ast.File) Error!void {
-    var resolver: Resolver = .{ .evaluator = evaluator, .function = file.function };
+    return resolve_file(evaluator, file, true);
+}
+
+/// Resolves a file when the host is not known. A name that nothing binds counts as predeclared.
+pub fn resolve_without_host(evaluator: *Evaluator, file: ast.File) Error!void {
+    return resolve_file(evaluator, file, false);
+}
+
+fn resolve_file(evaluator: *Evaluator, file: ast.File, knows_host: bool) Error!void {
+    var resolver: Resolver = .{ .evaluator = evaluator, .function = file.function, .knows_host = knows_host };
     const statements = file.function.body.statements;
     try bind_statements(&resolver, 0, statements);
     file.function.globals_len = file.function.locals_len;
@@ -134,7 +146,7 @@ fn bind_name(resolver: *Resolver, mark: usize, symbol: *Symbol, position: u32) E
     const known = resolver.bindings.len;
     const binding = try resolver.bind(mark, symbol, position, .global);
     if (resolver.bindings.len != known) return binding;
-    if (!resolver.evaluator.options.dialect.global_reassignment or binding.is_loaded) return refuse_rebind(resolver, position, binding);
+    if (binding.is_loaded or (resolver.knows_host and !resolver.evaluator.options.dialect.global_reassignment)) return refuse_rebind(resolver, position, binding);
     return binding;
 }
 
@@ -189,7 +201,7 @@ fn resolve_statement(resolver: *Resolver, statement: *Statement) Error!void {
 }
 
 fn check_top_level(resolver: *Resolver, position: u32, what: []const u8) Error!void {
-    if (resolver.is_file() and !resolver.evaluator.options.dialect.top_level_control) {
+    if (resolver.is_file() and resolver.knows_host and !resolver.evaluator.options.dialect.top_level_control) {
         return resolver.fail(position, "{s} not within a function", .{what});
     }
 }
@@ -321,7 +333,8 @@ fn capture(resolver: *Resolver, binding: *Binding) Error!void {
 
 /// A name that no block binds is predeclared, or nothing. The first use keeps the binding for the others.
 fn find_predeclared(resolver: *Resolver, position: u32, symbol: *Symbol) Error!*Binding {
-    const value = resolver.evaluator.predeclared(symbol.text()) orelse return refuse_undefined(resolver, position, symbol);
+    const value = resolver.evaluator.predeclared(symbol.text()) orelse
+        if (resolver.knows_host) return refuse_undefined(resolver, position, symbol) else .unbound;
     const binding = try resolver.evaluator.heap.create_scratch(Binding, .{
         .symbol = symbol,
         .kind = .predeclared,

@@ -4,7 +4,7 @@
 //! - `zig build test` runs the tests, the lint and the format check.
 //! - `zig build run-file -- <path>` runs one Starlark file.
 //! - `zig build alondra -- fmt <path>...` formats Starlark files.
-//! - `zig build alondra -- lint <path>...` finds Starlark functions that are too complex.
+//! - `zig build alondra -- lint <path>...` finds probable mistakes in Starlark files.
 //! - `zig build lint` scores cognitive complexity and runs the rules of tools/lint.zig.
 //! - `zig build prove -Dsapo` checks the proofs in `src/*_proofs.zig`, for every input inside their bounds.
 //! - `zig build lint-commits` checks the commit messages that this branch adds.
@@ -80,6 +80,7 @@ fn add_tests(b: *std.Build, step: *std.Build.Step, modules: Modules) void {
         .{ "format", "test/format_test.zig" },
         .{ "commands", "command/alondra.zig" },
         .{ "complexity", "test/complexity_test.zig" },
+        .{ "lint", "test/lint_test.zig" },
         .{ "math", "test/math_test.zig" },
         .{ "conformance", "test/conformance/conformance.zig" },
     };
@@ -122,6 +123,7 @@ fn add_commands(b: *std.Build, test_step: *std.Build.Step, modules: Modules) voi
         .{ .arguments = &.{"fmt"}, .message = "Usage: alondra fmt", .status = 2 },
         .{ .arguments = &.{ "lint", "-" }, .input = "def f(a):\n" ++ "    if a:\n        pass\n" ** 16, .output = "<stdin>:1:1: f has a cognitive complexity of 16, and the threshold is 15\n", .status = 1 },
         .{ .arguments = &.{ "lint", "--threshold=16", "-" }, .input = "def f(a):\n" ++ "    if a:\n        pass\n" ** 16, .status = 0 },
+        .{ .arguments = &.{ "lint", "-" }, .input = "load(\"a.star\", \"b\")\n", .output = "<stdin>:1:16: b is never used\n", .status = 1 },
         .{ .arguments = &.{ "lint", "--threshold", "16", "-" }, .message = "Unexpected argument: --threshold", .status = 2 },
         .{ .arguments = &.{ "lint", "--threshold=high", "-" }, .message = "Not a whole number: --threshold=high", .status = 2 },
         .{ .arguments = &.{ "lint", "--threshold=-1", "-" }, .message = "Not a whole number: --threshold=-1", .status = 2 },

@@ -21,7 +21,7 @@ const usage =
     \\
     \\Commands:
     \\  fmt   Format Starlark files
-    \\  lint  Find functions that are too complex
+    \\  lint  Find probable mistakes and functions that are too complex
     \\
     \\`alondra <command> --help` describes a command.
     \\

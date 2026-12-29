@@ -90,7 +90,8 @@ functions.
 | Show where a file declared something, after the run | `evaluator.capture_trace`, as [Where a file declared something](#where-a-file-declared-something) shows |
 | Let a file pass on a value that it cannot read | `alondra.Handle(T)`, as [References and secrets](#references-and-secrets) shows |
 | Format a file | `evaluator.format_source`, as [The formatter](#the-formatter) shows |
-| Find functions that are too complex | `evaluator.measure_cognitive_complexity`, as [The linter](#the-linter) shows |
+| Find names that nothing uses, and other probable mistakes | `evaluator.lint_source`, as [The linter](#the-linter) shows |
+| Find functions that are too complex | `evaluator.measure_cognitive_complexity`, as [Complex functions](#complex-functions) shows |
 | Limit the work of a run | `Options.steps_max`, as [Limits and cancellation](#limits-and-cancellation) explains |
 | Stop a run from another thread | `evaluator.cancel` |
 | Limit the memory of a run | `Options.heap_bytes` |
@@ -393,22 +394,90 @@ error. It also fails at a limit of the evaluator, such as `steps_max`. In both c
 
 ## The linter
 
-`alondra lint` finds functions that are hard to follow. It scores the
-[cognitive complexity](https://www.sonarsource.com/resources/cognitive-complexity/) of each `def`, and prints those with
-a score over the threshold, which is 15 by default:
+`alondra lint` finds code that is valid, but is probably a mistake or hard to follow:
 
 ```sh
 alondra lint sites.star infra/     # reads the file, and each .star file in the folder and its subfolders
-alondra lint --threshold=20 infra/ # accepts scores of up to 20
 alondra lint - < sites.star        # reads standard input
 ```
+
+For this file, it prints the four lines below:
+
+```python
+load("network.star", "subnet", "zones")
+
+def service(name, port, zone):
+    port == 80
+    return struct(name = name, port = port, subnet = subnet(zones[0]))
+    print("made", name)
+
+def _old_service(name):
+    return struct(name = name)
+```
+
+```text
+sites.star:3:25: zone is never used
+sites.star:4:5: the result of this expression is not used
+sites.star:6:5: this code never runs
+sites.star:8:1: _old_service is never used
+```
+
+These are its rules:
+
+- **A name that is never used:** a name that a `load` binds, a parameter, a variable in a function or a comprehension, or
+  a private function or value of the file, whose name starts with `_`. Other files and the host can use the other global
+  names, so the linter accepts them. It also accepts the parameters of a `lambda`, because its caller often decides them.
+- **Code that never runs:** the statements after a `return`, a `break`, a `continue` or a call of `fail`, or after an
+  `if` whose branches all end that way.
+- **An expression whose result is not used:** one alone on a line, such as `port == 80`. A call can have a side effect,
+  so the linter accepts it, also as the last part of `ok or fail("no zone")` or in `[add(zone) for zone in zones]`. It
+  also accepts a string alone, which is a comment.
+
+To say that a loaded name, a parameter, a local variable or the variable of a loop has no use, start it with `_`. The
+same holds for each name in `_host, port = address`. It does not hold for other global names, such as `_old_service`:
+remove those.
+
+```python
+load("network.star", _subnet = "subnet")  # runs network.star, and needs nothing from it
+
+def on_start(_event):
+    for _index in range(3):
+        print("starting")
+```
+
+When callers pass a parameter by its name, keep the name, and write `_ = zone` in the function. Do the same at the top
+of the file for a loaded name that only the host reads, with `module.get`: `_ = sites`. For several names, write
+`_ = (sites, zones)`, because by default a file can set a global variable only once.
+
+The linter does not report a name that is not defined, because the host can define it. It looks at names and not at
+values: one read of a variable anywhere in the file is a use, also when the code assigns another value first. `x += 1`
+is a use too, because for a list it changes a value that other code can have.
+
+The linter exits with status 1 when it prints something, and with status 2 for an error, such as a syntax error. It
+skips the same folders and links as `alondra fmt`.
+
+A host can find the same mistakes. `lint_source` runs nothing, loads no other file, and does not need the names and types
+that the host defines:
+
+```zig
+for (try evaluator.lint_source("sites.star", source)) |diagnostic| {
+    std.debug.print("{d}: {f}\n", .{ diagnostic.position.line, diagnostic });
+}
+```
+
+For a file with a syntax error, the function returns `error.Failed`, and `evaluator.failure` has the position of the
+error. It also fails at a limit of the evaluator, such as `steps_max`. The result is valid until `reset` or `deinit`.
+The name and the source must stay valid as long as you read the result.
+
+### Complex functions
+
+`alondra lint` also scores the [cognitive complexity](https://www.sonarsource.com/resources/cognitive-complexity/) of
+each `def`, and prints those with a score over the threshold, which is 15 by default. `--threshold=20` accepts scores of
+up to 20.
 
 ```text
 infra/network.star:12:1: plan_subnets has a cognitive complexity of 21, and the threshold is 15
 ```
-
-It exits with status 1 when it prints a function, and with status 2 for an error, such as a syntax error. It skips
-the same folders and links as `alondra fmt`.
 
 This function scores 6:
 
@@ -438,18 +507,15 @@ These are its rules:
   `def` also has a score of its own, which does not count the levels around it.
 - Code outside every `def` has no score.
 
-A host can decide itself which scores to accept. `measure_cognitive_complexity` runs nothing, loads no other file, and
-returns the name, the position and the score of each function:
+A host can decide itself which scores to accept. `measure_cognitive_complexity` returns the name, the position and the
+score of each function. It works as `lint_source` does, but it does not find errors such as a `return` outside a
+function:
 
 ```zig
 for (try evaluator.measure_cognitive_complexity("sites.star", source)) |function| {
     if (function.score > 10) try complain(function);
 }
 ```
-
-For a file with a syntax error, the function returns `error.Failed`, and `evaluator.failure` has the position of the
-error. It also fails at a limit of the evaluator, such as `steps_max`. The result is valid until `reset` or `deinit`.
-The name and the source must stay valid as long as you read the result.
 
 ## Speed
 
