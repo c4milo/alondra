@@ -174,3 +174,25 @@ test "a value that holds itself does not reach the host" {
     try std.testing.expectError(error.Failed, evaluator.evaluate("test.star", cycle));
     try expect_string("a value of the host nests more than 128 deep", evaluator.failure.message());
 }
+
+test "two structs or two enums with the same full name are different types" {
+    // Without `self` in `type.Record` and `type.Choice`, a release build gives the two types one address.
+    const first = blk: {
+        const Token = struct { name: []const u8, size: u32 = 1 };
+        const Mode = enum { fast, safe };
+        break :blk .{ Token, Mode };
+    };
+    const second = blk: {
+        const Token = struct { name: []const u8, size: u32 = 2 };
+        const Mode = enum { fast, safe };
+        break :blk .{ Token, Mode };
+    };
+    var evaluator: Evaluator = undefined;
+    try evaluator.init(std.testing.allocator, .{ .heap_bytes = 1 << 20 });
+    defer evaluator.deinit(std.testing.allocator);
+    inline for (first, second) |First, Second| {
+        try expect_string(@typeName(First), @typeName(Second));
+        try evaluator.define_type(First);
+        try std.testing.expectError(error.Failed, evaluator.define_type(Second));
+    }
+}

@@ -31,6 +31,8 @@ pub const Kind = enum(u8) {
     structure,
     /// A value of the host program.
     native,
+    /// An index that only the host can read. See `Handle`.
+    handle,
     /// The variable that a nested function shares with the function around it. No expression has a cell as its
     /// value.
     cell,
@@ -296,10 +298,23 @@ pub const Native = extern struct {
     };
 };
 
+/// What `alondra.Handle` becomes in a file. Unlike a `Native`, it has a type that the checker knows, and no attributes.
+pub const Handle = extern struct {
+    header: Header = .{ .kind = .handle },
+    index: u32,
+    type: *const type_module.Handle,
+
+    pub const object_kind: Kind = .handle;
+
+    pub fn is_equal(left: *const Handle, right: *const Handle) bool {
+        return left.type == right.type and left.index == right.index;
+    }
+};
+
 comptime {
     // A string's bytes follow its header with no gap, and each other object ends on a whole word.
     std.debug.assert(@sizeOf(String) == 12 and @sizeOf(Bytes) == 12);
-    for (.{ Integer, Float, List, Tuple, Dict, Set, Range, Function, Cell, Builtin, BoundMethod, StringView, Structure, Native }) |Object| {
+    for (.{ Integer, Float, List, Tuple, Dict, Set, Range, Function, Cell, Builtin, BoundMethod, StringView, Structure, Native, Handle }) |Object| {
         std.debug.assert(@sizeOf(Object) % 8 == 0 and @alignOf(Object) <= 8);
         std.debug.assert(@offsetOf(Object, "header") == 0);
     }

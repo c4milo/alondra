@@ -72,6 +72,7 @@ fn add_tests(b: *std.Build, step: *std.Build.Step, modules: Modules) void {
         .{ "failure render", "test/failure_render_test.zig" },
         .{ "stack trace", "test/stack_trace_test.zig" },
         .{ "host types", "test/host_types_test.zig" },
+        .{ "handle", "test/handle_test.zig" },
         .{ "math", "test/math_test.zig" },
         .{ "conformance", "test/conformance/conformance.zig" },
     };
@@ -79,7 +80,7 @@ fn add_tests(b: *std.Build, step: *std.Build.Step, modules: Modules) void {
         const tests = b.addTest(.{ .name = suite[0], .root_module = modules.create_user(b, suite[1]), .filters = filters });
         step.dependOn(&b.addRunArtifact(tests).step);
     }
-    for ([_][]const u8{ "alerts", "language" }) |name| {
+    for ([_][]const u8{ "alerts", "language", "references" }) |name| {
         const folder = b.pathJoin(&.{ "examples", name });
         const root = modules.create_user(b, b.pathJoin(&.{ folder, "src/main.zig" }));
         const tests = b.addRunArtifact(b.addTest(.{ .name = name, .root_module = root, .filters = filters }));

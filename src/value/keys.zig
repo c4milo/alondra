@@ -60,6 +60,7 @@ fn hash_other(evaluator: *Evaluator, key: Value, depth: usize) Error!u32 {
         .tuple => hash_tuple(evaluator, key.cast(object.Tuple), depth),
         .function, .builtin, .bound_method => mix(key.bits()),
         .native => mix(@intFromPtr(key.cast(object.Native).pointer)),
+        .handle => mix(key.cast(object.Handle).index),
         .range => hash_range(key.cast(object.Range)),
         .structure => hash_structure(evaluator, key.cast(object.Structure), depth),
         else => evaluator.fail("unhashable type: {s}", .{key.type_name()}),

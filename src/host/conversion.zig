@@ -57,7 +57,7 @@ pub fn read(comptime Host: type, evaluator: *Evaluator, value: Value, path: *con
         .optional => |optional| return if (value == .none) null else try read(optional.child, evaluator, value, path),
         .pointer => |pointer| return read_list(pointer.child, evaluator, value, path),
         .@"enum" => return read_choice(Host, evaluator, value, path),
-        .@"struct" => return if (comptime reflection.is_dict(Host)) read_dict(Host, evaluator, value, path) else read_record(Host, evaluator, value, path),
+        .@"struct" => return read_struct(Host, evaluator, value, path),
         else => comptime unreachable,
     }
 }
@@ -106,6 +106,18 @@ fn read_choice(comptime Host: type, evaluator: *Evaluator, value: Value, path: *
         return evaluator.fail("{f}: \"{s}\" is not a {s} (did you mean \"{s}\"?)", .{ path, text, reflection.name_of(Host), near });
     }
     return evaluator.fail("{f}: \"{s}\" is not a {s}", .{ path, text, reflection.name_of(Host) });
+}
+
+fn read_struct(comptime Host: type, evaluator: *Evaluator, value: Value, path: *const Path) Error!Host {
+    if (comptime reflection.is_handle(Host)) return read_handle(Host, evaluator, value, path);
+    if (comptime reflection.is_dict(Host)) return read_dict(Host, evaluator, value, path);
+    return read_record(Host, evaluator, value, path);
+}
+
+fn read_handle(comptime Host: type, evaluator: *Evaluator, value: Value, path: *const Path) Error!Host {
+    const handle = value.as(object.Handle) orelse return refuse(Host, evaluator, value, path);
+    if (handle.type != &Host.handle_type) return refuse(Host, evaluator, value, path);
+    return .{ .index = handle.index };
 }
 
 fn read_dict(comptime Host: type, evaluator: *Evaluator, value: Value, path: *const Path) Error!Host {
@@ -157,7 +169,11 @@ fn write_at(evaluator: *Evaluator, host: anytype, depth: usize) Error!Value {
             for (host) |item| try list_module.append(heap, list, try write_at(evaluator, item, depth + 1));
             return .from_object(list);
         },
-        .@"struct" => return if (comptime reflection.is_dict(Host)) write_dict(evaluator, host, depth) else write_record(evaluator, host, depth),
+        .@"struct" => {
+            if (comptime reflection.is_handle(Host)) return .from_object(try heap.create(object.Handle, 0, .{ .index = host.index, .type = &Host.handle_type }));
+            if (comptime reflection.is_dict(Host)) return write_dict(evaluator, host, depth);
+            return write_record(evaluator, host, depth);
+        },
         else => comptime unreachable,
     }
 }

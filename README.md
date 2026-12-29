@@ -88,6 +88,7 @@ functions.
 | Take the output of `print` | `Options.printer` |
 | Show a failure to a person, with the line of code and a marker | `evaluator.failure.render` |
 | Show where a file declared something, after the run | `evaluator.capture_trace`, as [Where a file declared something](#where-a-file-declared-something) shows |
+| Let a file pass on a value that it cannot read | `alondra.Handle(T)`, as [References and secrets](#references-and-secrets) shows |
 | Limit the work of a run | `Options.steps_max`, as [Limits and cancellation](#limits-and-cancellation) explains |
 | Stop a run from another thread | `evaluator.cancel` |
 | Limit the memory of a run | `Options.heap_bytes` |
@@ -124,6 +125,51 @@ alert slow api: there is no metric api.seconds
 ```
 
 A trace takes 16 bytes of the heap for each call, and stays valid until `reset` or `deinit`.
+
+### References and secrets
+
+A file may need a value that it cannot have:
+
+- The value does not exist yet, such as the ID that a cloud provider gives to a new network.
+- The file must not see it, such as a password.
+
+For such a value, a function of the host returns an `alondra.Handle(T)`, which stands for the value. The host chooses
+its `index`, such as a position in a list of its own. A file cannot read the index. The file passes the handle to
+another function of the host:
+
+```zig
+const Network = struct { name: []const u8 };
+const Subnet = struct { network: alondra.Handle(Network) };
+
+fn add_network(plan: *Plan, evaluator: *alondra.Evaluator, network: Network) alondra.Error!alondra.Handle(Network) {
+    return .{ .index = try plan.add(evaluator, network) };
+}
+
+try evaluator.define_type(alondra.Handle(Network));
+try evaluator.define_function("network", &plan, add_network);
+try evaluator.define_function("subnet", &plan, add_subnet);
+```
+
+In a file, the type of the handle has the name of `T`, here `Network`:
+
+```python
+main: Network = network(name = "main")
+subnet(network = main)
+```
+
+A file can put a handle in a list, compare it with another, and use it as the key of a dict. When a file prints a
+handle, the output is only `<Network>`. A handle has no attributes, and a file cannot add it to a string, so `main.id`
+and `"id: " + main` fail. A function of the host also refuses a handle of another type, such as one for a password:
+`subnet: for parameter network: got Secret, want Network`. With [types](#types) on, the checker finds these mistakes
+before the file runs.
+
+Two rules keep a secret out of a file:
+
+- Do not give the text of the secret to a file as a string, or put it in a message of `evaluator.fail`.
+- Do not calculate the index from that text. Two handles of one type are equal when their indexes are equal, so a file
+  could find out that two secrets have the same text.
+
+[examples/references](examples/references) uses handles for a network and for a password.
 
 ### Limits and cancellation
 
@@ -259,12 +305,13 @@ The checker then refuses `site(name = "shop", scheme = "htps")` with `"htps" is 
 Without the checker, the call fails with the same words when it runs.
 
 A call must name each argument. A field or a result can be a `bool`, an integer of up to 64 bits, a float, a
-`[]const u8`, a `[]const T`, an optional, an enum, a struct, an `alondra.Dict(K, V)`, or an `alondra.Value`, which takes any
-value. Another type is a compile error. A float field also takes an `int`. The strings and slices that a function gets
-stay valid until `reset`.
+`[]const u8`, a `[]const T`, an optional, an enum, a struct, an `alondra.Dict(K, V)`, an `alondra.Handle(T)`, or an
+`alondra.Value`, which takes any value. Another type is a compile error. A float field also takes an `int`. The strings
+and slices that a function gets stay valid until `reset`.
 
 `define_type` lets annotations use the name of a Zig type. For a struct it also defines a function of that name, which
-makes a value of the type.
+makes a value of the type. An `alondra.Handle(T)` gets the name of `T`, and no function, because only the host makes a
+handle. So a host can define the type `T` or the type `alondra.Handle(T)`, but not both: the second `define_type` fails.
 
 A function from `define_function` checks every value that it gets. Nothing else checks an annotation while a file
 runs, so a value of the wrong type can still reach a variable or a parameter in these cases:
