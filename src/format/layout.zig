@@ -165,7 +165,7 @@ const Reader = struct {
     /// Finds the role of the token, and keeps the level up to date.
     fn classify(reader: *Reader, token: *Token, previous: ?*const Token) Error!void {
         const starts_line = if (previous) |before| ends_line(before.kind) else true;
-        if (starts_line) reader.is_in_header = is_compound(token.kind);
+        if (starts_line) reader.is_in_header = token.kind.starts_block();
         if (is_sign(token.kind) and (starts_line or !is_operand_end(previous.?.kind))) token.role = .unary;
         const current = reader.level();
         switch (token.kind) {
@@ -310,13 +310,6 @@ pub fn columns_of(evaluator: *const Evaluator, text: []const u8) u32 {
 fn ends_line(kind: Kind) bool {
     return switch (kind) {
         .newline, .indent, .outdent, .semicolon => true,
-        else => false,
-    };
-}
-
-fn is_compound(kind: Kind) bool {
-    return switch (kind) {
-        .keyword_def, .keyword_if, .keyword_elif, .keyword_else, .keyword_for => true,
         else => false,
     };
 }

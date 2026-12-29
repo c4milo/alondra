@@ -1,6 +1,7 @@
 //! The cognitive complexity of each function of a file: how hard the function is to follow. SonarSource published the
 //! measure. "The linter" in README.md has the rules.
 const ast = @import("../syntax/ast.zig");
+const disable_comments = @import("disable_comments.zig");
 const evaluator_module = @import("../run/evaluator.zig");
 const failure = @import("../run/failure.zig");
 const loading = @import("../run/loading.zig");
@@ -17,6 +18,8 @@ pub const FunctionComplexity = struct {
     position: failure.Position,
     /// It includes the functions and lambdas inside this one. Each `def` among them has a score of its own too.
     score: u64,
+    /// Whether a comment disables the rule `complexity` for the function.
+    is_suppressed: bool,
 };
 
 /// The score of a piece of code. Its parts have scores of their own, so each one is read once, however deep it nests.
@@ -44,6 +47,7 @@ const Scorer = struct {
     /// In the order of the file.
     functions: stack_module.Stack(FunctionComplexity) = .{},
     finder: position_finder.PositionFinder,
+    comments: disable_comments.DisableComments,
 
     fn score_block(scorer: *Scorer, statements: []const *ast.Statement) Error!Score {
         var score: Score = .{};
@@ -90,7 +94,12 @@ const Scorer = struct {
 
     fn score_def(scorer: *Scorer, function: *const ast.Function) Error!Score {
         const index = scorer.functions.len;
-        try scorer.functions.push(&scorer.evaluator.heap, .{ .name = function.symbol.?.text(), .position = scorer.finder.find(function.position), .score = 0 });
+        try scorer.functions.push(&scorer.evaluator.heap, .{
+            .name = function.symbol.?.text(),
+            .position = scorer.finder.find(function.position),
+            .score = 0,
+            .is_suppressed = scorer.comments.disables_at(.complexity, function.position),
+        });
         const defaults = try scorer.score_defaults(function);
         const body = try scorer.score_block(function.body.statements);
         scorer.functions.items[index].score = defaults.total + body.total;
@@ -212,7 +221,7 @@ pub fn measure(evaluator: *Evaluator, name: []const u8, source: []const u8) erro
 
 fn score_file(evaluator: *Evaluator, source: []const u8) Error![]const FunctionComplexity {
     const file = try parser.parse_without_types(evaluator, source);
-    var scorer: Scorer = .{ .evaluator = evaluator, .finder = .init(evaluator.file_name(), source) };
+    var scorer: Scorer = .{ .evaluator = evaluator, .finder = .init(evaluator.file_name(), source), .comments = try .read(evaluator, source) };
     _ = try scorer.score_block(file.function.body.statements);
     return scorer.functions.keep(&evaluator.heap);
 }

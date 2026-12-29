@@ -2,45 +2,25 @@
 //! result is not used. "The linter" in README.md has the rules.
 const std = @import("std");
 const ast = @import("../syntax/ast.zig");
+const diagnostic_module = @import("diagnostic.zig");
+const disable_comments = @import("disable_comments.zig");
 const evaluator_module = @import("../run/evaluator.zig");
-const failure = @import("../run/failure.zig");
 const loading = @import("../run/loading.zig");
 const object = @import("../value/object.zig");
 const parser = @import("../syntax/parser.zig");
 const position_finder = @import("position_finder.zig");
 const resolver = @import("../compile/resolver.zig");
-const source_excerpt = @import("../run/source_excerpt.zig");
 const stack_module = @import("../syntax/stack.zig");
 
+const Diagnostic = diagnostic_module.Diagnostic;
 const Error = evaluator_module.Error;
 const Evaluator = evaluator_module.Evaluator;
-
-/// One probable mistake. The format `{f}` writes what is wrong, without the position.
-pub const Diagnostic = struct {
-    rule: Rule,
-    position: failure.Position,
-    /// The unused name, or an empty text for the other rules. A name from a `load` can have any character, also one that
-    /// is not safe to show. `format` writes `?` in place of such a character.
-    name: []const u8 = "",
-
-    pub const Rule = enum { unused_name, unreachable_code, unused_expression };
-
-    pub fn format(diagnostic: Diagnostic, writer: *std.Io.Writer) std.Io.Writer.Error!void {
-        switch (diagnostic.rule) {
-            .unused_name => {
-                try source_excerpt.write_visible(writer, diagnostic.name);
-                try writer.writeAll(" is never used");
-            },
-            .unreachable_code => try writer.writeAll("this code never runs"),
-            .unused_expression => try writer.writeAll("the result of this expression is not used"),
-        }
-    }
-};
 
 /// A possible diagnostic. One with a binding is dropped when the file reads that binding anywhere.
 const Candidate = struct {
     rule: Diagnostic.Rule,
     offset: u32,
+    name: []const u8 = "",
     binding: ?*const ast.Binding = null,
 
     fn is_before(_: void, left: Candidate, right: Candidate) bool {
@@ -54,6 +34,7 @@ const Completion = enum { normal, abrupt };
 
 const Linter = struct {
     evaluator: *Evaluator,
+    comments: disable_comments.DisableComments,
     candidates: stack_module.Stack(Candidate) = .{},
 
     fn add(linter: *Linter, candidate: Candidate) Error!void {
@@ -97,6 +78,8 @@ const Linter = struct {
                 try linter.visit_expression(augment.value);
             },
             .def => |function| {
+                // The host decides which scores to accept, so here a comment on any function has a use.
+                _ = linter.comments.disables_at(.complexity, function.position);
                 try linter.visit_binding(function.binding.?, function.position);
                 try linter.visit_function(function);
             },
@@ -132,7 +115,7 @@ const Linter = struct {
         // Other files can load a global name, except one that a `load` binds or that starts with `_`. For any other
         // name, a `_` at its start says that it has no use.
         const needs_use = if (binding.kind == .global and !binding.is_loaded) is_private and name.len > 1 else !is_private;
-        if (needs_use and binding.position == position) try linter.add(.{ .rule = .unused_name, .offset = position, .binding = binding });
+        if (needs_use and binding.position == position) try linter.add(.{ .rule = .unused_name, .offset = position, .name = name, .binding = binding });
     }
 
     /// The target of a loop, or several targets of an assignment. The code can need only some of these names, so a `_`
@@ -215,25 +198,28 @@ const Linter = struct {
         try linter.visit_optional(call.options);
     }
 
-    /// The candidates whose variable has no use, in the order of the file.
+    /// The candidates that are mistakes, and those in the comments, in the order of the file.
     fn finish(linter: *Linter) Error![]const Diagnostic {
+        const all = linter.candidates.all();
+        try linter.evaluator.spend(all.len);
+        linter.candidates.len = 0;
+        for (all) |candidate| if (!linter.is_accepted(candidate)) try linter.add(candidate);
+        const problems = try linter.comments.finish();
+        try linter.evaluator.spend(problems.len);
+        for (problems) |problem| try linter.add(.{ .rule = problem.rule, .offset = problem.offset, .name = problem.name });
         const candidates = linter.candidates.all();
-        try linter.evaluator.spend(candidates.len);
-        var len: usize = 0;
-        for (candidates) |candidate| {
-            if (candidate.binding) |binding| if (binding.is_read) continue;
-            candidates[len] = candidate;
-            len += 1;
-        }
-        std.mem.sortUnstable(Candidate, candidates[0..len], {}, Candidate.is_before);
-        const diagnostics = try linter.evaluator.heap.allocate_array(Diagnostic, len);
+        std.mem.sortUnstable(Candidate, candidates, {}, Candidate.is_before);
+        const diagnostics = try linter.evaluator.heap.allocate_array(Diagnostic, candidates.len);
         var finder: position_finder.PositionFinder = .init(linter.evaluator.file_name(), linter.evaluator.source());
-        for (diagnostics, candidates[0..len]) |*diagnostic, candidate| diagnostic.* = .{
-            .rule = candidate.rule,
-            .position = finder.find(candidate.offset),
-            .name = if (candidate.binding) |binding| binding.symbol.text() else "",
-        };
+        for (diagnostics, candidates) |*diagnostic, candidate| {
+            diagnostic.* = .{ .rule = candidate.rule, .position = finder.find(candidate.offset), .name = candidate.name };
+        }
         return diagnostics;
+    }
+
+    fn is_accepted(linter: *Linter, candidate: Candidate) bool {
+        if (candidate.binding) |binding| if (binding.is_read) return true;
+        return linter.comments.disables_at(diagnostic_module.rule_name_of(candidate.rule).?, candidate.offset);
     }
 };
 
@@ -273,7 +259,7 @@ pub fn lint(evaluator: *Evaluator, name: []const u8, source: []const u8) error{F
 fn lint_file(evaluator: *Evaluator, source: []const u8) Error![]const Diagnostic {
     const file = try parser.parse_without_types(evaluator, source);
     try resolver.resolve_without_host(evaluator, file);
-    var linter: Linter = .{ .evaluator = evaluator };
+    var linter: Linter = .{ .evaluator = evaluator, .comments = try .read(evaluator, source) };
     _ = try linter.visit_block(file.function.body.statements);
     return linter.finish();
 }

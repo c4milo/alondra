@@ -7,6 +7,7 @@ const code_module = @import("../compile/code.zig");
 const cognitive_complexity = @import("../lint/cognitive_complexity.zig");
 const comparison = @import("../value/comparison.zig");
 const definition = @import("../host/definition.zig");
+const diagnostic = @import("../lint/diagnostic.zig");
 const dispatch = @import("dispatch.zig");
 const failure_module = @import("failure.zig");
 const formatter = @import("../format/formatter.zig");
@@ -443,9 +444,10 @@ pub const Evaluator = struct {
     }
 
     /// Finds the probable mistakes of the file, in the order of the file: names that are never used, code that never runs,
-    /// and expressions whose result is not used. It accepts the names, the annotations and the dialect of every host.
-    /// For the rest, it works as `measure_cognitive_complexity` does.
-    pub fn lint_source(evaluator: *Evaluator, name: []const u8, text: []const u8) error{Failed}![]const linter.Diagnostic {
+    /// and expressions whose result is not used. It leaves out what a comment disables, and reports the mistakes in such
+    /// comments, except one that disables `complexity` for a function with a low score. It accepts the names, the
+    /// annotations and the dialect of every host. For the rest, it works as `measure_cognitive_complexity` does.
+    pub fn lint_source(evaluator: *Evaluator, name: []const u8, text: []const u8) error{Failed}![]const diagnostic.Diagnostic {
         return linter.lint(evaluator, name, text);
     }
 

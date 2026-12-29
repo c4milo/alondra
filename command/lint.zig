@@ -14,6 +14,9 @@ const usage = std.fmt.comptimePrint(
     \\each function that has a cognitive complexity of more than the threshold. In a folder, it reads each file whose
     \\name ends in .star, and it skips symbolic links and hidden folders. The path - reads standard input.
     \\
+    \\To disable a rule for one statement, write a comment at the end of its line, or alone on the line before:
+    \\# alondra: disable=<rule> -- <reason>
+    \\
     \\  --threshold=<number>  The highest complexity to accept, {d} by default
     \\  --help                Show this text
     \\
@@ -29,11 +32,13 @@ fn lint_file(program: *program_module.Program, file: program_module.File) !void 
     const threshold = program.number_of("--threshold=") orelse threshold_default;
     var printed: usize = 0;
     for (functions) |function| {
-        if (function.score <= threshold) continue;
+        const is_complex = function.score > threshold;
+        if (is_complex == function.is_suppressed) continue;
         while (printed < diagnostics.len and is_before(diagnostics[printed].position, function.position)) : (printed += 1) {
             try print_finding(program, diagnostics[printed].position, "{f}", .{diagnostics[printed]});
         }
-        try print_finding(program, function.position, "{s} has a cognitive complexity of {d}, and the threshold is {d}", .{ function.name, function.score, threshold });
+        const ending = if (is_complex) " [complexity]" else ", so remove the rule complexity from the comment";
+        try print_finding(program, function.position, "{s} has a cognitive complexity of {d}, and the threshold is {d}{s}", .{ function.name, function.score, threshold, ending });
     }
     for (diagnostics[printed..]) |diagnostic| try print_finding(program, diagnostic.position, "{f}", .{diagnostic});
 }
@@ -56,7 +61,17 @@ test "each function over the threshold in a folder is printed" {
     try temporary.dir.writeFile(std.testing.io, .{ .sub_path = "allowed.star", .data = header ++ branch ** 15 });
     try temporary.dir.writeFile(std.testing.io, .{ .sub_path = "refused.star", .data = header ++ branch ** 16 });
     try program_module.expect_run(command, &temporary, "allowed.star", .success, "");
-    try program_module.expect_run(command, &temporary, "", .findings, "{folder}/refused.star:4:1: g has a cognitive complexity of 16, and the threshold is 15\n");
+    try program_module.expect_run(command, &temporary, "", .findings, "{folder}/refused.star:4:1: g has a cognitive complexity of 16, and the threshold is 15 [complexity]\n");
+}
+
+test "a comment accepts a function over the threshold, and no other function" {
+    var temporary = std.testing.tmpDir(.{});
+    defer temporary.cleanup();
+    const comment = "  # alondra: disable=complexity -- why\n";
+    try temporary.dir.writeFile(std.testing.io, .{ .sub_path = "a.star", .data = "def f(a):" ++ comment ++ "    if a:\n        pass\n" ** 16 });
+    try program_module.expect_run(command, &temporary, "a.star", .success, "");
+    try temporary.dir.writeFile(std.testing.io, .{ .sub_path = "a.star", .data = "def f(a):" ++ comment ++ "    if a:\n        pass\n" ** 15 });
+    try program_module.expect_run(command, &temporary, "a.star", .findings, "{folder}/a.star:1:1: f has a cognitive complexity of 15, and the threshold is 15, so remove the rule complexity from the comment\n");
 }
 
 test "a file with a syntax error has no scores" {
@@ -72,10 +87,10 @@ test "the findings of a file are in the order of the file" {
     const complex = "def f(a):\n" ++ "    if a:\n        pass\n" ** 16;
     try temporary.dir.writeFile(std.testing.io, .{ .sub_path = "a.star", .data = "def _f():\n    1\n" ++ complex ++ "def _g(): pass\n" });
     try program_module.expect_run(command, &temporary, "a.star", .findings,
-        \\{folder}/a.star:1:1: _f is never used
-        \\{folder}/a.star:2:5: the result of this expression is not used
-        \\{folder}/a.star:3:1: f has a cognitive complexity of 16, and the threshold is 15
-        \\{folder}/a.star:36:1: _g is never used
+        \\{folder}/a.star:1:1: _f is never used [unused-name]
+        \\{folder}/a.star:2:5: the result of this expression is not used [unused-expression]
+        \\{folder}/a.star:3:1: f has a cognitive complexity of 16, and the threshold is 15 [complexity]
+        \\{folder}/a.star:36:1: _g is never used [unused-name]
         \\
     );
 }
