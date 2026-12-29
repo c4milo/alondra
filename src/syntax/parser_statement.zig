@@ -68,18 +68,18 @@ fn parse_simple(parser: *Parser) Error!*ast.Statement {
         else => {},
     }
     const target = try parser_expression.parse_list(parser);
-    if (parser.is_at(.colon)) return parse_annotated(parser, target);
+    if (parser.is_at(.colon)) return parse_annotated(parser, position, target);
     if (parser.is_at(.equal)) {
         const sign = parser.token.start;
         try parser.advance();
         const value = try parser_expression.parse_list(parser);
-        return parser.new_statement(sign, .{ .assign = .{ .target = target, .value = value } });
+        return parser.new_assignment(position, sign, .{ .assign = .{ .target = target, .value = value } });
     }
     if (augmented_operator(parser.token.kind)) |operator| {
         const sign = parser.token.start;
         try parser.advance();
         const value = try parser_expression.parse_list(parser);
-        return parser.new_statement(sign, .{ .augment = .{ .operator = operator, .target = target, .value = value } });
+        return parser.new_assignment(position, sign, .{ .augment = .{ .operator = operator, .target = target, .value = value } });
     }
     return parser.new_statement(position, .{ .expression = target });
 }
@@ -91,12 +91,12 @@ fn parse_word(parser: *Parser, data: ast.Statement.Data) Error!*ast.Statement {
 }
 
 /// `name: type = value`
-fn parse_annotated(parser: *Parser, target: *ast.Expression) Error!*ast.Statement {
+fn parse_annotated(parser: *Parser, start: u32, target: *ast.Expression) Error!*ast.Statement {
     const annotation = try parse_annotation(parser);
     if (target.data == .tuple) return parser.fail(target.position, "a type cannot follow several targets", .{});
     const sign = try parser.expect(.equal);
     const value = try parser_expression.parse_list(parser);
-    return parser.new_statement(sign.start, .{ .assign = .{ .target = target, .value = value, .annotation = annotation } });
+    return parser.new_assignment(start, sign.start, .{ .assign = .{ .target = target, .value = value, .annotation = annotation } });
 }
 
 /// The type after the colon or the arrow at the token.

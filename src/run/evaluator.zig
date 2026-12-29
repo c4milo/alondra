@@ -14,6 +14,7 @@ const function_call = @import("function_call.zig");
 const heap_module = @import("../value/heap.zig");
 const keys = @import("../value/keys.zig");
 const limits = @import("../limits.zig");
+const linter = @import("../lint/linter.zig");
 const loading = @import("loading.zig");
 const object = @import("../value/object.zig");
 const representation = @import("../value/representation.zig");
@@ -439,6 +440,13 @@ pub const Evaluator = struct {
     /// or `deinit`. The work counts for `steps_max`.
     pub fn measure_cognitive_complexity(evaluator: *Evaluator, name: []const u8, text: []const u8) error{Failed}![]const cognitive_complexity.FunctionComplexity {
         return cognitive_complexity.measure(evaluator, name, text);
+    }
+
+    /// Finds the probable mistakes of the file, in the order of the file: names that are never used, code that never runs,
+    /// and expressions whose result is not used. It accepts the names, the annotations and the dialect of every host.
+    /// For the rest, it works as `measure_cognitive_complexity` does.
+    pub fn lint_source(evaluator: *Evaluator, name: []const u8, text: []const u8) error{Failed}![]const linter.Diagnostic {
+        return linter.lint(evaluator, name, text);
     }
 
     /// Returns the calls of Starlark functions that have not returned, the innermost first. A function of the host can

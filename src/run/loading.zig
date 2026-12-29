@@ -72,6 +72,17 @@ pub fn fail_in(evaluator: *Evaluator, name: []const u8, err: Error) error{Failed
     return failed;
 }
 
+/// Calls `analyze_source` for a file that does not run, such as to lint it. The result can be on the heap. The scratch
+/// memory that the call takes is free again when it returns.
+pub fn analyze(evaluator: *Evaluator, name: []const u8, source: []const u8, comptime Result: type, comptime analyze_source: fn (*Evaluator, []const u8) Error!Result) error{Failed}!Result {
+    const outer = evaluator.compiled;
+    evaluator.compiled = .{ .name = name, .source = source };
+    defer evaluator.compiled = outer;
+    const mark = evaluator.heap.scratch_start;
+    defer evaluator.heap.release_scratch(mark);
+    return analyze_source(evaluator, source) catch |err| return fail_in(evaluator, name, err);
+}
+
 fn find_module(evaluator: *const Evaluator, name: *object.String) ?*Module {
     const position = evaluator.modules.find_text(keys.hash_string(name), name.text()) orelse return null;
     return @ptrFromInt(evaluator.modules.entries[position].value.bits());

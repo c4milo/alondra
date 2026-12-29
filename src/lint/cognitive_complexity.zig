@@ -5,6 +5,7 @@ const evaluator_module = @import("../run/evaluator.zig");
 const failure = @import("../run/failure.zig");
 const loading = @import("../run/loading.zig");
 const parser = @import("../syntax/parser.zig");
+const position_finder = @import("position_finder.zig");
 const stack_module = @import("../syntax/stack.zig");
 
 const Error = evaluator_module.Error;
@@ -42,20 +43,7 @@ const Scorer = struct {
     evaluator: *Evaluator,
     /// In the order of the file.
     functions: stack_module.Stack(FunctionComplexity) = .{},
-    /// Where the line of the last function starts, and how many lines are before it.
-    line_start: usize = 0,
-    lines_before: u32 = 0,
-
-    /// The position of a function that comes after the last one. The search starts at the line of the last one, so all
-    /// the searches together read the source once.
-    fn find_position(scorer: *Scorer, offset: usize) failure.Position {
-        const source = scorer.evaluator.source()[scorer.line_start..];
-        var position: failure.Position = .find(scorer.evaluator.file_name(), source, offset - scorer.line_start);
-        position.line += scorer.lines_before;
-        scorer.lines_before = position.line - 1;
-        scorer.line_start = offset - (position.column - 1);
-        return position;
-    }
+    finder: position_finder.PositionFinder,
 
     fn score_block(scorer: *Scorer, statements: []const *ast.Statement) Error!Score {
         var score: Score = .{};
@@ -102,7 +90,7 @@ const Scorer = struct {
 
     fn score_def(scorer: *Scorer, function: *const ast.Function) Error!Score {
         const index = scorer.functions.len;
-        try scorer.functions.push(&scorer.evaluator.heap, .{ .name = function.symbol.?.text(), .position = scorer.find_position(function.position), .score = 0 });
+        try scorer.functions.push(&scorer.evaluator.heap, .{ .name = function.symbol.?.text(), .position = scorer.finder.find(function.position), .score = 0 });
         const defaults = try scorer.score_defaults(function);
         const body = try scorer.score_block(function.body.statements);
         scorer.functions.items[index].score = defaults.total + body.total;
@@ -219,17 +207,12 @@ const Scorer = struct {
 
 /// Scores each `def` of the file, in the order of the file.
 pub fn measure(evaluator: *Evaluator, name: []const u8, source: []const u8) error{Failed}![]const FunctionComplexity {
-    const outer = evaluator.compiled;
-    evaluator.compiled = .{ .name = name, .source = source };
-    defer evaluator.compiled = outer;
-    const mark = evaluator.heap.scratch_start;
-    defer evaluator.heap.release_scratch(mark);
-    return score_file(evaluator, source) catch |err| return loading.fail_in(evaluator, name, err);
+    return loading.analyze(evaluator, name, source, []const FunctionComplexity, score_file);
 }
 
 fn score_file(evaluator: *Evaluator, source: []const u8) Error![]const FunctionComplexity {
     const file = try parser.parse_without_types(evaluator, source);
-    var scorer: Scorer = .{ .evaluator = evaluator };
+    var scorer: Scorer = .{ .evaluator = evaluator, .finder = .init(evaluator.file_name(), source) };
     _ = try scorer.score_block(file.function.body.statements);
     return scorer.functions.keep(&evaluator.heap);
 }

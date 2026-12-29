@@ -92,8 +92,12 @@ pub const Parser = struct {
         return parser.evaluator.heap.create_scratch(ast.Expression, .{ .position = position, .height = height, .data = data });
     }
 
-    pub fn new_statement(parser: *Parser, position: u32, data: ast.Statement.Data) Error!*ast.Statement {
-        return parser.evaluator.heap.create_scratch(ast.Statement, .{ .position = position, .data = data });
+    pub fn new_statement(parser: *Parser, start: u32, data: ast.Statement.Data) Error!*ast.Statement {
+        return parser.evaluator.heap.create_scratch(ast.Statement, .{ .start = start, .position = start, .data = data });
+    }
+
+    pub fn new_assignment(parser: *Parser, start: u32, sign: u32, data: ast.Statement.Data) Error!*ast.Statement {
+        return parser.evaluator.heap.create_scratch(ast.Statement, .{ .start = start, .position = sign, .data = data });
     }
 
     pub fn expect_identifier(parser: *Parser) Error!*ast.Symbol {
