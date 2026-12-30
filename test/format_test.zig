@@ -139,6 +139,29 @@ test "a long expression in brackets breaks before the operators that bind least"
     try expect_format("f(x = a + [1,], y = 1)\n", "f(\n    x = a + [\n        1,\n    ],\n    y = 1,\n)\n");
 }
 
+test "the values of items on lines of their own start in one column" {
+    try expect_format("f(b, a = 1, long_name = [1,], c = -2,)\n", "f(\n    b,\n    a         = 1,\n    long_name = [\n        1,\n    ],\n    c         = -2,\n)\n");
+    try expect_format("x = {'a': 1, 'long' + 'er': lambda: 2, f(1): 3,}\n", "x = {\n    \"a\":           1,\n    \"long\" + \"er\": lambda: 2,\n    f(1):          3,\n}\n");
+    // Each code point is one column.
+    try expect_format("x = {'é': 1, 'ab': 2,}\n", "x = {\n    \"é\":  1,\n    \"ab\": 2,\n}\n");
+    // On one line, nothing moves.
+    try expect_unchanged("f(a = 1, long_name = 2)\n");
+    // The parameters of a `def` have types too, so their values stay where they are.
+    try expect_unchanged("def f(\n    a = 1,\n    long_name: int = 2,\n    long = 3,\n):\n    pass\n");
+}
+
+test "a blank line starts a new column, and a comment does not" {
+    try expect_format("f(\n  a = 1,\n  # one\n  bcd = 2, # two\n\n  # three\n  long_name = 3,\n  e = 4,\n)\n", "f(\n    a   = 1,\n    # one\n    bcd = 2,  # two\n\n    # three\n    long_name = 3,\n    e         = 4,\n)\n");
+    // A comment inside an item leaves the item out.
+    try expect_format("f(a # why\n = 1, bcd = 2, e = # why\n 3)\n", "f(\n    a  # why\n        = 1,\n    bcd = 2,\n    e =  # why\n        3,\n)\n");
+}
+
+test "a value that no longer fits behind its spaces breaks" {
+    const long = "a" ** 38;
+    try expect_format("f(b = g(" ++ long ++ ", " ++ long ++ "), long_name = 1,)\n", "f(\n    b         = g(" ++ long ++ ", " ++ long ++ "),\n    long_name = 1,\n)\n");
+    try expect_format("f(b = g(" ++ long ++ ", " ++ long ++ "), very_long_name = 1,)\n", "f(\n    b              = g(\n        " ++ long ++ ",\n        " ++ long ++ ",\n    ),\n    very_long_name = 1,\n)\n");
+}
+
 test "a comment in brackets breaks them" {
     try expect_format("x = [1, # one\n2 # two\n, 3]\n", "x = [\n    1,  # one\n    2,  # two\n    3,\n]\n");
     try expect_format("x = [ # first\n\n  # one\n  1,\n\n\n  # two\n  2\n\n  # last\n\n]\n", "x = [  # first\n\n    # one\n    1,\n\n    # two\n    2,\n\n    # last\n]\n");

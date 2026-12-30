@@ -374,6 +374,17 @@ These are its rules:
   unless the only item starts with it. Brackets that hold only one call or collection share its lines, as
   in `x.append(f(`.
 - `=` has a space on each side, also in calls and in parameters. A string has double quotes, unless it holds one.
+- When each item has a line of its own, the values of a call and of a dict start in one column, as in this example. A
+  blank line between two items starts a new column. The parameters of a `def` stay as they are, because they have types.
+
+  ```python
+  machine(
+      name  = "web",
+      zone  = "a",
+      ports = [80, 443],
+  )
+  ```
+
 - A blank line stands before and after each function outside a block, and the comments directly above the function stay
   with it. Between other statements, and between the items of brackets that break, one blank line stays where you put
   one or more. A blank line at the start of a block, or before `elif` or `else`, goes away.

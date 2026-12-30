@@ -273,14 +273,100 @@ fn write_clauses(formatter: *Formatter, content: Range) Error!void {
 fn write_items(formatter: *Formatter, content: Range, ends_with_comma: bool) Error!void {
     const tokens = formatter.tokens;
     var first = content.first;
+    var group: Group = .{ .end = first };
     while (first < content.end) {
-        var end = first;
-        while (end < content.end and tokens[end].role != .separator) end = after(tokens, end);
+        if (first == group.end) group = .find(formatter, content, first);
+        const end = item_end(tokens, first, content.end);
         formatter.line_break = .{ .indent = content.indent, .keeps_blank_line = first != content.first };
-        try write_item(formatter, .{ .first = first, .end = end, .tail = 1, .indent = content.indent }, content.indent + indent_columns);
+        const operator_indent = content.indent + indent_columns;
+        var item: Range = .{ .first = first, .end = end, .tail = 1, .indent = content.indent };
+        if (Label.find(tokens, content, first, end)) |label| {
+            try write_label(formatter, first, label, group.label_columns);
+            item.first = label.value;
+        }
+        try write_item(formatter, item, operator_indent);
         if (end < content.end) {
             try formatter.write_token(end);
         } else if (ends_with_comma) try formatter.write(",");
         first = end + 1;
     }
+}
+
+/// The index after the item, which is that of its comma or of the closing bracket.
+fn item_end(tokens: []const Token, first: usize, end: usize) usize {
+    var index = first;
+    while (index < end and tokens[index].role != .separator) index = after(tokens, index);
+    return index;
+}
+
+/// The name of an argument with its `=`, or the key of a dict with its colon.
+const Label = struct {
+    /// The index of the `=` or the colon.
+    sign: usize,
+    /// The index of the first token of the value.
+    value: usize,
+    /// The columns of the name or the key.
+    columns: usize,
+
+    /// Null for an item without a label, for a parameter of a `def`, and for a label that does not fit on one line.
+    fn find(tokens: []const Token, content: Range, first: usize, end: usize) ?Label {
+        const opener = content.first - 1;
+        const sign = switch (tokens[opener].kind) {
+            .left_parenthesis => if (is_function(tokens, opener)) return null else first + 1,
+            .left_brace => find_colon(tokens, first, end) orelse return null,
+            else => return null,
+        };
+        if (sign >= end or tokens[sign].kind != .equal and tokens[sign].kind != .colon) return null;
+        // A comment or a string of several lines needs line ends inside the label, or before the value.
+        if (tokens[sign + 1].breaks_before != tokens[first].breaks_before) return null;
+        const columns = columns_between(tokens, first, sign);
+        if (content.indent + columns > limits.line_columns_max) return null;
+        return .{ .sign = sign, .value = sign + 1, .columns = columns };
+    }
+
+    fn find_colon(tokens: []const Token, first: usize, end: usize) ?usize {
+        var index = first;
+        while (index < end) : (index = after(tokens, index)) {
+            // Its colon is not that of the dict.
+            if (tokens[index].kind == .keyword_lambda) return null;
+            if (tokens[index].kind == .colon) return index;
+        }
+        return null;
+    }
+};
+
+/// Whether the brackets hold the parameters of a `def`.
+fn is_function(tokens: []const Token, opener: usize) bool {
+    return opener >= 2 and tokens[opener - 2].kind == .keyword_def;
+}
+
+/// Items without a blank line between them. Their values start in one column.
+const Group = struct {
+    /// The index of the first token after the group.
+    end: usize,
+    /// The columns of the longest label.
+    label_columns: usize = 0,
+
+    fn find(formatter: *const Formatter, content: Range, start: usize) Group {
+        const tokens = formatter.tokens;
+        var group: Group = .{ .end = start };
+        while (group.end < content.end) {
+            const first = group.end;
+            if (first != start and formatter.has_blank_line_before(first)) break;
+            const end = item_end(tokens, first, content.end);
+            if (Label.find(tokens, content, first, end)) |label| group.label_columns = @max(group.label_columns, label.columns);
+            group.end = end + 1;
+        }
+        return group;
+    }
+};
+
+/// Writes the name or the key, and the spaces that put the value in the column of its group.
+fn write_label(formatter: *Formatter, first: usize, label: Label, columns: usize) Error!void {
+    const padding = columns - label.columns;
+    try formatter.write_tokens(first, label.sign);
+    // `name   = value`, and `"key":   value`.
+    if (formatter.tokens[label.sign].kind == .equal) try formatter.write_spaces(padding);
+    try formatter.write_token(label.sign);
+    if (formatter.tokens[label.sign].kind == .colon) try formatter.write_spaces(padding);
 }
