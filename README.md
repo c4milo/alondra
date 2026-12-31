@@ -243,7 +243,8 @@ these is one step:
 - a call
 - a call in the result of `capture_trace`
 - an iteration of a loop
-- an element that an operation reads
+- an element that an operation reads. A sort of more than 12 elements reads each one several times, and `struct` sorts
+  its fields by name
 - 64 bytes of text that an operation reads
 - eight places of the hash table of a dict or a set that a lookup or an insertion passes, after the first 128. Only keys
   that were chosen to have near hashes pass so many
