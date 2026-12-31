@@ -34,7 +34,7 @@ const Source = struct {
 
     fn find(source: *Source, name: []const u8) Error!Value {
         const dict = source.operand.as(object.Dict) orelse return source.evaluator.fail("format requires a mapping", .{});
-        const position = dict.table.find_text(keys.hash_text(name), name) orelse
+        const position = try keys.find_text(source.evaluator, &dict.table, keys.hash_text(name), name) orelse
             return source.evaluator.fail("key not found: {s}", .{name});
         source.next += 1;
         return dict.table.entries[position].value;

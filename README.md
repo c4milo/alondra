@@ -185,6 +185,8 @@ these is one step:
 - an iteration of a loop
 - an element that an operation reads
 - 64 bytes of text that an operation reads
+- eight places of the hash table of a dict or a set that a lookup or an insertion passes, after the first 128. Only keys
+  that were chosen to have near hashes pass so many
 - eight instructions that a search of [`regex`](#the-module-regex) can try
 - an expression that the type checker reads
 
@@ -193,7 +195,8 @@ Each byte of a pattern of `regex` takes 160 steps when the pattern compiles.
 The default is 100 million. Most runs that use all of these steps take between one and ten seconds. A file with 3,000
 declarations takes about 70,000 steps. Null turns the limit off.
 
-The same file always stops at the same step, on every computer. To stop a run after some time, call `evaluator.cancel`
+The same file always stops at the same step, on every computer. One case is different: a `Native` of the host as a key
+of a dict with keys that were chosen to have near hashes. To stop a run after some time, call `evaluator.cancel`
 from another thread or from a signal handler:
 
 - The run fails with the message `the run was cancelled`, and `evaluator.failure.kind` is `.cancelled`.

@@ -90,9 +90,10 @@ pub const Options = struct {
     heap_bytes: usize = 268_435_456,
     /// The steps that all the files and calls can take together until `reset`, or null for no limit. A step is a call
     /// of a function, a call in the result of `capture_trace`, an iteration of a loop, an element or 64 bytes of text
-    /// that an operation reads, eight instructions that a search of `regex` can try, or an expression that the type
-    /// checker reads. The checker reads the body of a loop more than once. A sort reads its elements several times. Each
-    /// byte of a pattern of `regex` takes 160 steps when the pattern compiles.
+    /// that an operation reads, eight instructions that a search of `regex` can try, eight places of a hash table that a
+    /// lookup or an insertion passes after the first 128, or an expression that the type checker reads. The checker reads
+    /// the body of a loop more than once. A sort reads its elements several times. Each byte of a pattern of `regex`
+    /// takes 160 steps when the pattern compiles.
     ///
     /// A file with 3,000 declarations of a resource takes about 70,000 steps, and most runs of 100 million take between
     /// one and ten seconds.
@@ -257,26 +258,28 @@ pub const Evaluator = struct {
 
     /// The one string object with this text, which it makes the first time.
     pub fn intern(evaluator: *Evaluator, text: []const u8) Heap.Error!*String {
-        return evaluator.intern_hashed(text, keys.hash_text(text));
-    }
-
-    pub fn intern_hashed(evaluator: *Evaluator, text: []const u8, hash: u32) Heap.Error!*String {
-        if (evaluator.interned.find_text(hash, text)) |position| return evaluator.interned.entries[position].key.cast(String);
+        const hash = keys.hash_text(text);
+        const found = evaluator.interned.find_text_counted(hash, text);
+        keys.deduct_places(evaluator, found.places);
+        if (found.position) |position| return evaluator.interned.entries[position].key.cast(String);
         const string = try evaluator.heap.new_string(text);
         string.hash = hash;
-        try evaluator.interned.append(&evaluator.heap, hash, .from_object(string), .none);
+        keys.deduct_places(evaluator, try evaluator.interned.append(&evaluator.heap, hash, .from_object(string), .none));
         return string;
     }
 
-    /// Finishes the builder, and returns the one object with its text.
-    pub fn intern_built(evaluator: *Evaluator, builder: *text_builder.TextBuilder) Heap.Error!*String {
+    /// As `intern`, for a loop that takes no other steps, such as the parser. It fails as soon as the steps end.
+    pub fn intern_hashed(evaluator: *Evaluator, text: []const u8, hash: u32) Error!*String {
+        if (try keys.find_text(evaluator, &evaluator.interned, hash, text)) |position| return evaluator.interned.entries[position].key.cast(String);
+        return keys.append_string(evaluator, &evaluator.interned, hash, try evaluator.heap.new_string(text));
+    }
+
+    /// Finishes the builder, and returns the one object with its text. It fails as `intern_hashed` does.
+    pub fn intern_built(evaluator: *Evaluator, builder: *text_builder.TextBuilder) Error!*String {
         const text = builder.written();
         const hash = keys.hash_text(text);
-        if (evaluator.interned.find_text(hash, text)) |position| return evaluator.interned.entries[position].key.cast(String);
-        const string = try builder.finish();
-        string.hash = hash;
-        try evaluator.interned.append(&evaluator.heap, hash, .from_object(string), .none);
-        return string;
+        if (try keys.find_text(evaluator, &evaluator.interned, hash, text)) |position| return evaluator.interned.entries[position].key.cast(String);
+        return keys.append_string(evaluator, &evaluator.interned, hash, try builder.finish());
     }
 
     // Failures.

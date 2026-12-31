@@ -165,7 +165,7 @@ fn spread_options(evaluator: *Evaluator, given: *Given, options: Value) Error!vo
     const dict = options.as(object.Dict) orelse return evaluator.fail("argument after ** must be a mapping, not {s}", .{options.type_name()});
     for (given.names) |name| {
         const text = name.cast(object.String).text();
-        if (dict.table.find_text(keys.hash_string(name.cast(object.String)), text) != null) return evaluator.fail("multiple values for parameter \"{s}\"", .{text});
+        if (try keys.find_text(evaluator, &dict.table, keys.hash_string(name.cast(object.String)), text) != null) return evaluator.fail("multiple values for parameter \"{s}\"", .{text});
     }
     const start = evaluator.stack_top;
     const count = given.names.len + dict.table.count;
@@ -225,9 +225,11 @@ fn bind_named(evaluator: *Evaluator, code: *const Code, given: Given, base: [*]V
         }
         const dict = options orelse return refuse_name(evaluator, code, given, name);
         const hash = keys.hash_string(name);
-        if (dict.table.find_text(hash, name.text()) != null) return evaluator.fail("function {s} got multiple values for parameter \"{s}\"", .{ code.name.text(), name.text() });
-        try dict.table.append(&evaluator.heap, hash, name_value, argument);
+        if (try keys.find_text(evaluator, &dict.table, hash, name.text()) != null) return evaluator.fail("function {s} got multiple values for parameter \"{s}\"", .{ code.name.text(), name.text() });
+        try keys.append(evaluator, &dict.table, hash, name_value, argument);
     }
+    // The names can take the steps that `can_enter` saw, and `enter` needs one.
+    if (evaluator.must_stop()) return evaluator.fail_steps();
 }
 
 fn refuse_name(evaluator: *Evaluator, code: *const Code, given: Given, name: *const object.String) Error {

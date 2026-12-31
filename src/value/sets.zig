@@ -34,7 +34,7 @@ pub fn add_all(evaluator: *Evaluator, set: *Set, iterable: Value, what: []const 
 pub fn copy(evaluator: *Evaluator, set: *const Set, capacity: usize) Error!*Set {
     const result = try create(evaluator, set.table.count + capacity);
     for (set.table.all()) |*entry| {
-        if (entry.key != .unbound) try result.table.append(&evaluator.heap, entry.hash, entry.key, .none);
+        if (entry.key != .unbound) try keys.append(evaluator, &result.table, entry.hash, entry.key, .none);
     }
     return result;
 }
@@ -70,7 +70,7 @@ fn add_selected(evaluator: *Evaluator, result: *Set, source: *const Set, other: 
     for (source.table.all()) |*entry| {
         if (entry.key == .unbound) continue;
         const is_found = try keys.find(evaluator, &other.table, entry.hash, entry.key) != null;
-        if (is_found == is_wanted_in_other) try result.table.append(&evaluator.heap, entry.hash, entry.key, .none);
+        if (is_found == is_wanted_in_other) try keys.append(evaluator, &result.table, entry.hash, entry.key, .none);
     }
 }
 

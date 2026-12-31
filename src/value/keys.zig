@@ -1,7 +1,9 @@
 //! The operations on the keys of a dict or a set: to hash, find and add them.
 //!
 //! Equal keys have equal hashes, even an integer and a float, such as `1` and `1.0`. The hash has no random
-//! seed. The hash of a function is its address, but a file cannot see it: a table keeps the order of insertion.
+//! seed, so a file can choose keys that all start at one place of a table. A lookup or an insertion that passes many
+//! places therefore counts steps. These must not differ between two runs, so no hash comes from an address. The one
+//! exception is a `Native`, which is only a pointer of the host.
 const std = @import("std");
 const comparison = @import("comparison.zig");
 const evaluator_module = @import("../run/evaluator.zig");
@@ -21,8 +23,13 @@ pub const hash_multiplier: u64 = 0x9e3779b97f4a7c15;
 
 inline fn mix(word: u64) u32 {
     const product = @as(u128, word) * hash_multiplier;
-    return @truncate(@as(u64, @truncate(product)) ^ @as(u64, @truncate(product >> 64)));
+    const folded = @as(u64, @truncate(product)) ^ @as(u64, @truncate(product >> 64));
+    // After one multiplication, the integers from 0 to 500,000 leave runs of 700 full places in a table.
+    return @truncate((folded *% hash_multiplier) >> 32);
 }
+
+/// The places of a table that count as one step. They have the 64 bytes of text that count as one.
+const step_places = 8;
 
 pub fn hash_text(text: []const u8) u32 {
     const hashed: u32 = @truncate(std.hash.Wyhash.hash(0, text));
@@ -58,7 +65,10 @@ fn hash_other(evaluator: *Evaluator, key: Value, depth: usize) Error!u32 {
         .integer => mix(@bitCast(integer.to_f64_nearest(key))),
         .float => hash_float(key.cast(object.Float).number),
         .tuple => hash_tuple(evaluator, key.cast(object.Tuple), depth),
-        .function, .builtin, .bound_method => mix(key.bits()),
+        // The same file puts the same object at the same distance from the start of the heap.
+        .function, .bound_method => mix(key.bits() -% @intFromPtr(evaluator.heap.memory.ptr)),
+        // The program can hold this object outside the heap.
+        .builtin => hash_text(key.cast(object.Builtin).name()),
         .native => mix(@intFromPtr(key.cast(object.Native).pointer)),
         .handle => mix(key.cast(object.Handle).index),
         .range => hash_range(key.cast(object.Range)),
@@ -112,14 +122,62 @@ fn hash_structure(evaluator: *Evaluator, structure: *object.Structure, depth: us
 
 /// The position of `key` in the table, or null.
 pub inline fn find(evaluator: *Evaluator, table: *const Table, hashed: u32, key: Value) Error!?u32 {
-    var cursor = table.first(hashed);
-    while (table.next(hashed, &cursor)) |position| {
-        const other = table.entries[position].key;
-        if (other == key) return position;
-        if (key.is_small() and other.is_small()) continue;
-        if (other != .unbound and try comparison.is_equal(evaluator, other, key)) return position;
+    switch (table.find_near(hashed)) {
+        .absent => return null,
+        .entry => |position| {
+            const other = table.entries[position].key;
+            if (other == key) return position;
+            const can_equal = other != .unbound and !(key.is_small() and other.is_small());
+            if (can_equal and try comparison.is_equal(evaluator, other, key)) return position;
+        },
+        .far => {},
     }
-    return null;
+    return find_far(evaluator, table, hashed, key);
+}
+
+/// As `find`, for a lookup that passes many places or several keys with the same hash. It counts them as steps.
+fn find_far(evaluator: *Evaluator, table: *const Table, hashed: u32, key: Value) Error!?u32 {
+    @branchHint(.cold);
+    var cursor = table.first(hashed);
+    var compared: usize = 0;
+    const found = while (table.next(hashed, &cursor)) |position| {
+        const other = table.entries[position].key;
+        if (other == key) break position;
+        if (key.is_small() and other.is_small()) continue;
+        compared += table_module.comparison_places;
+        if (other != .unbound and try comparison.is_equal(evaluator, other, key)) break position;
+    } else null;
+    try spend_places(evaluator, table.count_passed(hashed, cursor, compared));
+    return found;
+}
+
+/// The position of the string with this text, or null. A key that is not a string never equals it.
+pub fn find_text(evaluator: *Evaluator, table: *const Table, hashed: u32, text: []const u8) Error!?u32 {
+    const found = table.find_text_counted(hashed, text);
+    try spend_places(evaluator, found.places);
+    return found.position;
+}
+
+/// Counts the places that an operation passed after the uncounted ones.
+inline fn spend_places(evaluator: *Evaluator, places: usize) Error!void {
+    if (places >= step_places) try evaluator.spend(places / step_places);
+}
+
+/// As `spend_places`, for a function that cannot fail for the steps. A run without steps fails at its next one.
+pub fn deduct_places(evaluator: *Evaluator, places: usize) void {
+    evaluator.steps_left -|= places / step_places;
+}
+
+/// Adds a key that the table does not hold.
+pub inline fn append(evaluator: *Evaluator, table: *Table, hashed: u32, key: Value, value: Value) Error!void {
+    try spend_places(evaluator, try table.append(&evaluator.heap, hashed, key, value));
+}
+
+/// Adds a new string, whose hash is `hashed`, and returns it.
+pub fn append_string(evaluator: *Evaluator, table: *Table, hashed: u32, string: *object.String) Error!*object.String {
+    string.hash = hashed;
+    try append(evaluator, table, hashed, .from_object(string), .none);
+    return string;
 }
 
 /// The value of `key`, or null.
@@ -139,7 +197,7 @@ pub fn put_hashed(evaluator: *Evaluator, table: *Table, hashed: u32, key: Value,
         table.entries[position].value = value;
         return;
     }
-    try table.append(&evaluator.heap, hashed, key, value);
+    try append(evaluator, table, hashed, key, value);
 }
 
 /// Puts every entry of another table. The other table can be this one, which then does not change.
@@ -154,6 +212,21 @@ pub fn put_all(evaluator: *Evaluator, table: *Table, other: *const Table) Error!
 pub fn add(evaluator: *Evaluator, table: *Table, key: Value) Error!bool {
     const hashed = try hash(evaluator, key);
     if (try find(evaluator, table, hashed, key) != null) return false;
-    try table.append(&evaluator.heap, hashed, key, .none);
+    try append(evaluator, table, hashed, key, .none);
     return true;
+}
+
+test "the hash of a function does not depend on its address" {
+    var hashes: [2][2]u32 = undefined;
+    var evaluators: [2]Evaluator = undefined;
+    for (&evaluators, &hashes) |*evaluator, *pair| {
+        try evaluator.init(std.testing.allocator, .{ .heap_bytes = 1 << 20 });
+        const module = try evaluator.evaluate("test.star", "def f(): pass\ng = [].append\n");
+        pair.* = .{ try hash(evaluator, module.get("f").?), try hash(evaluator, module.get("g").?) };
+    }
+    defer for (&evaluators) |*evaluator| evaluator.deinit(std.testing.allocator);
+    try std.testing.expect(evaluators[0].heap.memory.ptr != evaluators[1].heap.memory.ptr);
+    try std.testing.expectEqual(hashes[0], hashes[1]);
+    const builtin: object.Builtin = .init("len", undefined);
+    try std.testing.expectEqual(hash_text("len"), try hash(&evaluators[0], .from_object(&builtin)));
 }

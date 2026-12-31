@@ -27,11 +27,11 @@ pub const Cache = struct {
             return evaluator.fail("{s}: the pattern has {d} bytes, and the limit is {d}", .{ function, text.len, limits.regex_pattern_bytes_max });
         }
         const hash = keys.hash_string(text);
-        if (cache.table.find_text(hash, text.text())) |position| {
+        if (try keys.find_text(evaluator, &cache.table, hash, text.text())) |position| {
             return @ptrFromInt(cache.table.entries[position].value.bits());
         }
         const pattern = try compile(evaluator, function, text);
-        try cache.table.append(&evaluator.heap, hash, .from_object(text), .from_object(pattern));
+        try keys.append(evaluator, &cache.table, hash, .from_object(text), .from_object(pattern));
         return pattern;
     }
 };
