@@ -7,6 +7,7 @@ const limits = @import("../limits.zig");
 const object = @import("object.zig");
 const search = @import("search.zig");
 const table_module = @import("table.zig");
+const table_scan = @import("table_scan.zig");
 const value_module = @import("value.zig");
 
 const Error = evaluator_module.Error;
@@ -106,7 +107,7 @@ fn is_slice_equal(evaluator: *Evaluator, left: []const Value, right: []const Val
 
 fn is_dict_equal(evaluator: *Evaluator, left: *const Table, right: *const Table, depth: usize) Error!bool {
     if (left.count != right.count) return false;
-    try evaluator.spend(left.count);
+    try table_scan.spend_entries(evaluator, left);
     for (left.all(), 0..) |*entry, i| {
         if (entry.key == .unbound) continue;
         const position = try find_near(evaluator, right, entry, i) orelse return false;
@@ -117,7 +118,7 @@ fn is_dict_equal(evaluator: *Evaluator, left: *const Table, right: *const Table,
 
 fn is_set_equal(evaluator: *Evaluator, left: *const Table, right: *const Table) Error!bool {
     if (left.count != right.count) return false;
-    try evaluator.spend(left.count);
+    try table_scan.spend_entries(evaluator, left);
     for (left.all(), 0..) |*entry, i| {
         if (entry.key == .unbound) continue;
         if (try find_near(evaluator, right, entry, i) == null) return false;

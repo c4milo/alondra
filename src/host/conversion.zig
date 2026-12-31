@@ -12,6 +12,7 @@ const list_module = @import("../value/list.zig");
 const object = @import("../value/object.zig");
 const reflection = @import("reflection.zig");
 const structures = @import("../builtin/structures.zig");
+const table_scan = @import("../value/table_scan.zig");
 const value_type = @import("../check/value_type.zig");
 const value_module = @import("../value/value.zig");
 
@@ -91,6 +92,7 @@ fn read_float(comptime Host: type, evaluator: *Evaluator, value: Value, path: *c
 
 fn read_list(comptime Item: type, evaluator: *Evaluator, value: Value, path: *const Path) Error![]const Item {
     const list = value.as(object.List) orelse return refuse([]const Item, evaluator, value, path);
+    try evaluator.spend(list.len);
     const items = try evaluator.heap.allocate_array(Item, list.len);
     for (items, list.slice(), 0..) |*item, element, index| {
         item.* = try read(Item, evaluator, element, &path.then(.{ .index = index }));
@@ -122,6 +124,7 @@ fn read_handle(comptime Host: type, evaluator: *Evaluator, value: Value, path: *
 
 fn read_dict(comptime Host: type, evaluator: *Evaluator, value: Value, path: *const Path) Error!Host {
     const dict = value.as(object.Dict) orelse return refuse(Host, evaluator, value, path);
+    try table_scan.spend_entries(evaluator, &dict.table);
     const entries = try evaluator.heap.allocate_array(Host.Entry, dict.table.count);
     var next: usize = 0;
     for (dict.table.all()) |entry| {

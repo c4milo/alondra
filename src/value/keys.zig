@@ -11,6 +11,7 @@ const integer = @import("integer.zig");
 const limits = @import("../limits.zig");
 const object = @import("object.zig");
 const table_module = @import("table.zig");
+const table_scan = @import("table_scan.zig");
 const value_module = @import("value.zig");
 
 const Error = evaluator_module.Error;
@@ -202,7 +203,7 @@ pub fn put_hashed(evaluator: *Evaluator, table: *Table, hashed: u32, key: Value,
 
 /// Puts every entry of another table. The other table can be this one, which then does not change.
 pub fn put_all(evaluator: *Evaluator, table: *Table, other: *const Table) Error!void {
-    try evaluator.spend(other.count);
+    try table_scan.spend_entries(evaluator, other);
     for (other.all()) |entry| {
         if (entry.key != .unbound) try put_hashed(evaluator, table, entry.hash, entry.key, entry.value);
     }

@@ -8,6 +8,7 @@ const letters = @import("letters.zig");
 const limits = @import("../limits.zig");
 const object = @import("object.zig");
 const table_module = @import("table.zig");
+const table_scan = @import("table_scan.zig");
 const text_builder = @import("text_builder.zig");
 const value_module = @import("value.zig");
 
@@ -165,6 +166,7 @@ fn write_items(evaluator: *Evaluator, builder: *TextBuilder, items: []const Valu
 }
 
 fn write_entries(evaluator: *Evaluator, builder: *TextBuilder, table: *const table_module.Table, has_values: bool, here: *const Outer) Error!void {
+    try table_scan.spend_removed(evaluator, table.len - table.count);
     var is_first = true;
     for (table.all()) |*entry| {
         if (entry.key == .unbound) continue;
