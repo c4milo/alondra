@@ -83,10 +83,11 @@ fn read_choice(comptime Host: type, evaluator: *Evaluator, value: Value, path: *
     const string = value.as(object.String) orelse return refuse(Host, evaluator, value, path);
     const text = string.text();
     if (std.meta.stringToEnum(Host, text)) |known| return known;
-    if (evaluator_module.nearest(text, std.meta.fieldNames(Host))) |near| {
-        return evaluator.fail("{f}: for parameter {f}: \"{s}\" is not a {s} (did you mean \"{f}\"?)", .{ message.function(path.function), message.parameter(path), text, reflection.name_of(Host), message.suggestion(near) });
+    const choice = comptime reflection.type_of(Host, .to_host).choice;
+    if (evaluator_module.nearest(text, choice.texts)) |near| {
+        return evaluator.fail("{f}: for parameter {f}: \"{s}\" is not a {s} (did you mean \"{f}\"?)", .{ message.function(path.function), message.parameter(path), text, choice.name, message.suggestion(near) });
     }
-    return evaluator.fail("{f}: for parameter {f}: \"{s}\" is not a {s}", .{ message.function(path.function), message.parameter(path), text, reflection.name_of(Host) });
+    return evaluator.fail("{f}: for parameter {f}: \"{s}\" is not a {s}, want {f}", .{ message.function(path.function), message.parameter(path), text, choice.name, choice.alternatives() });
 }
 
 fn read_struct(comptime Host: type, evaluator: *Evaluator, value: Value, path: *const Path) Error!Host {

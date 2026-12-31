@@ -65,18 +65,22 @@ fn check_expression(checker: *Checker, expression: *const Expression, wanted: ?T
 /// A string literal where one of a few texts can be wanted.
 fn check_text(checker: *Checker, literal: Place, text: []const u8, wanted: Type) Error!Type {
     var choice: ?*const type_module.Choice = null;
+    var choices_count: usize = 0;
     for (wanted.members()) |member| {
         if (member == .string or member == .any) return .string;
         if (member != .choice) continue;
         if (member.choice.has(text)) return member;
         choice = member.choice;
+        choices_count += 1;
     }
     const known = choice orelse return .string;
     const near = if (checker.keeps_message()) evaluator_module.nearest(text, known.texts) else null;
     var place = literal;
     place.call = checker.call;
     if (near) |found| return checker.fail(place, "\"{s}\" is not a {s} (did you mean \"{f}\"?)", .{ text, known.name, message.suggestion(found) });
-    return checker.fail(place, "\"{s}\" is not a {s}", .{ text, known.name });
+    // With two enums, the error names only the last one, so it does not list its texts.
+    if (choices_count > 1) return checker.fail(place, "\"{s}\" is not a {s}", .{ text, known.name });
+    return checker.fail(place, "\"{s}\" is not a {s}, want {f}", .{ text, known.name, known.alternatives() });
 }
 
 // Displays.

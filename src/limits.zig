@@ -56,6 +56,8 @@ pub const regex_work_max: usize = 1 << 16;
 
 /// The bytes of the message of a failure. A longer one is cut.
 pub const message_bytes_max: usize = 1024;
+/// The texts of an enum that a failure lists. It counts the others.
+pub const choice_texts_max: usize = 10;
 /// The type errors that a failure lists. It counts the others.
 pub const type_errors_max: usize = 64;
 /// The calls that a failure lists.

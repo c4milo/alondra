@@ -245,6 +245,12 @@ const cases = [_]Case{
         .called = "job: for parameter setting: \"htps\" is not a Scheme (did you mean \"https\"?)",
     },
     .{
+        .source = "job(setting = \"ftp\")\n",
+        .checked = "\"ftp\" is not a Scheme, want \"http\" or \"https\"",
+        .place = "\"ftp\"",
+        .called = "job: for parameter setting: \"ftp\" is not a Scheme, want \"http\" or \"https\"",
+    },
+    .{
         .source = "job(setting = 1.5)\n",
         .checked = "job: for parameter setting: got float, want bool | int | Scheme",
         .place = "1.5",

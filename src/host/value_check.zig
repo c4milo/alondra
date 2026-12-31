@@ -139,5 +139,5 @@ fn refuse_choice(evaluator: *Evaluator, text: []const u8, choice: *const type_mo
     if (evaluator_module.nearest(text, choice.texts)) |near| {
         return failing.add_type_error(evaluator, .at(position), "{f}: for parameter {f}: \"{s}\" is not a {s} (did you mean \"{f}\"?)", .{ message.function(path.function), message.parameter(path), text, choice.name, message.suggestion(near) });
     }
-    try failing.add_type_error(evaluator, .at(position), "{f}: for parameter {f}: \"{s}\" is not a {s}", .{ message.function(path.function), message.parameter(path), text, choice.name });
+    try failing.add_type_error(evaluator, .at(position), "{f}: for parameter {f}: \"{s}\" is not a {s}, want {f}", .{ message.function(path.function), message.parameter(path), text, choice.name, choice.alternatives() });
 }
