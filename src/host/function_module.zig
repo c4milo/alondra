@@ -18,13 +18,14 @@ const Value = @import("../value/value.zig").Value;
 /// file uses.
 pub fn create_module(evaluator: *Evaluator, comptime name: []const u8, context: anytype, comptime members: anytype) Error!Value {
     @setEvalBranchQuota(module_branches_max);
-    const fields = @typeInfo(@TypeOf(members)).@"struct".fields;
-    var names: [fields.len]Value = undefined;
-    var values: [fields.len]Value = undefined;
-    inline for (fields, &names, &values) |field, *field_name, *value| {
-        const member = @field(members, field.name);
-        const full_name = name ++ "." ++ field.name;
-        field_name.* = .from_object(try evaluator.intern(field.name));
+    // The Debug backend of Zig 0.16 for x86-64 crashes on a variable with the fields themselves.
+    const field_names = comptime std.meta.fieldNames(@TypeOf(members));
+    var names: [field_names.len]Value = undefined;
+    var values: [field_names.len]Value = undefined;
+    inline for (field_names, &names, &values) |field_name, *kept_name, *value| {
+        const member = @field(members, field_name);
+        const full_name = name ++ "." ++ field_name;
+        kept_name.* = .from_object(try evaluator.intern(field_name));
         value.* = if (comptime is_function(full_name, member))
             try definition.create_function(evaluator, full_name, context, member)
         else
