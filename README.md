@@ -187,6 +187,9 @@ these is one step:
 - 64 bytes of text that an operation reads
 - eight places of the hash table of a dict or a set that a lookup or an insertion passes, after the first 128. Only keys
   that were chosen to have near hashes pass so many
+- eight removed entries of a dict or a set that an operation passes. A removed entry can stay in
+  memory until the dict or the set grows or is empty
+- a conversion that the `%` operator of a string does, such as `%s`
 - eight instructions that a search of [`regex`](#the-module-regex) can try
 - an expression that the type checker reads
 

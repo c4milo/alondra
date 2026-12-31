@@ -10,6 +10,7 @@ const iteration = @import("../value/iteration.zig");
 const keys = @import("../value/keys.zig");
 const limits = @import("../limits.zig");
 const object = @import("../value/object.zig");
+const table_scan = @import("../value/table_scan.zig");
 const value_module = @import("../value/value.zig");
 
 const Arguments = arguments_module.Arguments;
@@ -167,6 +168,7 @@ fn spread_options(evaluator: *Evaluator, given: *Given, options: Value) Error!vo
         const text = name.cast(object.String).text();
         if (try keys.find_text(evaluator, &dict.table, keys.hash_string(name.cast(object.String)), text) != null) return evaluator.fail("multiple values for parameter \"{s}\"", .{text});
     }
+    try table_scan.spend_entries(evaluator, &dict.table);
     const start = evaluator.stack_top;
     const count = given.names.len + dict.table.count;
     for (given.names) |name| try push(evaluator, name);

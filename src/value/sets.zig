@@ -4,6 +4,7 @@ const evaluator_module = @import("../run/evaluator.zig");
 const iteration = @import("iteration.zig");
 const keys = @import("keys.zig");
 const object = @import("object.zig");
+const table_scan = @import("table_scan.zig");
 const value_module = @import("value.zig");
 
 const Error = evaluator_module.Error;
@@ -32,6 +33,7 @@ pub fn add_all(evaluator: *Evaluator, set: *Set, iterable: Value, what: []const 
 }
 
 pub fn copy(evaluator: *Evaluator, set: *const Set, capacity: usize) Error!*Set {
+    try table_scan.spend_entries(evaluator, &set.table);
     const result = try create(evaluator, set.table.count + capacity);
     for (set.table.all()) |*entry| {
         if (entry.key != .unbound) try keys.append(evaluator, &result.table, entry.hash, entry.key, .none);
@@ -67,6 +69,7 @@ fn select(evaluator: *Evaluator, left: *const Set, right: *const Set, is_wanted_
 }
 
 fn add_selected(evaluator: *Evaluator, result: *Set, source: *const Set, other: *const Set, is_wanted_in_other: bool) Error!void {
+    try table_scan.spend_entries(evaluator, &source.table);
     for (source.table.all()) |*entry| {
         if (entry.key == .unbound) continue;
         const is_found = try keys.find(evaluator, &other.table, entry.hash, entry.key) != null;
@@ -77,6 +80,7 @@ fn add_selected(evaluator: *Evaluator, result: *Set, source: *const Set, other: 
 /// Whether every element of `left` is in `right`.
 pub fn is_subset(evaluator: *Evaluator, left: *const Set, right: *const Set) Error!bool {
     if (left.table.count > right.table.count) return false;
+    try table_scan.spend_entries(evaluator, &left.table);
     for (left.table.all()) |*entry| {
         if (entry.key == .unbound) continue;
         if (try keys.find(evaluator, &right.table, entry.hash, entry.key) == null) return false;

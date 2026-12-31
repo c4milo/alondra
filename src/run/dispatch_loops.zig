@@ -71,7 +71,7 @@ fn is_small_integer(number: i64) bool {
 
 fn next_other(ip: [*]const Instruction, registers: [*]Value, constants: [*]const Value, evaluator: *Evaluator) Status {
     var position = registers[ip[0].a + 1].bits();
-    const element = iteration.next(&evaluator.heap, registers[ip[0].a], &position) catch |err| return dispatch.fail(err, ip, registers, evaluator);
+    const element = iteration.next(evaluator, registers[ip[0].a], &position) catch |err| return dispatch.fail(err, ip, registers, evaluator);
     registers[ip[0].a + 1] = @enumFromInt(position);
     const found = element orelse return dispatch.go(ip + 1, registers, constants, evaluator);
     if (!evaluator.take_step()) return dispatch.leave_to(refuse_step, ip, registers, constants, evaluator);

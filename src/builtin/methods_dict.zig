@@ -6,6 +6,7 @@ const keys_module = @import("../value/keys.zig");
 const list_module = @import("../value/list.zig");
 const object = @import("../value/object.zig");
 const subscript = @import("../run/subscript.zig");
+const table_scan = @import("../value/table_scan.zig");
 const value_module = @import("../value/value.zig");
 
 const Arguments = arguments_module.Arguments;
@@ -90,6 +91,7 @@ fn list_entries(evaluator: *Evaluator, arguments: *const Arguments, comptime par
     try arguments.expect(evaluator, 0, 0);
     const heap = &evaluator.heap;
     const table = &receiver(arguments).table;
+    try table_scan.spend_entries(evaluator, table);
     const list = try list_module.create_with_capacity(heap, table.count);
     for (table.all()) |entry| {
         if (entry.key == .unbound) continue;
@@ -123,8 +125,8 @@ fn add_source(evaluator: *Evaluator, dict: *object.Dict, source: Value, name: []
         const count = iteration.count(pair).?;
         if (count != 2) return evaluator.fail("{s}: dictionary update sequence element #{d} has length {d}, want 2", .{ name, index, count });
         var position: u64 = 0;
-        const key = (try iteration.next(&evaluator.heap, pair, &position)).?;
-        const value = (try iteration.next(&evaluator.heap, pair, &position)).?;
+        const key = (try iteration.next(evaluator, pair, &position)).?;
+        const value = (try iteration.next(evaluator, pair, &position)).?;
         try keys_module.put(evaluator, &dict.table, key, value);
     }
 }

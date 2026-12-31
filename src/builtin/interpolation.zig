@@ -63,6 +63,7 @@ fn convert(builder: *TextBuilder, source: *Source, format: []const u8) Error![]c
         try builder.append_byte('%');
         return rest[1..];
     }
+    try evaluator.spend(1);
     const argument = if (rest.len > 0 and rest[0] == '(') named: {
         const end = std.mem.findScalar(u8, rest, ')') orelse return evaluator.fail("incomplete format key", .{});
         defer rest = rest[end + 1 ..];

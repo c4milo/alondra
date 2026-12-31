@@ -7,11 +7,15 @@ const heap_module = @import("heap.zig");
 const integer = @import("integer.zig");
 const object = @import("object.zig");
 const table_module = @import("table.zig");
+const table_scan = @import("table_scan.zig");
 const value_module = @import("value.zig");
 
 const Error = evaluator_module.Error;
 const Evaluator = evaluator_module.Evaluator;
 const Value = value_module.Value;
+
+/// The removed entries of a table that an iteration passes before it counts them.
+const block_entries = 1024;
 
 /// Whether a loop can go through the value.
 pub fn is_iterable(value: Value) bool {
@@ -39,19 +43,19 @@ inline fn iterators_of(value: Value) ?*u32 {
 
 /// The next element, or null after the last. `position` starts at zero. What it counts depends on the type:
 /// elements, entries of a table, or bytes. `loop_next` in `run/dispatch_loops.zig` steps through a list itself.
-pub inline fn next(heap: *heap_module.Heap, iterable: Value, position: *u64) heap_module.Heap.Error!?Value {
+pub inline fn next(evaluator: *Evaluator, iterable: Value, position: *u64) Error!?Value {
     if (iterable.as(object.List)) |list| return next_of(list.slice(), position);
-    return next_other(heap, iterable, position);
+    return next_other(evaluator, iterable, position);
 }
 
-fn next_other(heap: *heap_module.Heap, iterable: Value, position: *u64) heap_module.Heap.Error!?Value {
+fn next_other(evaluator: *Evaluator, iterable: Value, position: *u64) Error!?Value {
     return switch (iterable.header().kind) {
         .list => next_of(iterable.cast(object.List).slice(), position),
         .tuple => next_of(iterable.cast(object.Tuple).slice(), position),
-        .dict => next_key(&iterable.cast(object.Dict).table, position),
-        .set => next_key(&iterable.cast(object.Set).table, position),
-        .range => next_of_range(heap, iterable.cast(object.Range), position),
-        .string_view => characters.next_of_view(heap, iterable.cast(object.StringView), position),
+        .dict => next_key(evaluator, &iterable.cast(object.Dict).table, position),
+        .set => next_key(evaluator, &iterable.cast(object.Set).table, position),
+        .range => next_of_range(&evaluator.heap, iterable.cast(object.Range), position),
+        .string_view => characters.next_of_view(&evaluator.heap, iterable.cast(object.StringView), position),
         else => unreachable,
     };
 }
@@ -63,11 +67,16 @@ inline fn next_of(items: []const Value, position: *u64) ?Value {
     return items[index];
 }
 
-fn next_key(table: *const table_module.Table, position: *u64) ?Value {
-    for (table.all()[@min(position.*, table.len)..], position.*..) |*entry, index| {
-        if (entry.key == .unbound) continue;
-        position.* = index + 1;
-        return entry.key;
+fn next_key(evaluator: *Evaluator, table: *const table_module.Table, position: *u64) Error!?Value {
+    var at = position.*;
+    while (at < table.len) {
+        const end = @min(at + block_entries, table.len);
+        const start = at;
+        while (at < end and table.entries[at].key == .unbound) at += 1;
+        try table_scan.spend_removed(evaluator, at - start);
+        if (at == end) continue;
+        position.* = at + 1;
+        return table.entries[at].key;
     }
     return null;
 }
@@ -109,7 +118,7 @@ pub const Iterator = struct {
 
     pub inline fn next(iterator: *Iterator) Error!?Value {
         try iterator.evaluator.spend(1);
-        return iteration_next(&iterator.evaluator.heap, iterator.iterable, &iterator.position);
+        return iteration_next(iterator.evaluator, iterator.iterable, &iterator.position);
     }
 
     pub fn end(iterator: *Iterator) void {

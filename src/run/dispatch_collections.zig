@@ -132,5 +132,5 @@ fn unpack_other(evaluator: *Evaluator, value: Value, targets: []Value) Error!voi
         return evaluator.fail("too {s} values to unpack (got {d}, want {d})", .{ which, count, targets.len });
     }
     var position: u64 = 0;
-    for (targets) |*target| target.* = (try iteration.next(&evaluator.heap, value, &position)).?;
+    for (targets) |*target| target.* = (try iteration.next(evaluator, value, &position)).?;
 }

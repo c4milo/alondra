@@ -177,7 +177,7 @@ pub const functions = struct {
         for (0..rows) |_| {
             const row = try evaluator.heap.new_tuple_buffer(columns.len);
             for (row.slice(), columns, positions[0..columns.len]) |*slot, column, *position| {
-                slot.* = (try iteration.next(&evaluator.heap, column, position)).?;
+                slot.* = (try iteration.next(evaluator, column, position)).?;
             }
             try list_module.append(&evaluator.heap, made, .from_object(row));
         }
