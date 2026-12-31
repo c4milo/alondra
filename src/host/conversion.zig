@@ -191,12 +191,26 @@ fn write_dict(evaluator: *Evaluator, host: anytype, depth: usize) Error!Value {
 
 fn write_record(evaluator: *Evaluator, host: anytype, depth: usize) Error!Value {
     const Host = @TypeOf(host);
-    const fields = @typeInfo(Host).@"struct".fields;
-    var names: [fields.len]Value = undefined;
-    var values: [fields.len]Value = undefined;
-    inline for (fields, 0..) |field, i| {
-        names[i] = .from_object(try evaluator.intern(field.name));
-        values[i] = try write_at(evaluator, @field(host, field.name), depth + 1);
+    var values: FieldValues(Host) = undefined;
+    inline for (@typeInfo(Host).@"struct".fields) |field| {
+        @field(values, field.name) = try write_at(evaluator, @field(host, field.name), depth + 1);
+    }
+    return create_record(Host, evaluator, values);
+}
+
+/// One value for each field of a Zig struct.
+pub fn FieldValues(comptime Host: type) type {
+    return std.enums.EnumFieldStruct(std.meta.FieldEnum(Host), Value, null);
+}
+
+/// The struct that stands for a `Host`, from values that already exist. Each one must have the type of its field.
+pub fn create_record(comptime Host: type, evaluator: *Evaluator, fields: FieldValues(Host)) Error!Value {
+    const members = @typeInfo(Host).@"struct".fields;
+    var names: [members.len]Value = undefined;
+    var values: [members.len]Value = undefined;
+    inline for (members, 0..) |member, i| {
+        names[i] = .from_object(try evaluator.intern(member.name));
+        values[i] = @field(fields, member.name);
     }
     const made = try structures.create(&evaluator.heap, &names, &values);
     made.cast(object.Structure).record = &reflection.Record(Host).record;

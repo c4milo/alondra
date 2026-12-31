@@ -83,6 +83,7 @@ functions.
 | --- | --- |
 | Give files a name of your own, such as `struct` or a function in Zig | `evaluator.define` |
 | Give files the functions of `math` | `evaluator.define("math", try alondra.create_math(&evaluator))` |
+| Give files regular expressions | `evaluator.define("regex", try alondra.create_regex(&evaluator))` |
 | Give files a function whose parameters are a Zig struct | `evaluator.define_function`, as [Types](#types) shows |
 | Let files `load` other files | `Options.loader`, which returns the source of a module |
 | Take the output of `print` | `Options.printer` |
@@ -184,7 +185,10 @@ these is one step:
 - an iteration of a loop
 - an element that an operation reads
 - 64 bytes of text that an operation reads
+- eight instructions that a search of [`regex`](#the-module-regex) can try
 - an expression that the type checker reads
+
+Each byte of a pattern of `regex` takes 160 steps when the pattern compiles.
 
 The default is 100 million. Most runs that use all of these steps take between one and ten seconds. A file with 3,000
 declarations takes about 70,000 steps. Null turns the limit off.
@@ -207,6 +211,73 @@ that we measured is under two seconds, for a text of 200 MB. A smaller heap make
 knows their types. A result has the same bits on every CPU and every operating system, because Alondra calculates it
 without the math library of the system. The result is nearly always the float nearest to the exact value. In a
 comparison of 900,000 results, there was no other case.
+
+### The module `regex`
+
+`regex` searches a text for a regular expression:
+
+```python
+address = regex.search(r"^(?P<host>[a-z.]+):(\d+)$", "db.example.com:5432")
+print(address.named["host"], address.groups[2])  # db.example.com 5432
+
+for zone in regex.search_all("[a-z]+-[0-9]", "us-1, eu-2"):
+    print(zone.text, zone.start)  # us-1 0, then eu-2 6
+
+regex.sub(r"(\w+)=(\w+)", r"\2=\1", "a=b")  # "b=a"
+regex.split(r",\s*", "a, b,c")  # ["a", "b", "c"]
+```
+
+| Function | Result |
+| --- | --- |
+| `search(pattern, text)` | The first match, or `None` |
+| `search_all(pattern, text)` | A list of all matches |
+| `sub(pattern, replacement, text)` | The text with each match replaced. In the replacement, `\1`, `\g<1>` and `\g<name>` stand for a group, `\g<0>` for the whole match, and `\\` for one `\` |
+| `split(pattern, text)` | The parts of the text between the matches |
+
+A match is a struct with these fields:
+
+| Field | Holds |
+| --- | --- |
+| `text` | The text of the match |
+| `start`, `end` | The offsets where the match starts and ends, so that `text[m.start:m.end]` is `m.text`. They count bytes, as every index of a string does. `é` has two bytes |
+| `groups` | A list with the text of each group. `groups[0]` is the whole match, and a group that took no part in the match has `None` |
+| `named` | A dict with the groups that have a name |
+
+To test for a match, write `if regex.search(...)`. To test the whole text, put `^(?:` and `)$` around the pattern.
+
+`search`, `sub` and `split` have the names of functions in Python's `re`. These are the main differences:
+
+- There are only these four functions. They take no flags, no `count` and no `maxsplit`.
+- `search_all` takes the place of `finditer` and `findall`, and returns a list of matches. A match has fields in place
+  of methods: write `m.groups[1]` for `m.group(1)`.
+- `start` and `end` count bytes. In Python they count characters.
+- A pattern has the syntax of [RE2](https://github.com/google/re2/wiki/Syntax), Google's library for regular
+  expressions, without `\Q` and `\C`. Two rules are stricter. Outside brackets, a `{`, `}` or `]` that stands for itself
+  needs a `\` before it. Inside brackets, a `[` that stands for itself needs one too.
+- A pattern cannot have a lookahead or a lookbehind, which test the text next to a match, as `(?=a)` and `(?<!a)` do. It
+  cannot have a backreference, which matches the text of an earlier group again, as `\1` does. They can make a search
+  very slow. A pattern with one of these fails.
+- Write flags in the pattern: `(?i)` ignores case, `(?m)` lets `^` and `$` match at each line, and `(?s)` lets `.`
+  match a line feed. Without `(?m)`, `$` matches only at the end of the text. `\z` is the end of the text too, and `\Z`
+  is an error.
+- `\d`, `\s` and `\w` match only ASCII characters, and `\b` finds the edges of words of ASCII characters. `\p{L}` is a
+  letter of any language.
+- In the replacement, an escape such as `\n` in a raw string is an error. Write `"\n"` without the `r` for a line feed.
+- After an empty match, the search goes on at the next character. Python first looks for a longer match at the same
+  place.
+- `split` refuses a pattern with a group, because Python adds the groups to the result. Write `(?:` in place of `(` or
+  `(?P<name>`.
+
+With [types](#types) on, the checker knows the types of the functions and of the fields. To let annotations use the name
+`Match`, call `evaluator.define_type(alondra.RegexMatch)`.
+
+A pattern compiles once, to instructions: the small operations of a search. To find one match, a search tries each
+instruction at most once for each byte that it reads, so its time grows at most with the product of the two.
+`search_all`, `sub` and `split` start a new search after each match, and can read the same bytes again. The
+[steps](#limits-and-cancellation) count the instructions that a search can try, also when it tries fewer.
+
+A pattern can have 4,096 bytes, 99 groups and 32,768 instructions. `x{100}` takes as many instructions as 100 copies of
+`x`, and `\p{L}` takes about 1,250.
 
 ## The language
 

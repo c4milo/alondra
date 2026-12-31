@@ -1,0 +1,122 @@
+//! The compiled patterns of the module `regex`. Each pattern compiles once, and its program stays in the heap.
+const std = @import("std");
+const stdx = @import("stdx");
+const evaluator_module = @import("../run/evaluator.zig");
+const keys = @import("../value/keys.zig");
+const limits = @import("../limits.zig");
+const object = @import("../value/object.zig");
+const table_module = @import("../value/table.zig");
+const value_module = @import("../value/value.zig");
+
+const Error = evaluator_module.Error;
+const Evaluator = evaluator_module.Evaluator;
+const Value = value_module.Value;
+const regex = stdx.regex;
+
+/// The steps for each byte of a new pattern. A pattern can compile to a few instructions after much work, as
+/// `(?:\pL){0}` does, so its text is what limits the work. In the slowest case that we measured, one byte took 13 µs.
+const compile_steps_per_byte = 160;
+
+/// The programs of an evaluator, by the text of their patterns.
+pub const Cache = struct {
+    table: table_module.Table = .{},
+
+    /// The program of the pattern, which compiles the first time. `function` is the name for a failure.
+    pub fn get(cache: *Cache, evaluator: *Evaluator, function: []const u8, text: *object.String) Error!*const Pattern {
+        if (text.len > limits.regex_pattern_bytes_max) {
+            return evaluator.fail("{s}: the pattern has {d} bytes, and the limit is {d}", .{ function, text.len, limits.regex_pattern_bytes_max });
+        }
+        const hash = keys.hash_string(text);
+        if (cache.table.find_text(hash, text.text())) |position| {
+            return @ptrFromInt(cache.table.entries[position].value.bits());
+        }
+        const pattern = try compile(evaluator, function, text);
+        try cache.table.append(&evaluator.heap, hash, .from_object(text), .from_object(pattern));
+        return pattern;
+    }
+};
+
+pub const Pattern = struct {
+    program: regex.Program,
+    names: []const GroupName,
+
+    pub const GroupName = struct { group: u32, name: *object.String };
+
+    /// The groups in parentheses. The whole match is group 0, and does not count.
+    pub fn group_count(pattern: *const Pattern) u32 {
+        return pattern.program.group_count - 1;
+    }
+
+    pub fn find_group(pattern: *const Pattern, name: []const u8) ?u32 {
+        for (pattern.names) |known| {
+            if (std.mem.eql(u8, known.name.text(), name)) return known.group;
+        }
+        return null;
+    }
+};
+
+fn compile(evaluator: *Evaluator, function: []const u8, text: *object.String) Error!*const Pattern {
+    try evaluator.spend(text.len * compile_steps_per_byte);
+    const heap = &evaluator.heap;
+    const mark = heap.scratch_start;
+    defer heap.release_scratch(mark);
+    // The storage for the largest program can be most of a small heap, so it takes a quarter of the free memory at most.
+    const storage_len = @min(limits.regex_instructions_max, (heap.scratch_start - heap.end) / 4 / @sizeOf(regex.Instruction));
+    const storage = try heap.allocate_scratch(regex.Instruction, storage_len);
+    const names = try heap.allocate_scratch(regex.GroupName, regex.constants.group_names_max);
+    // `Matcher` never reads a text backward, so it needs no program for that.
+    var program = regex.compile(text.text(), .{ .reverse = false, .names = names }, storage) catch |err| {
+        if (err == error.NoSpaceLeft and storage_len < limits.regex_instructions_max) return error.HeapFull;
+        return refuse(evaluator, function, text, reason_of(err));
+    };
+    if (program.group_count - 1 > limits.regex_groups_max) return refuse(evaluator, function, text, reason_of(error.GroupsTooMany));
+    try evaluator.spend(program.instructions.len);
+
+    const instructions = try heap.allocate_array(regex.Instruction, program.instructions.len);
+    @memcpy(instructions, program.instructions);
+    program.instructions = instructions;
+    const kept = try heap.allocate_array(Pattern.GroupName, program.names.len);
+    for (kept, program.names) |*name, *known| name.* = .{ .group = known.group, .name = try evaluator.intern(known.name()) };
+    program.names = &.{};
+    return heap.create(Pattern, 0, .{ .program = program, .names = kept });
+}
+
+fn refuse(evaluator: *Evaluator, function: []const u8, text: *object.String, reason: []const u8) Error {
+    return evaluator.fail("{s}: {s} in the pattern {s}", .{ function, reason, try evaluator.representation_of(.from_object(text)) });
+}
+
+fn reason_of(err: regex.Error) []const u8 {
+    return switch (err) {
+        error.InvalidUtf8 => "there are bytes that are not UTF-8",
+        error.UnmatchedParenthesis => "a \")\" closes no group",
+        error.MissingParenthesis => "a \")\" is missing",
+        error.MissingBracket => "a \"]\" is missing",
+        error.InvalidClass => "a \"[\" inside brackets needs a \"\\\" before it",
+        error.InvalidClassRange => "a range inside brackets needs a lower and then a higher character, as in \"a-z\",",
+        error.MissingOperand => "a repeat has nothing to repeat",
+        error.NestedQuantifier => "a repeat follows another repeat, as in \"a**\" or \"a*+\",",
+        error.InvalidQuantifier => "a \"{\" needs a \"\\\" before it, or a valid repeat after it, such as \"{2}\" or \"{2,5}\",",
+        error.InvalidEscape => "a \"\\\" starts no valid escape, such as \"\\d\", \"\\.\" or \"\\\\\",",
+        error.InvalidScalarValue => "a \"\\x\" names no Unicode character",
+        error.InvalidProperty => "a \"\\p\" names no property of Unicode",
+        error.InvalidGroup => "a \"(?\" starts no group that is supported",
+        error.InvalidGroupName => "the name of a group is not made of ASCII letters, digits and \"_\"",
+        error.DuplicateGroupName => "two groups have the same name",
+        error.UnescapedCharacter => "a \"]\" or a \"}\" needs a \"\\\" before it",
+        error.RepeatTooLarge => std.fmt.comptimePrint("a part repeats more than {d} times", .{regex.constants.repeat_max}),
+        error.DepthTooLarge => std.fmt.comptimePrint("groups nest more than {d} deep", .{regex.constants.depth_max}),
+        error.ClassTooLarge => "one pair of brackets has too many ranges",
+        error.GroupsTooMany, error.GroupNamesTooMany => std.fmt.comptimePrint("there are more than {d} groups (\"(?:\" in place of \"(\" makes none)", .{limits.regex_groups_max}),
+        error.UnsupportedBackreference => "a backreference, such as \"\\1\" or \"(?P=name)\", is not supported",
+        error.UnsupportedLookaround => "a lookahead or a lookbehind, such as \"(?=a)\" or \"(?<!a)\", is not supported",
+        error.GroupNameTooLong => std.fmt.comptimePrint("the name of a group has more than {d} bytes", .{regex.constants.group_name_len_max}),
+        error.NoSpaceLeft => std.fmt.comptimePrint("the repeats and the classes such as \"\\p{{L}}\" are too large (more than {d} instructions)", .{limits.regex_instructions_max}),
+        // Only a pattern for bytes gives this one.
+        error.UnsupportedUnicode => unreachable,
+    };
+}
+
+comptime {
+    std.debug.assert(regex.constants.group_names_max >= limits.regex_groups_max);
+    std.debug.assert(@alignOf(Pattern) <= 8);
+}

@@ -55,6 +55,10 @@ pub const keys = @import("value/keys.zig");
 pub const struct_constructor = @import("builtin/structures.zig").constructor;
 /// Makes the module `math`, for `Evaluator.define`.
 pub const create_math = @import("builtin/math_module.zig").create;
+/// Makes the module `regex`, for `Evaluator.define`.
+pub const create_regex = @import("builtin/regex_module.zig").create;
+/// What `regex.search` returns. `Evaluator.define_type` lets annotations name it, as `Match`.
+pub const RegexMatch = @import("builtin/regex_module.zig").Match;
 /// Makes a struct from Zig.
 pub const create_struct = @import("builtin/structures.zig").create;
 /// Goes through the elements of a list, a dict or another iterable value.

@@ -100,7 +100,7 @@ fn find_brace(text: []const u8) ?usize {
     return null;
 }
 
-fn decimal(name: []const u8) ?usize {
+pub fn decimal(name: []const u8) ?usize {
     for (name) |byte| {
         if (!std.ascii.isDigit(byte)) return null;
     }

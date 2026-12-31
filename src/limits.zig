@@ -43,6 +43,16 @@ pub const string_bytes_max: usize = 1 << 30;
 /// The elements of one list, tuple, dict or set.
 pub const elements_max: usize = 1 << 28;
 
+/// The bytes of one regular expression.
+pub const regex_pattern_bytes_max: usize = 4096;
+/// The instructions of one compiled regular expression. A repeat such as `x{100}` compiles to 100 copies of `x`,
+/// and `\p{L}` to about 1,250 instructions.
+pub const regex_instructions_max: usize = 1 << 15;
+/// The groups of one regular expression. `\99` is the last one that a replacement can name with two digits.
+pub const regex_groups_max: usize = 99;
+/// The instructions that a search tries before it counts its steps and looks for a `cancel`.
+pub const regex_work_max: usize = 1 << 16;
+
 /// The bytes of the message of a failure. A longer one is cut.
 pub const message_bytes_max: usize = 1024;
 /// The type errors that a failure lists. It counts the others.
