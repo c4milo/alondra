@@ -1,5 +1,8 @@
-//! What each built-in function and method takes and returns, for the checker. `methods.zig`, `universal.zig` and
-//! `math_module.zig` look up the signature by the name of the function, so a function without one does not compile.
+//! What each built-in function and method takes and returns, for the checker. `methods.zig`, `universal.zig`,
+//! `math_module.zig` and `regex_module.zig` look up the signature by the name of the function, so a function without one
+//! does not compile.
+const reflection = @import("../host/reflection.zig");
+const regex_module = @import("regex_module.zig");
 const relations = @import("../types/relations.zig");
 const type_module = @import("../types/type.zig");
 
@@ -227,6 +230,16 @@ pub const math = struct {
     pub const mod = binary;
     pub const pow = binary;
     pub const remainder = binary;
+};
+
+/// The functions of the module `regex`.
+pub const regex = struct {
+    const match = reflection.type_of(regex_module.Match, .to_file);
+
+    pub const search_all = define(&.{ one(.string), one(.string) }, .{ .list = &match });
+    pub const search = define(&.{ one(.string), one(.string) }, .optional(match));
+    pub const split = define(&.{ one(.string), one(.string) }, .{ .list = &string });
+    pub const sub = define(&.{ one(.string), one(.string), one(.string) }, .string);
 };
 
 /// `struct(a = 1)`, whose result has the fields that the call names.

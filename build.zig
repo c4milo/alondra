@@ -82,6 +82,7 @@ fn add_tests(b: *std.Build, step: *std.Build.Step, modules: Modules) void {
         .{ "complexity", "test/complexity_test.zig" },
         .{ "lint", "test/lint_test.zig" },
         .{ "math", "test/math_test.zig" },
+        .{ "regex", "test/regex_test.zig" },
         .{ "conformance", "test/conformance/conformance.zig" },
     };
     for (suites) |suite| {

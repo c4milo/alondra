@@ -68,6 +68,8 @@ fn run_file(gpa: Allocator, host: *Host, path: []const u8, source: []const u8, d
     defer evaluator.deinit(gpa);
     try evaluator.define("struct", alondra.struct_constructor());
     try evaluator.define("math", try alondra.create_math(&evaluator));
+    try evaluator.define("regex", try alondra.create_regex(&evaluator));
+    try evaluator.define_type(alondra.RegexMatch);
 
     _ = evaluator.evaluate(path, source) catch {
         const mode = host.mode orelse return host.output.print("{f}", .{evaluator.failure});
