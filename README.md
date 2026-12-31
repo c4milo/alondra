@@ -263,7 +263,11 @@ these is one step:
 - 512 instructions of the pattern, in each call of a function of `regex`
 - a part of the replacement of `regex.sub`, when the call reads it and again for each match. A part is an escape, such as
   `\1`, with the text before it, or the text after the last escape
-- an expression that the type checker reads
+- a statement, an expression or a condition that the type checker reads, or a target of an assignment to several variables
+- 64 pairs of the parts of two types that the type checker compares. `list[int | None]` has four parts. 64 bytes of
+  the names of the fields of a struct count as a pair too
+- four parts of a tuple type for whose items the type checker finds one type, such as in a loop over the tuple
+- 64 bytes of a long name that the type checker looks for among the names of fields or of parameters
 
 The default is 100 million. Most runs that use all of these steps take between one and ten seconds. A file with 3,000
 declarations takes about 70,000 steps. Null turns the limit off.

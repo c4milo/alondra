@@ -1,6 +1,6 @@
 //! Tests of the steps that an operation takes for the entries of a dict or a set, the arguments of a call, the fields
-//! of a struct, the conversions and fields of a format, and the limbs of large integers. The keys are ordinary, so the
-//! hash table takes no steps of its own.
+//! of a struct, the conversions and fields of a format, the limbs of large integers, and the type checker. The keys are
+//! ordinary, so the hash table takes no steps of its own.
 const std = @import("std");
 const alondra = @import("alondra");
 
@@ -20,11 +20,11 @@ fn read_dict(context: *const void, evaluator: *Evaluator, parameters: Dict) alon
 }
 
 /// Runs the setup and then the operation, and returns the steps that both took.
-fn run(setup: []const u8, operation: []const u8, steps_max: u64) !u64 {
+fn run(dialect: alondra.Dialect, setup: []const u8, operation: []const u8, steps_max: u64) !u64 {
     const source = try std.mem.concat(gpa, u8, &.{ setup, operation });
     defer gpa.free(source);
     var evaluator: Evaluator = undefined;
-    try evaluator.init(gpa, .{ .heap_bytes = 8 << 20, .steps_max = steps_max });
+    try evaluator.init(gpa, .{ .heap_bytes = 8 << 20, .steps_max = steps_max, .dialect = dialect });
     defer evaluator.deinit(gpa);
     try evaluator.define("struct", alondra.struct_constructor());
     try evaluator.define_function("read_list", &{}, read_list);
@@ -40,11 +40,15 @@ fn run(setup: []const u8, operation: []const u8, steps_max: u64) !u64 {
 const Case = struct { setup: []const u8, operation: []const u8, steps: u64 };
 
 fn expect_steps(cases: []const Case) !void {
+    try expect_dialect_steps(.{}, cases);
+}
+
+fn expect_dialect_steps(dialect: alondra.Dialect, cases: []const Case) !void {
     for (cases) |case| {
-        const before = try run(case.setup, "", 1_000_000);
+        const before = try run(dialect, case.setup, "", 1_000_000);
         errdefer std.debug.print("{s}", .{case.operation});
-        try std.testing.expectError(error.Failed, run(case.setup, case.operation, before + case.steps - 1));
-        try std.testing.expectEqual(before + case.steps, try run(case.setup, case.operation, before + case.steps));
+        try std.testing.expectError(error.Failed, run(dialect, case.setup, case.operation, before + case.steps - 1));
+        try std.testing.expectEqual(before + case.steps, try run(dialect, case.setup, case.operation, before + case.steps));
     }
 }
 
@@ -183,7 +187,7 @@ test "a file reads each field of a struct with few fields and of one with many" 
         \\x == [] or fail(x)
         \\
     ;
-    _ = try run("", source, 1_000_000);
+    _ = try run(.{}, "", source, 1_000_000);
 }
 
 /// `a` has 100 limbs of 64 bits, `b` has 50, and `c` has 7.
@@ -212,9 +216,81 @@ test "an operation on large integers takes a step for 64 limbs or pairs of limbs
 
 test "a call whose arguments take the last steps fails at the limit" {
     const setup = "d = {str(i): i for i in range(20)}\ndef f(**named): pass\n";
-    const before = try run(setup, "", 1_000);
+    const before = try run(.{}, setup, "", 1_000);
     for (0..21) |steps| {
-        try std.testing.expectError(error.Failed, run(setup, "f(**d)\n", before + steps));
+        try std.testing.expectError(error.Failed, run(.{}, setup, "f(**d)\n", before + steps));
     }
-    try std.testing.expectEqual(before + 21, try run(setup, "f(**d)\n", before + 21));
+    try std.testing.expectEqual(before + 21, try run(.{}, setup, "f(**d)\n", before + 21));
+}
+
+/// A type of 64 parts: the tuple and its 63 items. A comparison of two of them takes 64 steps.
+const wide = "tuple[" ++ "int, " ** 62 ++ "int]";
+
+/// A union of 16 lists. The checker finds the type of an item of each one, and compares it with those before it.
+const lists = blk: {
+    var text: []const u8 = "list[int]";
+    var item: []const u8 = "int";
+    for (1..16) |_| {
+        item = "set[" ++ item ++ "]";
+        text = text ++ " | list[" ++ item ++ "]";
+    }
+    break :blk text;
+};
+
+/// A function whose body the operation continues.
+const typed = "def g(v: " ++ wide ++ ") -> int: return 1\n" ++
+    "def f(v: " ++ wide ++ ", w: " ++ wide ++ ", d: dict[str, " ++ wide ++ "], l: list[" ++ wide ++ "], c: bool):\n    pass\n";
+
+test "the type checker takes a step for each 64 pairs of the parts of the types that it compares" {
+    try expect_dialect_steps(.{ .types = .optional }, &.{
+        .{ .setup = typed, .operation = "    g(v)\n", .steps = 68 },
+        .{ .setup = typed, .operation = "    w = v\n", .steps = 194 },
+        .{ .setup = typed, .operation = "    x = v if c else w\n", .steps = 72 },
+        .{ .setup = typed, .operation = "    d[\"a\"] = v\n", .steps = 68 },
+        .{ .setup = typed, .operation = "    sorted(l, key = g)\n", .steps = 91 },
+        .{ .setup = typed, .operation = "    l + l\n", .steps = 73 },
+        .{ .setup = "def f(v: " ++ wide ++ ", d: dict[" ++ wide ++ ", int]):\n    pass\n", .operation = "    d[v]\n", .steps = 70 },
+        .{ .setup = "def f(v: " ++ wide ++ ", d: dict[" ++ wide ++ ", int]):\n    pass\n", .operation = "    d[v] = 1\n", .steps = 68 },
+        .{ .setup = "def f(v: " ++ lists ++ "):\n    pass\n", .operation = "    [a] = v\n", .steps = 140 },
+    });
+}
+
+test "the type checker takes a step for four parts of a tuple when it finds one type for the items" {
+    try expect_dialect_steps(.{ .types = .optional }, &.{
+        .{ .setup = typed, .operation = "    [None for i in v]\n", .steps = 20 },
+        .{ .setup = typed, .operation = "    list(v)\n", .steps = 22 },
+        .{ .setup = typed, .operation = "    v[1:]\n", .steps = 20 },
+        .{ .setup = typed, .operation = "    v[int(c)]\n", .steps = 23 },
+        .{ .setup = typed, .operation = "    v * 2\n", .steps = 22 },
+        .{ .setup = typed, .operation = "    2 * v\n", .steps = 22 },
+        // The type of one item needs no other item.
+        .{ .setup = typed, .operation = "    v[0]\n", .steps = 5 },
+    });
+}
+
+test "the type checker takes steps for each statement, target and condition" {
+    try expect_dialect_steps(.{ .types = .optional }, &.{
+        .{ .setup = typed, .operation = "    pass\n" ** 100, .steps = 100 },
+        .{ .setup = "def f(v: list[int]):\n    pass\n", .operation = "    " ++ "a, " ** 1000 ++ "a = v\n", .steps = 1034 },
+        // Each `and` reads the conditions before it again.
+        .{ .setup = typed, .operation = "    c" ++ " and c" ** 100 ++ "\n", .steps = 10282 },
+        .{ .setup = typed, .operation = "    v" ++ " and v" ** 100 ++ "\n", .steps = 21652 },
+        .{ .setup = typed, .operation = "    c in (" ++ "1, " ** 100 ++ ") and c\n", .steps = 209 },
+        .{ .setup = typed, .operation = "    type(v) == \"int\"" ++ " and type(v) == \"int\"" ** 100 ++ "\n", .steps = 10970 },
+    });
+}
+
+/// The start of two names of 6,400 bytes that differ in the last one.
+const long_start = "a" ** 6399;
+
+test "the type checker takes a step for 64 bytes of a long name that it compares" {
+    const structs = "x = struct(" ++ long_start ++ "x = 1)\ny = struct(" ++ long_start ++ "y = 1)\ndef f(c):\n    pass\n";
+    const named = "def g(" ++ long_start ++ "x, " ++ long_start ++ "y): pass\ndef f():\n    pass\n";
+    try expect_dialect_steps(.{ .types = .optional }, &.{
+        .{ .setup = structs, .operation = "    x." ++ long_start ++ "x\n", .steps = 103 },
+        .{ .setup = structs, .operation = "    hasattr(x, \"" ++ long_start ++ "x\") and c\n", .steps = 108 },
+        .{ .setup = structs, .operation = "    z = x if c else y\n", .steps = 10 },
+        .{ .setup = structs ++ "    z = (x, y)\n", .operation = "    list(z)\n", .steps = 55 },
+        .{ .setup = named, .operation = "    g(" ++ long_start ++ "x = 1, " ++ long_start ++ "y = 1)\n", .steps = 1205 },
+    });
 }

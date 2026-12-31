@@ -19,6 +19,7 @@ const Value = value_module.Value;
 
 /// Gives the variables of the condition the types that they have when it is true, or when it is false.
 pub fn assume(checker: *Checker, condition: *const Expression, is_true: bool) Error!void {
+    try checker.evaluator.spend(1);
     switch (condition.data) {
         .identifier => |identifier| if (is_true) try keep(checker, identifier.binding.?, {}, is_not_none),
         .unary => |unary| if (unary.operator == .keyword_not) try assume(checker, unary.operand, !is_true),
@@ -52,6 +53,7 @@ fn assume_in(checker: *Checker, binary: ast.Binary, is_in: bool) Error!void {
         .tuple, .list => |items| items,
         else => return,
     };
+    try checker.evaluator.spend(items.len);
     if (find_typed(binary.left)) |binding| return if (is_in) assume_one_of(checker, binding, items) else assume_others(checker, binding, items);
     if (binary.left.data != .identifier) return;
     var has_none = false;
@@ -101,7 +103,9 @@ fn assume_attribute(checker: *Checker, expression: *const Expression, has_it: bo
     if (arguments.len != 2 or arguments[0].data != .identifier or arguments[1].data != .constant) return;
     const name = arguments[1].data.constant.as(object.String) orelse return;
     const context: Attribute = .{ .name = name.text(), .has_it = has_it };
-    try keep(checker, arguments[0].data.identifier.binding.?, context, Attribute.can_be);
+    const binding = arguments[0].data.identifier.binding.?;
+    try checker_expression.spend_fields(checker, try checker.read(binding), name.text());
+    try keep(checker, binding, context, Attribute.can_be);
 }
 
 const Attribute = struct {
@@ -144,6 +148,7 @@ fn find_arguments(expression: *const Expression, comptime name: []const u8) ?[]c
 
 fn keep(checker: *Checker, binding: *ast.Binding, context: anytype, comptime keeps: fn (@TypeOf(context), Type) bool) Error!void {
     const before = try checker.read(binding);
+    try checker.spend_parts(before);
     const kept = try relations.filter(checker.heap, before, context, keeps);
     // `never` says that this branch does not run.
     if (!relations.is_equal(before, kept)) try checker.set(binding, kept);
@@ -181,6 +186,7 @@ fn name_of(member: Type) ?[]const u8 {
 
 /// The members for which `type` returns `name`.
 fn narrow(checker: *Checker, before: Type, name: []const u8) Error!Type {
+    try checker.spend_parts(before);
     var joined: Type = .never;
     for (before.members()) |member| {
         const known = name_of(member) orelse {
