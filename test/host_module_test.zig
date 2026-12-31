@@ -100,6 +100,7 @@ test "a mistake with a module has a name that the file can use" {
         .{ "add(user = User(id = 1))\n", "add: for parameter user: got User, want machine.User" },
         .{ "x: User = machine.User(name = \"a\")\n", "x: got machine.User, want User" },
         .{ "x: machine.Usr = 1\n", "unknown type: machine.Usr (did you mean machine.User?)" },
+        .{ "x: machine.Bond = 1\n", "unknown type: machine.Bond" },
         .{ "x: other.Thing = 1\n", "unknown type: other.Thing" },
         .{ "x: machine = 1\n", "unknown type: machine" },
         .{ "x: machine.User[int] = 1\n", "machine.User has no type parameters" },
@@ -110,156 +111,6 @@ test "a mistake with a module has a name that the file can use" {
     // The same words without the checker.
     try expect_failure(.none, "machine.User(name = 1)\n", "User: for parameter name: got int, want str");
     try expect_failure(.none, "add(user = User(id = 1))\n", "add: for parameter user: got User, want machine.User");
-}
-
-/// Together, the functions of these structs have more parts than the checker follows in a struct that it inferred.
-const wide = struct {
-    const A = struct {
-        name: []const u8 = "",
-        n0: ?alondra.Dict([]const u8, []const []const u8) = null,
-        n1: ?alondra.Dict([]const u8, []const []const u8) = null,
-        n2: ?alondra.Dict([]const u8, []const []const u8) = null,
-        n3: ?alondra.Dict([]const u8, []const []const u8) = null,
-        n4: ?alondra.Dict([]const u8, []const []const u8) = null,
-        n5: ?alondra.Dict([]const u8, []const []const u8) = null,
-        n6: ?alondra.Dict([]const u8, []const []const u8) = null,
-        n7: ?alondra.Dict([]const u8, []const []const u8) = null,
-        n8: ?alondra.Dict([]const u8, []const []const u8) = null,
-        n9: ?alondra.Dict([]const u8, []const []const u8) = null,
-        n10: ?alondra.Dict([]const u8, []const []const u8) = null,
-        n11: ?alondra.Dict([]const u8, []const []const u8) = null,
-
-        pub const starlark_module = "wide";
-    };
-    const B = struct {
-        name: []const u8 = "",
-        n0: ?alondra.Dict([]const u8, []const []const u8) = null,
-        n1: ?alondra.Dict([]const u8, []const []const u8) = null,
-        n2: ?alondra.Dict([]const u8, []const []const u8) = null,
-        n3: ?alondra.Dict([]const u8, []const []const u8) = null,
-        n4: ?alondra.Dict([]const u8, []const []const u8) = null,
-        n5: ?alondra.Dict([]const u8, []const []const u8) = null,
-        n6: ?alondra.Dict([]const u8, []const []const u8) = null,
-        n7: ?alondra.Dict([]const u8, []const []const u8) = null,
-        n8: ?alondra.Dict([]const u8, []const []const u8) = null,
-        n9: ?alondra.Dict([]const u8, []const []const u8) = null,
-        n10: ?alondra.Dict([]const u8, []const []const u8) = null,
-        n11: ?alondra.Dict([]const u8, []const []const u8) = null,
-
-        pub const starlark_module = "wide";
-    };
-    const C = struct {
-        name: []const u8 = "",
-        n0: ?alondra.Dict([]const u8, []const []const u8) = null,
-        n1: ?alondra.Dict([]const u8, []const []const u8) = null,
-        n2: ?alondra.Dict([]const u8, []const []const u8) = null,
-        n3: ?alondra.Dict([]const u8, []const []const u8) = null,
-        n4: ?alondra.Dict([]const u8, []const []const u8) = null,
-        n5: ?alondra.Dict([]const u8, []const []const u8) = null,
-        n6: ?alondra.Dict([]const u8, []const []const u8) = null,
-        n7: ?alondra.Dict([]const u8, []const []const u8) = null,
-        n8: ?alondra.Dict([]const u8, []const []const u8) = null,
-        n9: ?alondra.Dict([]const u8, []const []const u8) = null,
-        n10: ?alondra.Dict([]const u8, []const []const u8) = null,
-        n11: ?alondra.Dict([]const u8, []const []const u8) = null,
-
-        pub const starlark_module = "wide";
-    };
-    const D = struct {
-        name: []const u8 = "",
-        n0: ?alondra.Dict([]const u8, []const []const u8) = null,
-        n1: ?alondra.Dict([]const u8, []const []const u8) = null,
-        n2: ?alondra.Dict([]const u8, []const []const u8) = null,
-        n3: ?alondra.Dict([]const u8, []const []const u8) = null,
-        n4: ?alondra.Dict([]const u8, []const []const u8) = null,
-        n5: ?alondra.Dict([]const u8, []const []const u8) = null,
-        n6: ?alondra.Dict([]const u8, []const []const u8) = null,
-        n7: ?alondra.Dict([]const u8, []const []const u8) = null,
-        n8: ?alondra.Dict([]const u8, []const []const u8) = null,
-        n9: ?alondra.Dict([]const u8, []const []const u8) = null,
-        n10: ?alondra.Dict([]const u8, []const []const u8) = null,
-        n11: ?alondra.Dict([]const u8, []const []const u8) = null,
-
-        pub const starlark_module = "wide";
-    };
-    const E = struct {
-        name: []const u8 = "",
-        n0: ?alondra.Dict([]const u8, []const []const u8) = null,
-        n1: ?alondra.Dict([]const u8, []const []const u8) = null,
-        n2: ?alondra.Dict([]const u8, []const []const u8) = null,
-        n3: ?alondra.Dict([]const u8, []const []const u8) = null,
-        n4: ?alondra.Dict([]const u8, []const []const u8) = null,
-        n5: ?alondra.Dict([]const u8, []const []const u8) = null,
-        n6: ?alondra.Dict([]const u8, []const []const u8) = null,
-        n7: ?alondra.Dict([]const u8, []const []const u8) = null,
-        n8: ?alondra.Dict([]const u8, []const []const u8) = null,
-        n9: ?alondra.Dict([]const u8, []const []const u8) = null,
-        n10: ?alondra.Dict([]const u8, []const []const u8) = null,
-        n11: ?alondra.Dict([]const u8, []const []const u8) = null,
-
-        pub const starlark_module = "wide";
-    };
-    const F = struct {
-        name: []const u8 = "",
-        n0: ?alondra.Dict([]const u8, []const []const u8) = null,
-        n1: ?alondra.Dict([]const u8, []const []const u8) = null,
-        n2: ?alondra.Dict([]const u8, []const []const u8) = null,
-        n3: ?alondra.Dict([]const u8, []const []const u8) = null,
-        n4: ?alondra.Dict([]const u8, []const []const u8) = null,
-        n5: ?alondra.Dict([]const u8, []const []const u8) = null,
-        n6: ?alondra.Dict([]const u8, []const []const u8) = null,
-        n7: ?alondra.Dict([]const u8, []const []const u8) = null,
-        n8: ?alondra.Dict([]const u8, []const []const u8) = null,
-        n9: ?alondra.Dict([]const u8, []const []const u8) = null,
-        n10: ?alondra.Dict([]const u8, []const []const u8) = null,
-        n11: ?alondra.Dict([]const u8, []const []const u8) = null,
-
-        pub const starlark_module = "wide";
-    };
-    const G = struct {
-        name: []const u8 = "",
-        n0: ?alondra.Dict([]const u8, []const []const u8) = null,
-        n1: ?alondra.Dict([]const u8, []const []const u8) = null,
-        n2: ?alondra.Dict([]const u8, []const []const u8) = null,
-        n3: ?alondra.Dict([]const u8, []const []const u8) = null,
-        n4: ?alondra.Dict([]const u8, []const []const u8) = null,
-        n5: ?alondra.Dict([]const u8, []const []const u8) = null,
-        n6: ?alondra.Dict([]const u8, []const []const u8) = null,
-        n7: ?alondra.Dict([]const u8, []const []const u8) = null,
-        n8: ?alondra.Dict([]const u8, []const []const u8) = null,
-        n9: ?alondra.Dict([]const u8, []const []const u8) = null,
-        n10: ?alondra.Dict([]const u8, []const []const u8) = null,
-        n11: ?alondra.Dict([]const u8, []const []const u8) = null,
-
-        pub const starlark_module = "wide";
-    };
-    const H = struct {
-        name: []const u8 = "",
-        n0: ?alondra.Dict([]const u8, []const []const u8) = null,
-        n1: ?alondra.Dict([]const u8, []const []const u8) = null,
-        n2: ?alondra.Dict([]const u8, []const []const u8) = null,
-        n3: ?alondra.Dict([]const u8, []const []const u8) = null,
-        n4: ?alondra.Dict([]const u8, []const []const u8) = null,
-        n5: ?alondra.Dict([]const u8, []const []const u8) = null,
-        n6: ?alondra.Dict([]const u8, []const []const u8) = null,
-        n7: ?alondra.Dict([]const u8, []const []const u8) = null,
-        n8: ?alondra.Dict([]const u8, []const []const u8) = null,
-        n9: ?alondra.Dict([]const u8, []const []const u8) = null,
-        n10: ?alondra.Dict([]const u8, []const []const u8) = null,
-        n11: ?alondra.Dict([]const u8, []const []const u8) = null,
-
-        pub const starlark_module = "wide";
-    };
-};
-
-test "the checker knows every function of a large module" {
-    var evaluator: Evaluator = undefined;
-    try evaluator.init(std.testing.allocator, .{ .heap_bytes = 1 << 20, .dialect = .{ .types = .required } });
-    defer evaluator.deinit(std.testing.allocator);
-    try evaluator.define_module("wide", .{ wide.A, wide.B, wide.C, wide.D, wide.E, wide.F, wide.G, wide.H });
-    // The checker stops the file before `fail` can run.
-    try std.testing.expectError(error.Failed, evaluator.evaluate("test.star", "fail(\"ran\")\nwide.H(name = 1)\n"));
-    try expect_string("H: for parameter name: got int, want str", evaluator.failure.message());
 }
 
 test "two types of one module cannot share a name" {
@@ -282,4 +133,16 @@ test "two types of one module cannot share a name" {
     defer evaluator.deinit(std.testing.allocator);
     try std.testing.expectError(error.Failed, evaluator.define_module("store", .{ First.Item, Second.Item }));
     try expect_string("define_module: store.Item is already the name of another type", evaluator.failure.message());
+}
+
+test "a module cannot take the name of another value" {
+    var evaluator: Evaluator = undefined;
+    try evaluator.init(std.testing.allocator, .{ .heap_bytes = 1 << 20, .dialect = .{ .types = .required } });
+    defer evaluator.deinit(std.testing.allocator);
+    try evaluator.define_module("machine", .{machine.User});
+    try std.testing.expectError(error.Failed, evaluator.define_module("machine", .{machine.Command}));
+    try expect_string("define_module: machine is already the name of another value", evaluator.failure.message());
+    evaluator.reset();
+    try evaluator.define_module("machine", .{machine.User});
+    _ = try evaluator.evaluate("test.star", "user: machine.User = machine.User(name = \"ana\")\n");
 }

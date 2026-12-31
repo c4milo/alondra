@@ -355,6 +355,7 @@ the others that we know:
 - `<`, `<=`, `>` and `>=` between two sets fail. Use `issubset` and `issuperset`.
 - An element of a bytes value is an integer: `b"a"[0]` is `97`.
 - There is no option for `while` or for recursion, and there are no modules `json` or `time`.
+- A module of the host is a struct, so `str` shows its functions, and it can be a key of a dict.
 
 ## Types
 

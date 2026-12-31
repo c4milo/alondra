@@ -4,6 +4,7 @@ const std = @import("std");
 const arguments_module = @import("../run/arguments.zig");
 const conversion = @import("conversion.zig");
 const evaluator_module = @import("../run/evaluator.zig");
+const keys = @import("../value/keys.zig");
 const object = @import("../value/object.zig");
 const reflection = @import("reflection.zig");
 const relations = @import("../types/relations.zig");
@@ -28,9 +29,15 @@ pub fn define_type(evaluator: *Evaluator, comptime Host: type) Error!void {
     if (comptime has_constructor(Host)) try evaluator.define(reflection.name_of(Host), try create_constructor(evaluator, Host));
 }
 
+/// The work of Zig at compile time for one module. The default of 1000 is not enough for 26 types.
+const module_branches_max = 1_000_000;
+
 /// A struct whose fields are the functions that make the values of `types`.
 pub fn define_module(evaluator: *Evaluator, comptime name: []const u8, comptime types: anytype) Error!void {
+    @setEvalBranchQuota(module_branches_max);
     comptime assert_module(name, types);
+    // The types of the first one would keep their names in annotations, and lose their functions.
+    if (evaluator.defined.find_text(keys.hash_text(name), name) != null) return evaluator.fail("define_module: {s} is already the name of another value", .{name});
     var names: [types.len]Value = undefined;
     var constructors: [types.len]Value = undefined;
     var count: usize = 0;
@@ -50,7 +57,9 @@ pub fn define_module(evaluator: *Evaluator, comptime name: []const u8, comptime 
 
 fn assert_module(comptime name: []const u8, comptime types: anytype) void {
     if (std.mem.eql(u8, name, "typing")) @compileError("annotations use the name typing already");
-    for (types) |Host| {
+    if (!std.zig.isValidId(name)) @compileError("a file cannot write the name of the module: " ++ name);
+    for (types, 0..) |Host, i| {
+        for (0..i) |other| if (types[other] == Host) @compileError("the module has a type twice: " ++ @typeName(Host));
         const module = reflection.module_of(Host) orelse "";
         if (!std.mem.eql(u8, module, name)) @compileError(@typeName(Host) ++ " needs the declaration: pub const starlark_module = \"" ++ name ++ "\"");
     }
@@ -62,6 +71,7 @@ fn Module(comptime types: anytype) type {
         const record: type_module.Record = .{ .name = "module", .fields = fields, .self = &record };
 
         const fields = blk: {
+            @setEvalBranchQuota(module_branches_max);
             var made: []const type_module.Record.Field = &.{};
             for (types) |Host| {
                 if (has_constructor(Host)) made = made ++ .{type_module.Record.Field{ .name = reflection.short_name_of(Host), .type = .{ .function = &Constructor(Host).signature } }};
