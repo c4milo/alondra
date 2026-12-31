@@ -46,7 +46,8 @@ cargo. `zig build run-file -Doptimize=ReleaseSafe -- --times 5 <file>` measures 
   is about several errors in one run. A change of `Failure.render` goes into
   [test/failure_render_test.zig](test/failure_render_test.zig). A change of `capture_trace` goes into
   [test/stack_trace_test.zig](test/stack_trace_test.zig). A change of `define_function` or `define_type` goes into
-  [test/host_types_test.zig](test/host_types_test.zig), and a change of `Handle` into
+  [test/host_types_test.zig](test/host_types_test.zig), one of `evaluate_and_call` into
+  [test/host_call_test.zig](test/host_call_test.zig), and a change of `Handle` into
   [test/handle_test.zig](test/handle_test.zig). A change of the steps of the hash table goes into
   [test/table_steps_test.zig](test/table_steps_test.zig). A change of a function of `math` goes into
   [test/math_test.zig](test/math_test.zig), one of `regex` into
@@ -83,7 +84,7 @@ A Starlark file passes through the parser in `src/syntax/`, the resolver in `src
 | [src/compile/](src/compile) | The resolver, which finds the variable of each name, and the compiler to instructions |
 | [src/types/](src/types) | The types, the reader of annotations, and what operators do with types |
 | [src/check/](src/check) | The type checker, which reads the syntax tree |
-| [src/host/](src/host) | The conversion between Zig values and Starlark values, for `define_function` and `define_type` |
+| [src/host/](src/host) | The conversion between Zig values and Starlark values, for `define_function`, `define_type` and `evaluate_and_call` |
 | [src/run/](src/run) | The evaluator, the handler of each instruction, and the operators |
 | [src/format/](src/format) | The formatter, which works on the tokens of a file and not on its syntax tree |
 | [src/lint/](src/lint) | The linter and the score of cognitive complexity, which read the syntax tree |

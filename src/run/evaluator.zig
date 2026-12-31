@@ -13,6 +13,7 @@ const failure_module = @import("failure.zig");
 const formatter = @import("../format/formatter.zig");
 const function_call = @import("function_call.zig");
 const heap_module = @import("../value/heap.zig");
+const host_call = @import("../host/host_call.zig");
 const keys = @import("../value/keys.zig");
 const limits = @import("../limits.zig");
 const linter = @import("../lint/linter.zig");
@@ -418,11 +419,14 @@ pub const Evaluator = struct {
     /// Runs a file. The source must stay valid until `reset` or `deinit`. After an error, `failure` tells what
     /// went wrong. A function of the host cannot call it while a file runs.
     pub fn evaluate(evaluator: *Evaluator, name: []const u8, text: []const u8) error{Failed}!*Module {
-        // The end of a file freezes every value, so another file must not run meanwhile.
-        if (evaluator.load_depth != 0 or evaluator.frame != evaluator.frames.ptr) {
-            return evaluator.explain(evaluator.fail("cannot evaluate {s} while a file runs: use load", .{name}));
-        }
         return loading.run(evaluator, name, text) catch |err| evaluator.explain(err);
+    }
+
+    /// Runs a file as `evaluate` does, then calls a function of it and returns its result. The fields of the struct
+    /// `arguments` are the named arguments. An `alondra.Dict([]const u8, alondra.Value)` gives names that Zig does not know.
+    /// With types on, it checks the arguments before any code runs. The function cannot change a list or a dict in them.
+    pub fn evaluate_and_call(evaluator: *Evaluator, name: []const u8, text: []const u8, function: []const u8, arguments: anytype) error{Failed}!Value {
+        return host_call.run(evaluator, name, text, function, arguments) catch |err| evaluator.explain(err);
     }
 
     /// Calls any function with values, from the host or from a built-in function.

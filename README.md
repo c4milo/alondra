@@ -96,12 +96,55 @@ functions.
 | Limit the work of a run | `Options.steps_max`, as [Limits and cancellation](#limits-and-cancellation) explains |
 | Stop a run from another thread | `evaluator.cancel` |
 | Limit the memory of a run | `Options.heap_bytes` |
-| Call a function that a file defines | `evaluator.call` |
+| Give values to a file, as the arguments of one of its functions | `evaluator.evaluate_and_call`, as [Give values to a file](#give-values-to-a-file) shows |
+| Call a function that a file defines, after the run | `evaluator.call` |
 | Run many files, each with nothing left from the last | `evaluator.reset`, which also removes what `define`, `define_function` and `define_type` added |
 
 Alondra allocates memory in `Evaluator.init` and never again. The values of a run fill one block, which nothing
 frees until `reset` or `deinit`. This makes allocation cheap, but a loop that builds and drops many large values
 needs a large block. A run that fills its block fails with a message, as it does at every other limit.
+
+### Give values to a file
+
+A file can say which values it needs with the parameters of a function:
+
+```python
+def main(region: str, zones: list[str], copies: int = 2) -> None:
+    for zone in zones:
+        site(name = region + zone, copies = copies)
+```
+
+`evaluate_and_call` runs the file, calls the function with the fields of a Zig struct, and returns its result:
+
+```zig
+_ = evaluator.evaluate_and_call("sites.star", source, "main", .{
+    .region = "us-east-1",
+    .zones = &.{ "a", "b" },
+}) catch {
+    try evaluator.failure.render(.{ .writer = stderr, .mode = mode });
+    return error.InvalidConfiguration;
+};
+```
+
+With [types](#types) on, it checks the arguments before any code runs, also each element of a list or a dict. It reports a
+missing, unknown or wrong argument as a type error in the `def`. With `.zones = &.{ "a", 1 }`, `render` prints:
+
+```text
+  ✗ main: for parameter zones[1]: got int, want str
+    sites.star:1:23
+
+    1 │ def main(region: str, zones: list[str], copies: int = 2) -> None:
+      │                       ^^^^^
+```
+
+- An argument can have each type that a field of a function for `define_function` can have. It can also be a literal, such
+  as `5`, `null`, `.https` or `&.{ "a", "b" }`.
+- When Zig does not know the names, such as for the members of a JSON object, give an
+  `alondra.Dict([]const u8, alondra.Value)` in place of the struct. `.from_small(5)` makes the value of a small integer, and
+  `.from_object(try evaluator.heap.new_string(text))` that of a string.
+- The name of the function cannot start with `_`. With types on, the file must define the function itself, and not load it.
+- The function cannot change a list or a dict that it gets, because the end of the file freezes them.
+- Without types, only the call checks the names of the arguments, after the code of the file has run.
 
 ### Where a file declared something
 

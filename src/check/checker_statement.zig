@@ -220,7 +220,7 @@ pub fn read_head(checker: *Checker, function: *ast.Function) Error!*const type_m
         has_rest = has_rest or parameter.kind == .rest;
         const symbol = parameter.symbol orelse continue;
         const wanted = parameter.annotation orelse .any;
-        parameters[len] = .{ .name = symbol.text(), .type = wanted, .is_required = parameter.is_required(), .kind = switch (parameter.kind) {
+        parameters[len] = .{ .name = symbol.text(), .type = wanted, .position = parameter.position, .is_required = parameter.is_required(), .kind = switch (parameter.kind) {
             .plain => if (has_rest) .named else .plain,
             .rest => .rest,
             .options => .options,
@@ -231,6 +231,8 @@ pub fn read_head(checker: *Checker, function: *ast.Function) Error!*const type_m
         .parameters = parameters[0..len],
         .result = function.result orelse .any,
         .is_from_file = true,
+        .file = checker.evaluator.file_name(),
+        .position = function.position,
     });
     function.signature = signature;
     try checker.functions.push(checker.heap, function);

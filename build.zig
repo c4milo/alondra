@@ -77,6 +77,7 @@ fn add_tests(b: *std.Build, step: *std.Build.Step, modules: Modules) void {
         .{ "failure render", "test/failure_render_test.zig" },
         .{ "stack trace", "test/stack_trace_test.zig" },
         .{ "host types", "test/host_types_test.zig" },
+        .{ "host call", "test/host_call_test.zig" },
         .{ "handle", "test/handle_test.zig" },
         .{ "format", "test/format_test.zig" },
         .{ "commands", "command/alondra.zig" },
