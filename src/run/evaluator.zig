@@ -242,8 +242,8 @@ pub const Evaluator = struct {
         return definition.define_type(evaluator, Host);
     }
 
-    /// Gives every later file a module: a struct with a function for each struct of `types`. Annotations write
-    /// `name.Type`. Each type has the declaration `pub const starlark_module = name`.
+    /// Gives every later file a module: a struct with a function for each struct of `types` that is not a handle.
+    /// Annotations write `name.Type`. Each type has the declaration `pub const starlark_module = name`.
     pub fn define_module(evaluator: *Evaluator, comptime name: []const u8, comptime types: anytype) Error!void {
         return definition.define_module(evaluator, name, types);
     }

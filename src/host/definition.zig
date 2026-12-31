@@ -42,7 +42,8 @@ pub fn define_module(evaluator: *Evaluator, comptime name: []const u8, comptime 
         count += 1;
     }
     const module = try structures.create(&evaluator.heap, names[0..count], constructors[0..count]);
-    // The checker looks at each part of an inferred struct, and stops at a limit. A module can have more parts.
+    // Without a record of its own, the checker infers the type of this struct, and stops at `limits.type_parts_max` parts.
+    // A module can have more.
     module.cast(object.Structure).record = &Module(types).record;
     try evaluator.define(name, module);
 }

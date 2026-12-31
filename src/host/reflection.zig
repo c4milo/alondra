@@ -28,7 +28,7 @@ pub fn Handle(comptime Target: type) type {
         index: u32,
 
         pub const is_handle = true;
-        pub const module = module_of(Target);
+        pub const target_module = module_of(Target);
         pub const handle_type: type_module.Handle = .{ .name = name_of(Target), .self = &handle_type };
     };
 }
@@ -176,7 +176,7 @@ pub fn name_of(comptime Host: type) []const u8 {
 
 /// The module that the type declares as its own, or null. A handle has the module of its target.
 pub fn module_of(comptime Host: type) ?[]const u8 {
-    if (is_handle(Host)) return Host.module;
+    if (is_handle(Host)) return Host.target_module;
     return switch (@typeInfo(Host)) {
         .@"struct", .@"enum", .@"union", .@"opaque" => if (@hasDecl(Host, "starlark_module")) Host.starlark_module else null,
         else => null,

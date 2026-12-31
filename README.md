@@ -493,9 +493,10 @@ const Shell = enum {
 try evaluator.define_module("machine", .{ User, Shell });
 ```
 
-A file then calls `machine.User(name = "ana")`, and writes `machine.User` and `machine.Shell` in annotations. Messages use
-the same names, such as `got str, want machine.User`. The global names `User` and `Shell` stay free. A module is a
-struct with a function for each Zig struct, so an enum has a name only in annotations.
+A file then calls `machine.User(name = "ana")`, and writes `machine.User` and `machine.Shell` in annotations. A message
+about a type uses the same name, such as `got str, want machine.User`, and a failure of the call itself starts with
+`User:`. The global names `User` and `Shell` stay free. In a file, the module is a struct. It has a function for each Zig
+struct that is not a handle. An enum, a tagged union and a handle have a name only in annotations.
 
 A function from `define_function` checks every value that it gets. Nothing else checks an annotation while a file
 runs, so a value of the wrong type can still reach a variable or a parameter in these cases:
