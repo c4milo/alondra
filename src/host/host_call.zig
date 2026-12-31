@@ -28,7 +28,7 @@ const Value = @import("../value/value.zig").Value;
 pub fn run(evaluator: *Evaluator, name: []const u8, source: []const u8, function: []const u8, arguments: anytype) Error!Value {
     const module = try loading.compile_all(evaluator, name, source);
     const index = find_function(module, function) orelse return refuse_function(evaluator, module, function);
-    const given = write_arguments(evaluator, arguments) catch |err| return loading.fail_in(evaluator, name, err);
+    const given = write_arguments(evaluator, arguments) catch |err| return refuse_values(evaluator, name, err);
     // Without types, only the call checks the names.
     if (index < module.global_types.len) check(evaluator, module, function, module.global_types[index], given) catch |err| return loading.fail_in(evaluator, name, err);
     try loading.run_module(evaluator, module);
@@ -56,6 +56,14 @@ fn refuse_function(evaluator: *Evaluator, module: *const Module, function: []con
     return err;
 }
 
+/// A value of the host that cannot be one of Starlark, such as a dict with a list as a key.
+fn refuse_values(evaluator: *Evaluator, name: []const u8, err: Error) Error {
+    const failed = loading.fail_in(evaluator, name, err);
+    // A full heap keeps its own kind.
+    if (evaluator.failure.kind == .evaluation) evaluator.failure.kind = .arguments;
+    return failed;
+}
+
 // The check.
 
 fn check(evaluator: *Evaluator, module: *const Module, function: []const u8, found: type_module.Type, given: Given) Error!void {
@@ -71,7 +79,7 @@ fn check(evaluator: *Evaluator, module: *const Module, function: []const u8, fou
     };
     if (evaluator.type_errors.count() == 0) return;
     evaluator.type_errors.sort_from(0);
-    return evaluator.fail_types();
+    return evaluator.fail_types(.arguments);
 }
 
 /// The parameters of a function of another file have their positions in that file.
