@@ -18,11 +18,11 @@ const Pattern = pattern_module.Pattern;
 const Span = stdx.regex.Span;
 
 /// The instructions tried that count as one step. In the slowest search that we measured on an Apple M5 Pro, one step
-/// took 170 ns: `(?:a?a?a?a?a?a?a?a?a?a?a?a?a?a?){1000}$` after 50 groups.
+/// took 131 ns. It had 99 groups and 3,500 small classes.
 const step_work = 8;
-/// The groups whose copy takes about as long as one instruction, from the same measurements. The matcher copies the
-/// offsets of all groups for each instruction.
-const groups_per_instruction = 16;
+/// The groups that count as one more instruction, because the matcher copies the offsets of all groups for each
+/// instruction.
+const groups_per_instruction = 4;
 
 /// Goes through the matches of a text, from the first to the last. The memory of the matcher is scratch, so the caller
 /// releases it.

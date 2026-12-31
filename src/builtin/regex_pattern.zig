@@ -69,6 +69,9 @@ fn compile(evaluator: *Evaluator, function: []const u8, text: *object.String) Er
         if (err == error.NoSpaceLeft and storage_len < limits.regex_instructions_max) return error.HeapFull;
         return refuse(evaluator, function, text, reason_of(err));
     };
+    if (has_two_digit_escape(text.text())) {
+        return refuse(evaluator, function, text, "a backreference, such as \"\\10\", is not supported (write a character in a form such as \"\\x08\")");
+    }
     if (program.group_count - 1 > limits.regex_groups_max) return refuse(evaluator, function, text, reason_of(error.GroupsTooMany));
     try evaluator.spend(program.instructions.len);
 
@@ -81,6 +84,42 @@ fn compile(evaluator: *Evaluator, function: []const u8, text: *object.String) Er
     return heap.create(Pattern, 0, .{ .program = program, .names = kept });
 }
 
+/// Whether a pattern that compiled has an escape such as `\10` outside brackets. In Python it stands for group 10, and in
+/// RE2 for the character with this octal number. An escape that starts with 0, that has three digits, or that is inside
+/// brackets is a backreference in neither.
+fn has_two_digit_escape(pattern: []const u8) bool {
+    var at: usize = 0;
+    while (at < pattern.len) {
+        switch (pattern[at]) {
+            '\\' => {
+                const escape = pattern[at + 1 ..];
+                const len = std.mem.findNone(u8, escape, "01234567") orelse escape.len;
+                if (len == 2 and escape[0] != '0') return true;
+                at += 2;
+            },
+            '[' => at = end_of_brackets(pattern, at),
+            else => at += 1,
+        }
+    }
+    return false;
+}
+
+/// Where the text after the brackets starts, which open at `start`.
+fn end_of_brackets(pattern: []const u8, start: usize) usize {
+    const first = if (std.mem.startsWith(u8, pattern[start..], "[^")) start + 2 else start + 1;
+    var at = first;
+    // A `]` that comes first stands for itself.
+    while (at < pattern.len and (pattern[at] != ']' or at == first)) {
+        at = switch (pattern[at]) {
+            '\\' => at + 2,
+            // Only a class such as `[:alpha:]` starts so.
+            '[' => (std.mem.findPos(u8, pattern, at, ":]") orelse at) + 2,
+            else => at + 1,
+        };
+    }
+    return at + 1;
+}
+
 fn refuse(evaluator: *Evaluator, function: []const u8, text: *object.String, reason: []const u8) Error {
     return evaluator.fail("{s}: {s} in the pattern {s}", .{ function, reason, try evaluator.representation_of(.from_object(text)) });
 }
@@ -91,7 +130,7 @@ fn reason_of(err: regex.Error) []const u8 {
         error.UnmatchedParenthesis => "a \")\" closes no group",
         error.MissingParenthesis => "a \")\" is missing",
         error.MissingBracket => "a \"]\" is missing",
-        error.InvalidClass => "a \"[\" inside brackets needs a \"\\\" before it",
+        error.InvalidClass => "a \"[\" inside brackets needs a \"\\\" before it, or a known class after it, such as \"[:alpha:]\",",
         error.InvalidClassRange => "a range inside brackets needs a lower and then a higher character, as in \"a-z\",",
         error.MissingOperand => "a repeat has nothing to repeat",
         error.NestedQuantifier => "a repeat follows another repeat, as in \"a**\" or \"a*+\",",
@@ -100,7 +139,7 @@ fn reason_of(err: regex.Error) []const u8 {
         error.InvalidScalarValue => "a \"\\x\" names no Unicode character",
         error.InvalidProperty => "a \"\\p\" names no property of Unicode",
         error.InvalidGroup => "a \"(?\" starts no group that is supported",
-        error.InvalidGroupName => "the name of a group is not made of ASCII letters, digits and \"_\"",
+        error.InvalidGroupName => "a group needs a name of ASCII letters, digits and \"_\", and a \">\" after it,",
         error.DuplicateGroupName => "two groups have the same name",
         error.UnescapedCharacter => "a \"]\" or a \"}\" needs a \"\\\" before it",
         error.RepeatTooLarge => std.fmt.comptimePrint("a part repeats more than {d} times", .{regex.constants.repeat_max}),
