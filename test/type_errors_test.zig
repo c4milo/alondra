@@ -196,6 +196,28 @@ test "a failure counts the type errors that it has no room for" {
     try std.testing.expect(std.mem.endsWith(u8, text, "\ntype errors not shown: 3\n"));
 }
 
+test "a file with too many wrong names has a message and a suggestion for each error that is shown" {
+    const max = alondra.limits.type_errors_max;
+    const cases = [_]struct { start: []const u8, item: []const u8, message: []const u8 }{
+        .{ .start = "s = \"\"\n", .item = "s.uper,\n", .message = "str has no .uper field or method (did you mean .upper?)" },
+        .{ .start = "def f(port = 0): pass\n", .item = "f(prt = 1),\n", .message = "f: unexpected keyword argument prt (did you mean port?)" },
+    };
+    for (cases) |case| {
+        var source: std.Io.Writer.Allocating = .init(std.testing.allocator);
+        defer source.deinit();
+        try source.writer.print("{s}x = [\n", .{case.start});
+        for (0..max + 3) |_| try source.writer.writeAll(case.item);
+        try source.writer.writeAll("]\n");
+        var evaluator: alondra.Evaluator = undefined;
+        try evaluator.init(std.testing.allocator, .{ .heap_bytes = 1 << 20, .dialect = .{ .types = .optional } });
+        defer evaluator.deinit(std.testing.allocator);
+        try std.testing.expectError(error.Failed, evaluator.evaluate("test.star", source.written()));
+        try std.testing.expectEqual(@as(usize, 3), evaluator.failure.type_errors_omitted);
+        try std.testing.expectEqual(max, evaluator.failure.type_errors.len);
+        for (evaluator.failure.type_errors) |found| try expect_string(case.message, found.message);
+    }
+}
+
 /// Cancels the run at its second module. The first one has a type error.
 fn find_and_cancel(context: ?*anyopaque, name: []const u8) ?[]const u8 {
     const evaluator: *alondra.Evaluator = @ptrCast(@alignCast(context.?));

@@ -17,6 +17,8 @@ const Value = value_module.Value;
 
 const limb_bits = @bitSizeOf(Limb);
 const limbs_max = limits.integer_bits_max / limb_bits;
+/// The limbs, or the pairs of limbs, that count as one step.
+const step_limbs = 64;
 /// 2^63, the first float above the integers of an `i64`.
 const float_i64_end: f64 = 9223372036854775808.0;
 
@@ -57,6 +59,12 @@ pub fn to_i64(value: Value) ?i64 {
     return integer.to_const().toInt(i64) catch null;
 }
 
+/// Counts the limbs that an operation works on, or the pairs of limbs when it multiplies, divides or converts digits.
+/// An integer of a few hundred bits takes no steps.
+pub inline fn spend_limbs(evaluator: *Evaluator, count: usize) Error!void {
+    if (count >= step_limbs) try evaluator.spend(count / step_limbs);
+}
+
 /// Room for a result of up to `len` limbs at the end of the heap. `finish` gives back what the result does not
 /// need.
 const Result = struct {
@@ -64,6 +72,11 @@ const Result = struct {
     mutable: Mutable,
 
     fn init(evaluator: *Evaluator, len: usize) Error!Result {
+        try spend_limbs(evaluator, len);
+        return init_uncounted(evaluator, len);
+    }
+
+    fn init_uncounted(evaluator: *Evaluator, len: usize) Error!Result {
         if (len > 2 * limbs_max + 2) return too_large(evaluator);
         const integer = try evaluator.heap.create(object.Integer, len * @sizeOf(Limb), .{ .is_negative = false, .len = @intCast(len) });
         return .{ .integer = integer, .mutable = .{ .limbs = integer.limbs(), .len = 1, .positive = true } };
@@ -98,6 +111,7 @@ pub fn calculate(evaluator: *Evaluator, comptime operation: Operation, left: Val
     const a = left_operand.read(left);
     const b = right_operand.read(right);
     const longest = @max(a.limbs.len, b.limbs.len);
+    if (operation == .multiply) try spend_limbs(evaluator, a.limbs.len * b.limbs.len);
     var result: Result = try .init(evaluator, if (operation == .multiply) a.limbs.len + b.limbs.len + 1 else longest + 1);
     switch (operation) {
         .add => result.mutable.add(a, b),
@@ -138,6 +152,8 @@ pub fn divide_floor(evaluator: *Evaluator, left: Value, right: Value) Error!Divi
     var right_operand: Operand = .{};
     const a = left_operand.read(left);
     const b = right_operand.read(right);
+    // Each limb of the quotient takes one pass over the divisor.
+    try spend_limbs(evaluator, (a.limbs.len -| b.limbs.len + 1) * b.limbs.len);
     const mark = evaluator.heap.scratch_start;
     defer evaluator.heap.release_scratch(mark);
     const working = try evaluator.heap.allocate_scratch(Limb, std.math.big.int.calcDivLimbsBufferLen(a.limbs.len, b.limbs.len));
@@ -256,12 +272,17 @@ fn order_f64_whole(value: Value, whole: f64) std.math.Order {
 pub fn parse(evaluator: *Evaluator, digits: []const u8, base: u8, is_negative: bool) Error!?Value {
     std.debug.assert(base >= 2 and base <= 36);
     if (digits.len == 0) return null;
+    try evaluator.spend_bytes(digits.len);
     for (digits) |digit| _ = std.fmt.charToDigit(digit, base) catch return null;
     if (std.fmt.parseInt(i62, digits, base)) |small| {
         return .from_small(if (is_negative) -@as(i64, small) else small);
     } else |_| {}
     if (digits.len > limits.integer_bits_max) return too_large(evaluator);
-    var result: Result = try .init(evaluator, std.math.big.int.calcSetStringLimbCount(base, digits.len));
+    // Zig calculates the limbs with a logarithm in floating point, which can differ between two computers. The steps
+    // must not, so they come from the bits of a digit, rounded up.
+    const limbs_len = digits.len * std.math.log2_int_ceil(u8, base) / limb_bits;
+    var result: Result = try .init_uncounted(evaluator, std.math.big.int.calcSetStringLimbCount(base, digits.len));
+    try spend_limbs(evaluator, limbs_len * limbs_len);
     result.mutable.setString(base, digits) catch unreachable;
     result.mutable.positive = !is_negative;
     return try result.finish(evaluator);
