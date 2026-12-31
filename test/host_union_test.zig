@@ -48,7 +48,7 @@ fn start(evaluator: *Evaluator, host: *Host, types: alondra.Dialect.Types) !void
     try evaluator.define_function("job", host, Host.add);
 }
 
-test "the kind of a value selects the variant" {
+test "the type of a value selects the variant" {
     inline for (.{ .none, .required }) |types| {
         var evaluator: Evaluator = undefined;
         var host: Host = .{};
@@ -73,8 +73,8 @@ test "the kind of a value selects the variant" {
         try expect_equal(@as(f64, 2), job.amount.number);
         try expect_string("a", job.step.script.command.list[1]);
         try expect_string("a", job.tree.?.child.trees[0].child.leaf);
-        try std.testing.expectEqual(.list, module.get("kept").?.kind());
-        try std.testing.expectEqual(.list, module.get("result").?.kind());
+        try expect_equal(.list, module.get("kept").?.kind());
+        try expect_equal(.list, module.get("result").?.kind());
     }
 }
 

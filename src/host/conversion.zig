@@ -150,11 +150,12 @@ fn read_record(comptime Host: type, evaluator: *Evaluator, value: Value, path: *
     return made;
 }
 
-/// The kind of the value selects the variant. A wrong element then fails at its own place, as in the checker.
+/// The type of the value selects the variant, without the types of its elements. A wrong element then fails at its own
+/// place, as in the checker.
 fn read_union(comptime Host: type, evaluator: *Evaluator, value: Value, path: *const Path) Error!Host {
     const found = try value_type.of(&evaluator.heap, value);
     inline for (@typeInfo(Host).@"union".fields) |variant| {
-        if (reflection.takes_kind(comptime reflection.type_of(variant.type, .to_host), found)) {
+        if (reflection.accepts(comptime reflection.type_of(variant.type, .to_host), found)) {
             return @unionInit(Host, variant.name, try read(variant.type, evaluator, value, path));
         }
     }

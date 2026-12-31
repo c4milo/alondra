@@ -443,22 +443,23 @@ const Command = union(enum) { text: []const u8, list: []const []const u8 };
 const Script = struct { commands: []const Command, last: ?Command = null };
 ```
 
-A file then writes `commands = ["make", ["echo", "a b"]]`, and the function gets a `.text` and a `.list`. Annotations and
-messages show the union as `str | list[str]`. For `commands = ["make", 7]`, the checker points to the `7` with
+A file then writes `commands = ["make", ["echo", "a b"]]`, and the function gets a `.text` and a `.list`. In an annotation,
+a file writes this type as `str | list[str]`, or as `Command` after `define_type(Command)`. Messages always say
+`str | list[str]`. For `commands = ["make", 7]`, the checker points to the `7` with
 `an element: got int, want str | list[str]`.
 
 The type of a value selects the variant, so two variants that can take the same value are a compile error:
 
-| Two variants | Together |
+| Types of the two variants | Result |
 | --- | --- |
-| A `bool` and an integer or a float | Allowed, because a `bool` is not an `int` |
+| A `bool` beside an integer, or beside a float | Allowed, because a `bool` is not an `int` |
 | Two different structs, or handles of two different types | Allowed |
 | An integer and a float | Compile error. A float alone takes both |
 | An enum and a string, or two enums | Compile error. An enum is a string in a file |
-| Two lists, or two dicts | Compile error, because both can be empty. Put the union inside: `[]const Command` |
+| Two lists, or two dicts | Compile error, because both can be empty. Use one list or one dict whose elements are a union, such as `[]const Command` |
 | An `alondra.Value` and any other type | Compile error |
 
-A variant needs a type. To take `None` too, make the union optional.
+A variant needs a type, and that type cannot be an optional. To take `None` too, make the union optional.
 
 `define_type` lets annotations use the name of a Zig type. For a struct it also defines a function of that name, which
 makes a value of the type. An `alondra.Handle(T)` gets the name of `T`, and no function, because only the host makes a

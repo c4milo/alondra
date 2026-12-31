@@ -85,16 +85,17 @@ fn union_of(comptime Host: type, comptime direction: Direction) Type {
     return .{ .one_of = &.{ .members = all } };
 }
 
-/// Why no Starlark type stands for the union, or null when one does. The kind of a value must select its variant, so
-/// two variants cannot take values of one kind.
+/// Why no Starlark type stands for the union, or null when one does. The type of a value must select its variant, so
+/// the types of two variants cannot overlap.
 fn find_mistake(comptime Host: type) ?[]const u8 {
     const information = @typeInfo(Host).@"union";
     if (information.tag_type == null) return "a union for Starlark needs a tag, as in union(enum)";
     if (information.fields.len == 0) return "a union for Starlark needs a variant";
     for (information.fields, 0..) |variant, i| {
         if (variant.type == void) return "the variant " ++ variant.name ++ " has no type: for None, make the union optional";
+        if (@typeInfo(variant.type) == .optional) return "the variant " ++ variant.name ++ " is optional: for None, make the union optional";
         for (information.fields[0..i]) |other| {
-            if (have_same_kind(type_of(other.type, .to_host), type_of(variant.type, .to_host))) {
+            if (overlap(type_of(other.type, .to_host), type_of(variant.type, .to_host))) {
                 return "the variants " ++ other.name ++ " and " ++ variant.name ++ " can take the same value";
             }
         }
@@ -102,16 +103,17 @@ fn find_mistake(comptime Host: type) ?[]const u8 {
     return null;
 }
 
-fn have_same_kind(left: Type, right: Type) bool {
-    for (left.members()) |a| {
-        if (takes_kind(right, a)) return true;
+fn overlap(left: Type, right: Type) bool {
+    if (left == .any or right == .any) return true;
+    for (left.members()) |member| {
+        if (accepts(right, member)) return true;
     }
-    return takes_kind(left, right);
+    return false;
 }
 
-/// Whether a type of the host takes values of the kind of `found`. This does not look at the elements of a collection,
-/// because an empty one has none.
-pub fn takes_kind(wanted: Type, found: Type) bool {
+/// Whether a type of the host accepts a value of the type `found`. This ignores the types of elements, because an empty
+/// collection has none.
+pub fn accepts(wanted: Type, found: Type) bool {
     for (wanted.members()) |member| {
         const is_taken = switch (member) {
             .any => true,
@@ -144,7 +146,6 @@ fn Holder(comptime Host: type, comptime direction: Direction) type {
 fn optional_of(comptime Child: type, comptime direction: Direction) Type {
     const inner = type_of(Child, direction);
     if (inner == .any) return .any;
-    if (@typeInfo(Child) == .@"union" and takes_kind(inner, .none)) @compileError("?" ++ @typeName(Child) ++ ": a variant takes None already");
     const members = inner.members() ++ [_]Type{.none};
     return .{ .one_of = &.{ .members = members } };
 }
@@ -242,19 +243,18 @@ test "a union whose variants take the same value has no type" {
         union(enum) { a: Dict([]const u8, u8), b: Dict([]const u8, bool) },
         union(enum) { a: Check, b: Check },
         union(enum) { a: Handle(Check), b: Handle(Check) },
-        union(enum) { a: ?u8, b: ?bool },
         union(enum) { a: u8, b: Value },
         union(enum) { a: Value, b: u8 },
         union(enum) { a: u8, b: union(enum) { c: bool, d: u16 } },
     };
     inline for (ambiguous) |Host| try std.testing.expect(comptime find_mistake(Host) != null);
     try std.testing.expectEqualStrings("the variants a and c can take the same value", comptime find_mistake(ambiguous[6]).?);
-    inline for (.{ union { a: u8 }, union(enum) {}, union(enum) { a, b: u8 } }) |Host| try std.testing.expect(comptime find_mistake(Host) != null);
+    inline for (.{ union { a: u8 }, union(enum) {}, union(enum) { a, b: u8 }, union(enum) { a: ?u8, b: bool } }) |Host| try std.testing.expect(comptime find_mistake(Host) != null);
     const clear = .{
         union(enum) { a: bool, b: u8 },
         union(enum) { a: bool, b: f64 },
         union(enum) { a: Check, b: Other, c: Handle(Check), d: Handle(Other) },
-        union(enum) { a: ?u8, b: []const u8 },
+        union(enum) { a: Value },
     };
     inline for (clear) |Host| try std.testing.expectEqual(null, comptime find_mistake(Host));
 }
