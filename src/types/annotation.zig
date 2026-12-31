@@ -60,7 +60,8 @@ fn parse_member(parser: *Parser) Error!Type {
     if (parser.type_names > limits.type_parts_max / 2) return parser.fail(position, "the type has more than {d} names", .{limits.type_parts_max / 2});
     const name = (try parser.expect_identifier()).text();
     if (std.mem.eql(u8, name, "typing")) return parse_typing(parser);
-    const found = names.get(name) orelse parser.evaluator.find_type(name) orelse return refuse_name(parser, position, name);
+    if (parser.is_at(.dot)) return parse_type_of_module(parser, position, name);
+    const found = names.get(name) orelse parser.evaluator.find_type(name) orelse return refuse_name(parser, position, name, 0);
     if (!parser.is_at(.left_bracket)) return found;
     const heap = &parser.evaluator.heap;
     switch (found) {
@@ -72,10 +73,27 @@ fn parse_member(parser: *Parser) Error!Type {
     }
 }
 
-fn refuse_name(parser: *Parser, position: u32, name: []const u8) Error {
+/// What follows the name of a module of the host.
+fn parse_type_of_module(parser: *Parser, position: u32, module: []const u8) Error!Type {
+    _ = try parser.expect(.dot);
+    const heap = &parser.evaluator.heap;
+    const short_name = (try parser.expect_identifier()).text();
+    // After the identifier, because the parser keeps its symbols in the scratch memory too.
+    const mark = heap.scratch_start;
+    defer heap.release_scratch(mark);
+    const buffer = try heap.allocate_scratch(u8, module.len + 1 + short_name.len);
+    const name = std.fmt.bufPrint(buffer, "{s}.{s}", .{ module, short_name }) catch unreachable;
+    const found = parser.evaluator.find_type(name) orelse return refuse_name(parser, position, name, module.len + 1);
+    if (parser.is_at(.left_bracket)) return parser.fail(parser.token.start, "{s} has no type parameters", .{name});
+    return found;
+}
+
+/// `prefix_len` counts the letters of the module and the dot. They make a wrong name longer, and not more similar.
+fn refuse_name(parser: *Parser, position: u32, name: []const u8, prefix_len: usize) Error {
     var near: evaluator_module.Nearest = .init(name);
+    near.distance = evaluator_module.Nearest.init(name[prefix_len..]).distance;
     for (names.keys()) |known| near.consider(known);
-    parser.evaluator.consider_types(&near);
+    for (parser.evaluator.types.all()) |entry| near.consider(entry.key.text().?);
     if (near.found) |found| return parser.fail(position, "unknown type: {s} (did you mean {s}?)", .{ name, found });
     return parser.fail(position, "unknown type: {s}", .{name});
 }

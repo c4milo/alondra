@@ -190,7 +190,7 @@ pub const Evaluator = struct {
         evaluator.* = undefined;
     }
 
-    /// Forgets every module, every value, and every name of `define`, `define_function` and `define_type`, and
+    /// Forgets every module, every value, and every name that the host defined, and
     /// starts the count of steps again. It keeps the memory. Define the names again before the next file.
     pub fn reset(evaluator: *Evaluator) void {
         evaluator.heap.reset();
@@ -242,15 +242,17 @@ pub const Evaluator = struct {
         return definition.define_type(evaluator, Host);
     }
 
+    /// Gives every later file a module: a struct with a function for each struct of `types` that is not a handle.
+    /// Annotations write `name.Type`. Each type has the declaration `pub const starlark_module = name`.
+    pub fn define_module(evaluator: *Evaluator, comptime name: []const u8, comptime types: anytype) Error!void {
+        return definition.define_module(evaluator, name, types);
+    }
+
     /// The type of the host with this name.
     pub fn find_type(evaluator: *const Evaluator, name: []const u8) ?Type {
         const position = evaluator.types.find_text(keys.hash_text(name), name) orelse return null;
         const found: *const Type = @ptrFromInt(evaluator.types.entries[position].value.bits());
         return found.*;
-    }
-
-    pub fn consider_types(evaluator: *const Evaluator, near: *Nearest) void {
-        for (evaluator.types.all()) |entry| near.consider(entry.key.cast(String).text());
     }
 
     // Texts.

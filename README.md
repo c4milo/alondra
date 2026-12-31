@@ -98,7 +98,7 @@ functions.
 | Limit the memory of a run | `Options.heap_bytes` |
 | Give values to a file, as the arguments of one of its functions | `evaluator.evaluate_and_call`, as [Give values to a file](#give-values-to-a-file) shows |
 | Call a function that a file defines, after the run | `evaluator.call` |
-| Run many files, each with nothing left from the last | `evaluator.reset`, which also removes what `define`, `define_function` and `define_type` added |
+| Run many files, each with nothing left from the last | `evaluator.reset`, which also removes what `define`, `define_function`, `define_type` and `define_module` added |
 
 Alondra allocates memory in `Evaluator.init` and never again. The values of a run fill one block, which nothing
 frees until `reset` or `deinit`. This makes allocation cheap, but a loop that builds and drops many large values
@@ -358,6 +358,7 @@ the others that we know:
 - `<`, `<=`, `>` and `>=` between two sets fail. Use `issubset` and `issuperset`.
 - An element of a bytes value is an integer: `b"a"[0]` is `97`.
 - There is no option for `while` or for recursion, and there are no modules `json` or `time`.
+- A module of the host is a struct, so `str` shows its functions, and it can be a key of a dict.
 
 ## Types
 
@@ -475,6 +476,31 @@ const Node = struct { content: union(enum) { text: []const u8, nodes: []const No
 `define_type` lets annotations use the name of a Zig type. For a struct it also defines a function of that name, which
 makes a value of the type. An `alondra.Handle(T)` gets the name of `T`, and no function, because only the host makes a
 handle. So a host can define the type `T` or the type `alondra.Handle(T)`, but not both: the second `define_type` fails.
+
+Two parts of a host can need the same name, such as `User`. A module keeps the names apart. Each of its types declares the
+module, and `define_module` defines them together:
+
+```zig
+const User = struct {
+    name: []const u8,
+    shell: Shell = .bash,
+
+    pub const starlark_module = "machine";
+};
+const Shell = enum {
+    bash,
+    zsh,
+
+    pub const starlark_module = "machine";
+};
+
+try evaluator.define_module("machine", .{ User, Shell });
+```
+
+A file then calls `machine.User(name = "ana")`, and writes `machine.User` and `machine.Shell` in annotations. A message
+about a type uses the same name, such as `got str, want machine.User`, and a failure of the call itself starts with
+`User:`. The global names `User` and `Shell` stay free. In a file, the module is a struct. It has a function for each Zig
+struct that is not a handle. An enum, a tagged union and a handle have a name only in annotations.
 
 A function from `define_function` checks every value that it gets. Nothing else checks an annotation while a file
 runs, so a value of the wrong type can still reach a variable or a parameter in these cases:
