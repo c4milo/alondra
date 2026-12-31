@@ -22,15 +22,24 @@ const Value = value_module.Value;
 /// Runs a file, after the modules that it loads. Every file is compiled and checked before the first one runs. The
 /// values of a file are frozen when it ends.
 pub fn run(evaluator: *Evaluator, name: []const u8, source: []const u8) Error!*Module {
+    const module = try compile_all(evaluator, name, source);
+    try run_module(evaluator, module);
+    return module;
+}
+
+/// Compiles and checks a file and the modules that it loads. `run_module` runs them.
+pub fn compile_all(evaluator: *Evaluator, name: []const u8, source: []const u8) Error!*Module {
+    // The end of a file freezes every value, so another file must not run meanwhile.
+    if (evaluator.load_depth != 0 or evaluator.frame != evaluator.frames.ptr) {
+        return evaluator.fail("cannot evaluate {s} while a file runs: use load", .{name});
+    }
     evaluator.type_errors.clear();
     const compiled = compile(evaluator, name, source);
     if (evaluator.type_errors.count() > 0) {
         remove_refused(evaluator);
         if (!has_other_failure(evaluator, compiled)) return evaluator.fail_types();
     }
-    const module = try compiled;
-    try run_module(evaluator, module);
-    return module;
+    return compiled;
 }
 
 /// Removes the modules with type errors, because the host can give corrected sources to the next run.
@@ -52,7 +61,7 @@ fn has_other_failure(evaluator: *const Evaluator, compiled: Error!*Module) bool 
     return false;
 }
 
-fn run_module(evaluator: *Evaluator, module: *Module) Error!void {
+pub fn run_module(evaluator: *Evaluator, module: *Module) Error!void {
     errdefer module.state = .failed;
     // The modules that it loads run first. So no value of this file exists when one of them freezes the heap.
     for (module.loads) |import| {

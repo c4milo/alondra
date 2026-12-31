@@ -166,6 +166,8 @@ pub const Signature = struct {
     is_generic: bool = false,
     /// Whether a file defines the function, and not Zig code.
     is_from_file: bool = false,
+    /// The offset of the `def` in its file.
+    position: u32 = 0,
 
     /// Writes the function as an annotation does, which has no names.
     pub fn format(signature: *const Signature, writer: *std.Io.Writer) std.Io.Writer.Error!void {
@@ -194,6 +196,8 @@ pub const Parameter = struct {
     is_required: bool = true,
     /// What the function uses for an argument that the call leaves out, when that can have a wrong type.
     absent: ?Type = null,
+    /// The offset in its file, for a parameter of a `def`.
+    position: u32 = 0,
 
     pub const Kind = enum {
         /// A call can give it by its place only.

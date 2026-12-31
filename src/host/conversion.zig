@@ -27,7 +27,7 @@ pub const Path = struct {
 
     pub const Step = union(enum) { function: []const u8, field: []const u8, index: usize, key };
 
-    fn then(path: *const Path, step: Step) Path {
+    pub fn then(path: *const Path, step: Step) Path {
         return .{ .outer = path, .step = step, .depth = path.depth + 1 };
     }
 
