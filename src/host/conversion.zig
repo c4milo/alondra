@@ -59,6 +59,7 @@ pub fn read(comptime Host: type, evaluator: *Evaluator, value: Value, path: *con
         .pointer => |pointer| return read_list(pointer.child, evaluator, value, path),
         .@"enum" => return read_choice(Host, evaluator, value, path),
         .@"struct" => return read_struct(Host, evaluator, value, path),
+        .@"union" => return read_union(Host, evaluator, value, path),
         else => comptime unreachable,
     }
 }
@@ -149,6 +150,17 @@ fn read_record(comptime Host: type, evaluator: *Evaluator, value: Value, path: *
     return made;
 }
 
+/// The kind of the value selects the variant. A wrong element then fails at its own place, as in the checker.
+fn read_union(comptime Host: type, evaluator: *Evaluator, value: Value, path: *const Path) Error!Host {
+    const found = try value_type.of(&evaluator.heap, value);
+    inline for (@typeInfo(Host).@"union".fields) |variant| {
+        if (reflection.takes_kind(comptime reflection.type_of(variant.type, .to_host), found)) {
+            return @unionInit(Host, variant.name, try read(variant.type, evaluator, value, path));
+        }
+    }
+    return refuse(Host, evaluator, value, path);
+}
+
 /// The Starlark value for a Zig one.
 pub fn write(evaluator: *Evaluator, host: anytype) Error!Value {
     return write_at(evaluator, host, 0);
@@ -172,13 +184,19 @@ fn write_at(evaluator: *Evaluator, host: anytype, depth: usize) Error!Value {
             for (host) |item| try list_module.append(heap, list, try write_at(evaluator, item, depth + 1));
             return .from_object(list);
         },
-        .@"struct" => {
-            if (comptime reflection.is_handle(Host)) return .from_object(try heap.create(object.Handle, 0, .{ .index = host.index, .type = &Host.handle_type }));
-            if (comptime reflection.is_dict(Host)) return write_dict(evaluator, host, depth);
-            return write_record(evaluator, host, depth);
+        .@"struct" => return write_struct(evaluator, host, depth),
+        .@"union" => switch (host) {
+            inline else => |payload| return write_at(evaluator, payload, depth + 1),
         },
         else => comptime unreachable,
     }
+}
+
+fn write_struct(evaluator: *Evaluator, host: anytype, depth: usize) Error!Value {
+    const Host = @TypeOf(host);
+    if (comptime reflection.is_handle(Host)) return .from_object(try evaluator.heap.create(object.Handle, 0, .{ .index = host.index, .type = &Host.handle_type }));
+    if (comptime reflection.is_dict(Host)) return write_dict(evaluator, host, depth);
+    return write_record(evaluator, host, depth);
 }
 
 fn write_integer(evaluator: *Evaluator, number: anytype) Error!Value {

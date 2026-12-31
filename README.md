@@ -432,9 +432,33 @@ The checker then refuses `site(name = "shop", scheme = "htps")` with `"htps" is 
 Without the checker, the call fails with the same words when it runs.
 
 A call must name each argument. A field or a result can be a `bool`, an integer of up to 64 bits, a float, a
-`[]const u8`, a `[]const T`, an optional, an enum, a struct, an `alondra.Dict(K, V)`, an `alondra.Handle(T)`, or an
-`alondra.Value`, which takes any value. Another type is a compile error. A float field also takes an `int`. The strings
-and slices that a function gets stay valid until `reset`.
+`[]const u8`, a `[]const T`, an optional, an enum, a tagged union, a struct, an `alondra.Dict(K, V)`, an
+`alondra.Handle(T)`, or an `alondra.Value`, which takes any value. Another type is a compile error. A float field also
+takes an `int`. The strings and slices that a function gets stay valid until `reset`.
+
+A tagged union lets a field take values of several types:
+
+```zig
+const Command = union(enum) { text: []const u8, list: []const []const u8 };
+const Script = struct { commands: []const Command, last: ?Command = null };
+```
+
+A file then writes `commands = ["make", ["echo", "a b"]]`, and the function gets a `.text` and a `.list`. Annotations and
+messages show the union as `str | list[str]`. For `commands = ["make", 7]`, the checker points to the `7` with
+`an element: got int, want str | list[str]`.
+
+The type of a value selects the variant, so two variants that can take the same value are a compile error:
+
+| Two variants | Together |
+| --- | --- |
+| A `bool` and an integer or a float | Allowed, because a `bool` is not an `int` |
+| Two different structs, or handles of two different types | Allowed |
+| An integer and a float | Compile error. A float alone takes both |
+| An enum and a string, or two enums | Compile error. An enum is a string in a file |
+| Two lists, or two dicts | Compile error, because both can be empty. Put the union inside: `[]const Command` |
+| An `alondra.Value` and any other type | Compile error |
+
+A variant needs a type. To take `None` too, make the union optional.
 
 `define_type` lets annotations use the name of a Zig type. For a struct it also defines a function of that name, which
 makes a value of the type. An `alondra.Handle(T)` gets the name of `T`, and no function, because only the host makes a

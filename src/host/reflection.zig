@@ -1,5 +1,5 @@
-//! The type of the values that a Zig type stands for. A struct becomes a record, an enum a choice of texts, and an
-//! optional a union with `None`.
+//! The type of the values that a Zig type stands for. A struct becomes a record, an enum a choice of texts, an
+//! optional a union with `None`, and a tagged union a union of the types of its variants.
 const std = @import("std");
 const limits = @import("../limits.zig");
 const type_module = @import("../types/type.zig");
@@ -71,8 +71,58 @@ fn find_type(comptime Host: type, comptime direction: Direction) Type {
             .{ .dict = &entry_of(Host, direction) }
         else
             .{ .record = &Record(Host).record },
+        .@"union" => union_of(Host, direction),
         else => refuse(Host),
     };
+}
+
+fn union_of(comptime Host: type, comptime direction: Direction) Type {
+    if (find_mistake(Host)) |mistake| @compileError(@typeName(Host) ++ ": " ++ mistake);
+    var members: []const Type = &.{};
+    for (@typeInfo(Host).@"union".fields) |variant| members = members ++ type_of(variant.type, direction).members();
+    if (members.len == 1) return members[0];
+    const all = members;
+    return .{ .one_of = &.{ .members = all } };
+}
+
+/// Why no Starlark type stands for the union, or null when one does. The kind of a value must select its variant, so
+/// two variants cannot take values of one kind.
+fn find_mistake(comptime Host: type) ?[]const u8 {
+    const information = @typeInfo(Host).@"union";
+    if (information.tag_type == null) return "a union for Starlark needs a tag, as in union(enum)";
+    if (information.fields.len == 0) return "a union for Starlark needs a variant";
+    for (information.fields, 0..) |variant, i| {
+        if (variant.type == void) return "the variant " ++ variant.name ++ " has no type: for None, make the union optional";
+        for (information.fields[0..i]) |other| {
+            if (have_same_kind(type_of(other.type, .to_host), type_of(variant.type, .to_host))) {
+                return "the variants " ++ other.name ++ " and " ++ variant.name ++ " can take the same value";
+            }
+        }
+    }
+    return null;
+}
+
+fn have_same_kind(left: Type, right: Type) bool {
+    for (left.members()) |a| {
+        if (takes_kind(right, a)) return true;
+    }
+    return takes_kind(left, right);
+}
+
+/// Whether a type of the host takes values of the kind of `found`. This does not look at the elements of a collection,
+/// because an empty one has none.
+pub fn takes_kind(wanted: Type, found: Type) bool {
+    for (wanted.members()) |member| {
+        const is_taken = switch (member) {
+            .any => true,
+            .string, .choice => found == .string or found == .choice,
+            .record => |record| found == .record and found.record == record,
+            .handle => |handle| found == .handle and found.handle == handle,
+            else => std.meta.activeTag(found) == member,
+        };
+        if (is_taken) return true;
+    }
+    return false;
 }
 
 fn list_of(comptime Host: type, comptime direction: Direction) Type {
@@ -94,6 +144,7 @@ fn Holder(comptime Host: type, comptime direction: Direction) type {
 fn optional_of(comptime Child: type, comptime direction: Direction) Type {
     const inner = type_of(Child, direction);
     if (inner == .any) return .any;
+    if (@typeInfo(Child) == .@"union" and takes_kind(inner, .none)) @compileError("?" ++ @typeName(Child) ++ ": a variant takes None already");
     const members = inner.members() ++ [_]Type{.none};
     return .{ .one_of = &.{ .members = members } };
 }
@@ -161,4 +212,49 @@ test "a Zig type has a Starlark type" {
     try std.testing.expectEqualStrings("list[Scheme]", try std.fmt.bufPrint(&buffer, "{f}", .{record.find("schemes").?.type}));
     try std.testing.expectEqualStrings("dict[str, float]", try std.fmt.bufPrint(&buffer, "{f}", .{record.find("tags").?.type}));
     try std.testing.expectEqualStrings("dict[str, float | int]", try std.fmt.bufPrint(&buffer, "{f}", .{Record(Check).parameters[3].type}));
+}
+
+test "a union has the types of its variants" {
+    const Scheme = enum { http, https };
+    const Mixed = union(enum) { switched: bool, count: u8, scheme: Scheme, names: []const []const u8 };
+    const Outer = union(enum) { mixed: Mixed, weight: Dict([]const u8, f64) };
+    var buffer: [96]u8 = undefined;
+    try std.testing.expectEqualStrings("bool | int | Scheme | list[str]", try std.fmt.bufPrint(&buffer, "{f}", .{type_of(Mixed, .to_host)}));
+    try std.testing.expectEqualStrings("bool | int | Scheme | list[str] | None", try std.fmt.bufPrint(&buffer, "{f}", .{type_of(?Mixed, .to_host)}));
+    try std.testing.expectEqualStrings("bool | int | Scheme | list[str] | dict[str, float | int]", try std.fmt.bufPrint(&buffer, "{f}", .{type_of(Outer, .to_host)}));
+    try std.testing.expectEqual(Type.string, type_of(union(enum) { text: []const u8 }, .to_host));
+}
+
+test "a union whose variants take the same value has no type" {
+    const Scheme = enum { http, https };
+    const Mode = enum { fast, safe };
+    const Check = struct { path: []const u8 };
+    const Other = struct { path: []const u8 };
+    const ambiguous = .{
+        union(enum) { a: u8, b: f64 },
+        union(enum) { a: f64, b: u8 },
+        union(enum) { a: u8, b: i64 },
+        union(enum) { a: Scheme, b: Mode },
+        union(enum) { a: Scheme, b: []const u8 },
+        union(enum) { a: []const u8, b: Scheme },
+        union(enum) { a: []const u8, b: []const []const u8, c: []const u8 },
+        union(enum) { a: []const u16, b: []const []const u8 },
+        union(enum) { a: Dict([]const u8, u8), b: Dict([]const u8, bool) },
+        union(enum) { a: Check, b: Check },
+        union(enum) { a: Handle(Check), b: Handle(Check) },
+        union(enum) { a: ?u8, b: ?bool },
+        union(enum) { a: u8, b: Value },
+        union(enum) { a: Value, b: u8 },
+        union(enum) { a: u8, b: union(enum) { c: bool, d: u16 } },
+    };
+    inline for (ambiguous) |Host| try std.testing.expect(comptime find_mistake(Host) != null);
+    try std.testing.expectEqualStrings("the variants a and c can take the same value", comptime find_mistake(ambiguous[6]).?);
+    inline for (.{ union { a: u8 }, union(enum) {}, union(enum) { a, b: u8 } }) |Host| try std.testing.expect(comptime find_mistake(Host) != null);
+    const clear = .{
+        union(enum) { a: bool, b: u8 },
+        union(enum) { a: bool, b: f64 },
+        union(enum) { a: Check, b: Other, c: Handle(Check), d: Handle(Other) },
+        union(enum) { a: ?u8, b: []const u8 },
+    };
+    inline for (clear) |Host| try std.testing.expectEqual(null, comptime find_mistake(Host));
 }

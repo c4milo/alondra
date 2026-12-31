@@ -46,7 +46,8 @@ cargo. `zig build run-file -Doptimize=ReleaseSafe -- --times 5 <file>` measures 
   is about several errors in one run. A change of `Failure.render` goes into
   [test/failure_render_test.zig](test/failure_render_test.zig). A change of `capture_trace` goes into
   [test/stack_trace_test.zig](test/stack_trace_test.zig). A change of `define_function` or `define_type` goes into
-  [test/host_types_test.zig](test/host_types_test.zig), one of `evaluate_and_call` into
+  [test/host_types_test.zig](test/host_types_test.zig), one of the tagged unions of a host into
+  [test/host_union_test.zig](test/host_union_test.zig), one of `evaluate_and_call` into
   [test/host_call_test.zig](test/host_call_test.zig), and a change of `Handle` into
   [test/handle_test.zig](test/handle_test.zig). A change of the steps of the hash table goes into
   [test/table_steps_test.zig](test/table_steps_test.zig), and a change of the steps for the entries that an operation
