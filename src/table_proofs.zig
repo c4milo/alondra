@@ -42,31 +42,48 @@ pub fn proof_a_lookup_stays_in_the_index() void {
 }
 pub const proof_a_lookup_stays_in_the_index_options: sapo.Options = .{ .unwind = 2 * capacity + 1 };
 
-/// A new entry changes exactly one place of the index. The place was empty, and leads to that entry afterwards.
-pub fn proof_a_new_entry_takes_an_empty_place() void {
+/// The fast lookup reads only places of the index, and gives only positions of entries.
+pub fn proof_a_near_lookup_stays_in_the_index() void {
     var entries: [capacity]Entry = undefined;
+    var places: Places = undefined;
+    const table = any_indexed_table(&entries, &places);
+    switch (table.find_near(sapo.any(u32))) {
+        .entry => |position| sapo.assert(position < table.len, "the position is that of an entry"),
+        .absent => {},
+        .far => sapo.assert(false, "a small index has an empty place near"),
+    }
+}
+pub const proof_a_near_lookup_stays_in_the_index_options: sapo.Options = .{ .unwind = 2 * capacity + 1 };
+
+/// A new entry changes exactly one place of the index, which leads to that entry afterwards. The place was empty, or it
+/// led to a removed entry with the same hash.
+pub fn proof_a_new_entry_takes_a_free_place() void {
+    var entries: [capacity]Entry = undefined;
+    for (&entries) |*entry| entry.key = @enumFromInt(sapo.any(u64));
     var places: Places = undefined;
     var table = any_indexed_table(&entries, &places);
     sapo.assume(table.len < capacity);
     const before = places;
     const hash = sapo.any(u32);
     var heap: Heap = undefined;
-    table.append(&heap, hash, .from_small(1), .none) catch return sapo.assert(false, "the table has space");
+    _ = table.append(&heap, hash, .from_small(1), .none) catch return sapo.assert(false, "the table has space");
     var changed: usize = 0;
     for (places, before) |place, old| changed += @intFromBool(place != old);
     sapo.assert(changed == 1, "one place changes");
     const index = sapo.any(usize);
     sapo.assume(index < places.len and places[index] != before[index]);
-    sapo.assert(before[index].position == 0, "the place was empty");
+    const old = before[index];
+    const was_removed = old.position != 0 and old.hash == hash and entries[old.position - 1].key == .unbound;
+    sapo.assert(old.position == 0 or was_removed, "the place was free");
     sapo.assert(places[index] == Place{ .hash = hash, .position = table.len }, "the place leads to the new entry");
 }
-pub const proof_a_new_entry_takes_an_empty_place_options: sapo.Options = .{
+pub const proof_a_new_entry_takes_a_free_place_options: sapo.Options = .{
     .unwind = 2 * capacity + 1,
     .stubs = &.{sapo.stub_private("value.table.Table.grow", refuse_growth)},
 };
 
 /// The table of that proof has space for one more entry, so `grow` must not run.
-fn refuse_growth(table: *Table, heap: *Heap) Heap.Error!void {
+fn refuse_growth(table: *Table, heap: *Heap) Heap.Error!usize {
     _ = .{ table, heap };
     return error.HeapFull;
 }
@@ -120,7 +137,7 @@ pub fn proof_an_append_keeps_each_entry() void {
     const old_count = table.count;
     var heap: Heap = undefined;
     const key: Value = .from_small(sapo.any(i63));
-    table.append(&heap, sapo.any(u32), key, .none) catch return sapo.assert(false, "the table has space");
+    _ = table.append(&heap, sapo.any(u32), key, .none) catch return sapo.assert(false, "the table has space");
     sapo.assert(table.len <= small_capacity and table.count == old_count + 1, "the table has one entry more");
     sapo.assert(entries[table.len - 1].key == key, "the last entry is the new one");
     const old = sapo.any(usize);

@@ -4,6 +4,7 @@ const stdx = @import("stdx");
 const byte_search = @import("byte_search.zig");
 const evaluator_module = @import("../run/evaluator.zig");
 const integer = @import("../value/integer.zig");
+const keys = @import("../value/keys.zig");
 const text_builder = @import("../value/text_builder.zig");
 const token_module = @import("token.zig");
 const value_module = @import("../value/value.zig");
@@ -67,7 +68,7 @@ pub fn read_text(evaluator: *Evaluator, token: Token) Error!Value {
     const is_bytes = token.kind == .bytes;
     const special_at = byte_search.find_any(content, special_bytes) orelse {
         if (is_bytes) return .from_object(try evaluator.heap.new_bytes(content));
-        return .from_object(try evaluator.intern(content));
+        return .from_object(try evaluator.intern_hashed(content, keys.hash_text(content)));
     };
     var reader: Reader = .{
         .evaluator = evaluator,

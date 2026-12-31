@@ -72,7 +72,7 @@ pub const methods = struct {
         if (try keys_module.find(evaluator, table, hash, key)) |position| return table.entries[position].value;
         try subscript.check_mutable(evaluator, receiver(arguments), "insert into");
         const value = arguments.optional(1) orelse .none;
-        try table.append(&evaluator.heap, hash, key, value);
+        try keys_module.append(evaluator, table, hash, key, value);
         return value;
     }
 

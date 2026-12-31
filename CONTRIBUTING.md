@@ -47,7 +47,8 @@ cargo. `zig build run-file -Doptimize=ReleaseSafe -- --times 5 <file>` measures 
   [test/failure_render_test.zig](test/failure_render_test.zig). A change of `capture_trace` goes into
   [test/stack_trace_test.zig](test/stack_trace_test.zig). A change of `define_function` or `define_type` goes into
   [test/host_types_test.zig](test/host_types_test.zig), and a change of `Handle` into
-  [test/handle_test.zig](test/handle_test.zig). A change of a function of `math` goes into
+  [test/handle_test.zig](test/handle_test.zig). A change of the steps of the hash table goes into
+  [test/table_steps_test.zig](test/table_steps_test.zig). A change of a function of `math` goes into
   [test/math_test.zig](test/math_test.zig), one of `regex` into
   [test/regex_test.zig](test/regex_test.zig), a change of the formatter into
   [test/format_test.zig](test/format_test.zig), a change of the cognitive complexity scores into

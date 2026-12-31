@@ -109,12 +109,12 @@ pub const Parser = struct {
 
     pub fn symbol_of(parser: *Parser, text: []const u8) Error!*ast.Symbol {
         const hash = keys.hash_text(text);
-        if (parser.symbols.find_text(hash, text)) |position| {
+        if (try keys.find_text(parser.evaluator, &parser.symbols, hash, text)) |position| {
             return @ptrFromInt(parser.symbols.entries[position].value.bits());
         }
         const name = try parser.evaluator.intern_hashed(text, hash);
         const symbol = try parser.evaluator.heap.create_scratch(ast.Symbol, .{ .name = name });
-        try parser.symbols.append(&parser.evaluator.heap, hash, .from_object(name), .from_object(symbol));
+        try keys.append(parser.evaluator, &parser.symbols, hash, .from_object(name), .from_object(symbol));
         return symbol;
     }
 };

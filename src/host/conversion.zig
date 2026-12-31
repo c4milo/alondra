@@ -140,7 +140,7 @@ fn read_record(comptime Host: type, evaluator: *Evaluator, value: Value, path: *
     var made: Host = undefined;
     inline for (@typeInfo(Host).@"struct".fields) |field| {
         // The constructor sets every field.
-        const found = (try attributes.find(evaluator, value, try evaluator.intern(field.name))).?;
+        const found = (try attributes.find(evaluator, value, try evaluator.intern_hashed(field.name, keys.hash_text(field.name)))).?;
         @field(made, field.name) = try read(field.type, evaluator, found, &path.then(.{ .field = field.name }));
     }
     return made;
@@ -163,7 +163,7 @@ fn write_at(evaluator: *Evaluator, host: anytype, depth: usize) Error!Value {
         .int => return write_integer(evaluator, host),
         .float => return heap.new_float(host),
         .optional => return if (host) |known| write_at(evaluator, known, depth + 1) else .none,
-        .@"enum" => return .from_object(try evaluator.intern(@tagName(host))),
+        .@"enum" => return .from_object(try evaluator.intern_hashed(@tagName(host), keys.hash_text(@tagName(host)))),
         .pointer => {
             const list = try list_module.create_with_capacity(heap, host.len);
             for (host) |item| try list_module.append(heap, list, try write_at(evaluator, item, depth + 1));
@@ -209,7 +209,7 @@ pub fn create_record(comptime Host: type, evaluator: *Evaluator, fields: FieldVa
     var names: [members.len]Value = undefined;
     var values: [members.len]Value = undefined;
     inline for (members, 0..) |member, i| {
-        names[i] = .from_object(try evaluator.intern(member.name));
+        names[i] = .from_object(try evaluator.intern_hashed(member.name, keys.hash_text(member.name)));
         values[i] = @field(fields, member.name);
     }
     const made = try structures.create(&evaluator.heap, &names, &values);

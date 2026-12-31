@@ -7,6 +7,7 @@ const compiler_module = @import("compiler.zig");
 const compiler_statement = @import("compiler_statement.zig");
 const evaluator_module = @import("../run/evaluator.zig");
 const instruction_module = @import("instruction.zig");
+const keys = @import("../value/keys.zig");
 const limits = @import("../limits.zig");
 const object = @import("../value/object.zig");
 const value_module = @import("../value/value.zig");
@@ -106,9 +107,10 @@ fn finish(compiler: *Compiler) Error!*Code {
     const has_default = try heap.allocate_array(bool, shape.plain);
     fill_defaults(function, has_default);
     const has_cleared = compiler.cleared_end > compiler.cleared_start;
+    const unnamed = if (compiler.is_file()) code_module.file_function_name else "lambda";
     const code: *Code = @ptrCast(try heap.allocate(@sizeOf(Code)));
     code.* = .{
-        .name = if (function.symbol) |symbol| symbol.name else try compiler.evaluator.intern(if (compiler.is_file()) code_module.file_function_name else "lambda"),
+        .name = if (function.symbol) |symbol| symbol.name else try compiler.evaluator.intern_hashed(unnamed, keys.hash_text(unnamed)),
         .module = compiler.module,
         .instructions = try compiler.instructions.keep(heap),
         .positions = try compiler.positions.keep(heap),

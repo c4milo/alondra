@@ -121,7 +121,7 @@ fn insert_first(evaluator: *Evaluator, dict_value: Value, key: Value, value: Val
     const dict = dict_value.cast(object.Dict);
     const hash = try keys.hash(evaluator, key);
     if (try keys.find(evaluator, &dict.table, hash, key) != null) return evaluator.fail_value("duplicate key: ", key, "");
-    try dict.table.append(&evaluator.heap, hash, key, value);
+    try keys.append(evaluator, &dict.table, hash, key, value);
 }
 
 fn unpack_other(evaluator: *Evaluator, value: Value, targets: []Value) Error!void {
