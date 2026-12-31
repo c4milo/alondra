@@ -1,5 +1,5 @@
 //! `x.name`: the methods of the built-in types, the fields of a struct and those of the host's values.
-const std = @import("std");
+const comparison = @import("../value/comparison.zig");
 const evaluator_module = @import("evaluator.zig");
 const methods = @import("../builtin/methods.zig");
 const object = @import("../value/object.zig");
@@ -15,7 +15,7 @@ pub fn get(evaluator: *Evaluator, value: Value, name: *object.String) Error!Valu
 
 /// The attribute, or null when the value has none of that name.
 pub fn find(evaluator: *Evaluator, value: Value, name: *object.String) Error!?Value {
-    if (value.as(object.Structure)) |structure| return find_field(structure, name);
+    if (value.as(object.Structure)) |structure| return find_field(evaluator, structure, name);
     if (value.as(object.Native)) |native| {
         const attribute = native.interface.attribute orelse return null;
         return attribute(evaluator, native.pointer, name.text());
@@ -25,17 +25,29 @@ pub fn find(evaluator: *Evaluator, value: Value, name: *object.String) Error!?Va
     return Value.from_object(try evaluator.heap.create(object.BoundMethod, 0, .{ .method = method, .receiver = value }));
 }
 
+/// A struct with more fields than this is searched only by the order of its names, so that no read passes all of them.
+const fields_scanned_max = 64;
+
 /// The names of a struct are in the order of their bytes.
-fn find_field(structure: *const object.Structure, name: *object.String) ?Value {
+inline fn find_field(evaluator: *Evaluator, structure: *const object.Structure, name: *object.String) Error!?Value {
     const names = structure.names();
-    for (names, structure.values()) |known, field| {
-        if (known == Value.from_object(name)) return field;
+    if (names.len <= fields_scanned_max) {
+        // Equal names of the sources are one object, so in most reads it is enough to compare addresses.
+        for (names, structure.values()) |known, field| {
+            if (known == Value.from_object(name)) return field;
+        }
     }
+    return search_fields(evaluator, structure, name.text());
+}
+
+/// It is a function of its own to keep the read of a field of a small struct fast.
+noinline fn search_fields(evaluator: *Evaluator, structure: *const object.Structure, name: []const u8) Error!?Value {
+    const names = structure.names();
     var low: usize = 0;
     var high = names.len;
     while (low < high) {
         const middle = low + (high - low) / 2;
-        switch (std.mem.order(u8, names[middle].cast(object.String).text(), name.text())) {
+        switch (try comparison.order_text(evaluator, names[middle].cast(object.String).text(), name)) {
             .eq => return structure.values()[middle],
             .lt => low = middle + 1,
             .gt => high = middle,

@@ -1,5 +1,5 @@
-//! Tests of the steps that an operation takes for the entries of a dict or a set, the arguments of a call, and the
-//! conversions and fields of a format. The keys are ordinary, so the hash table takes no steps of its own.
+//! Tests of the steps that an operation takes for the entries of a dict or a set, the arguments of a call, the fields
+//! of a struct, and the conversions and fields of a format. The keys are ordinary, so the hash table takes no steps of its own.
 const std = @import("std");
 const alondra = @import("alondra");
 
@@ -25,6 +25,7 @@ fn run(setup: []const u8, operation: []const u8, steps_max: u64) !u64 {
     var evaluator: Evaluator = undefined;
     try evaluator.init(gpa, .{ .heap_bytes = 8 << 20, .steps_max = steps_max });
     defer evaluator.deinit(gpa);
+    try evaluator.define("struct", alondra.struct_constructor());
     try evaluator.define_function("read_list", &{}, read_list);
     try evaluator.define_function("read_dict", &{}, read_dict);
     _ = evaluator.evaluate("test.star", source) catch |err| {
@@ -152,6 +153,36 @@ test "a long field of a format takes a step for 64 bytes" {
             .steps = 1 + 2 + 1 + 2 + 2 + 2 * 2,
         },
     });
+}
+
+/// The names have 1,025 bytes and differ in the last one. Two texts share two blocks of 512 bytes, of 8 steps each.
+const long_fields = "d = {\"a\" * 1024 + c: 0 for c in \"xyz\".elems()}\nz = \"a\" * 1024 + \"z\"\n";
+
+test "a struct takes steps for the fields that it sorts and for the long names that it compares" {
+    try expect_steps(&.{
+        .{ .operation = "s = struct()\n", .setup = "", .steps = 1 },
+        .{ .operation = "s = struct(c = 0, a = 0, b = 0)\n", .setup = "", .steps = 1 + 3 },
+        // The sort reads the 1,000 fields once, and again in each of its 7 merges.
+        .{ .setup = names, .operation = "s = struct(**d)\n", .steps = 1 + 1000 + 8 * 1000 },
+        // The names are in order, so the sort compares each with the one before it.
+        .{ .setup = long_fields, .operation = "s = struct(**d)\n", .steps = 1 + 3 + 3 + 2 * 16 },
+        // The search compares the name with that of the second field and then with that of the third.
+        .{ .setup = long_fields ++ "s = struct(**d)\n", .operation = "x = getattr(s, z)\n", .steps = 1 + 2 * 16 },
+        .{ .setup = "s = struct(a = 0, b = 0)\n", .operation = "x = s.b\n", .steps = 0 },
+    });
+}
+
+test "a file reads each field of a struct with few fields and of one with many" {
+    const source =
+        \\def check(n):
+        \\    s = struct(**{"f%d" % i: i for i in range(n)})
+        \\    wrong = [i for i in range(n) if getattr(s, "f%d" % i) != i]
+        \\    return wrong == [] and not hasattr(s, "f") and not hasattr(s, "f%d" % n) and s.f0 == 0 and s.f9 == 9
+        \\x = [None for n in (10, 64, 65, 1000) if not check(n)]
+        \\x == [] or fail(x)
+        \\
+    ;
+    _ = try run("", source, 1_000_000);
 }
 
 test "a call whose arguments take the last steps fails at the limit" {
