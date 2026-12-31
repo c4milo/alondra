@@ -538,6 +538,8 @@ try evaluator.define_function("site", &sites, add_site);
 ```
 
 The checker then refuses `site(name = "shop", scheme = "htps")` with `"htps" is not a Scheme (did you mean "https"?)`.
+When no allowed string is close, as for `"ftp"`, the message lists them: `"ftp" is not a Scheme, want "http" or "https"`.
+For an enum of more than 10 strings, it lists the first 10 and then the number of the others, such as `and 2 more`.
 Without the checker, the call fails with the same words when it runs.
 
 A call must name each argument. A field or a result can be a `bool`, an integer of up to 64 bits, a float, a

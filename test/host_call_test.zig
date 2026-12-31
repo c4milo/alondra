@@ -126,7 +126,7 @@ test "an error names the wrong element" {
     for ([_]Case{
         .{ "list[str]", 1, "got int, want str" },
         .{ "list[str] | None", 1, "got int, want str" },
-        .{ "list[Scheme]", 0, "\"a\" is not a Scheme" },
+        .{ "list[Scheme]", 0, "\"a\" is not a Scheme, want \"http\" or \"https\"" },
     }) |case| {
         const annotation, const index, const message = case;
         var source_buffer: [128]u8 = undefined;
@@ -139,6 +139,7 @@ test "an error names the wrong element" {
     try expect_refusal("def main(x: dict[str, list[int]]) -> None:\n    pass\n", .{ .x = tags }, "test.star:1:10: main: for parameter x.team[0]: got str, want int\n");
     try expect_refusal("def main(x: dict[int, typing.Any]) -> None:\n    pass\n", .{ .x = tags }, "test.star:1:10: main: for parameter x: a key: got str, want int\n");
     try expect_refusal("def main(x: Scheme) -> None:\n    pass\n", .{ .x = "htps" }, "test.star:1:10: main: for parameter x: \"htps\" is not a Scheme (did you mean \"https\"?)\n");
+    try expect_refusal("def main(x: Scheme | None) -> None:\n    pass\n", .{ .x = "ftp" }, "test.star:1:10: main: for parameter x: \"ftp\" is not a Scheme, want \"http\" or \"https\"\n");
     try expect_refusal("def main(x: int) -> None:\n    pass\n", .{ .x = Zone{ .name = "z" } }, "test.star:1:10: main: for parameter x: got Zone, want int\n");
 }
 

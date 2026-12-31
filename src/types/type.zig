@@ -147,6 +147,22 @@ pub const Choice = struct {
         }
         return false;
     }
+
+    /// The texts for a message, such as `"http" or "https"`.
+    pub fn alternatives(choice: *const Choice) std.fmt.Alt(*const Choice, write_alternatives) {
+        return .{ .data = choice };
+    }
+
+    fn write_alternatives(choice: *const Choice, writer: *std.Io.Writer) std.Io.Writer.Error!void {
+        const shown = choice.texts[0..@min(choice.texts.len, limits.choice_texts_max)];
+        const omitted = choice.texts.len - shown.len;
+        for (shown, 0..) |text, index| {
+            const is_last = index == choice.texts.len - 1;
+            if (index > 0) try writer.writeAll(if (is_last) " or " else ", ");
+            try writer.print("\"{s}\"", .{text});
+        }
+        if (omitted > 0) try writer.print(" and {d} more", .{omitted});
+    }
 };
 
 /// The type of the handles that stand for one kind of thing of the host. Two are the same type only when they are the
