@@ -80,6 +80,7 @@ fn add_tests(b: *std.Build, step: *std.Build.Step, modules: Modules) void {
         .{ "host types", "test/host_types_test.zig" },
         .{ "host module", "test/host_module_test.zig" },
         .{ "host large module", "test/host_large_module_test.zig" },
+        .{ "host function module", "test/host_function_module_test.zig" },
         .{ "host union", "test/host_union_test.zig" },
         .{ "host call", "test/host_call_test.zig" },
         .{ "handle", "test/handle_test.zig" },

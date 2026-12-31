@@ -59,6 +59,8 @@ pub const create_math = @import("builtin/math_module.zig").create;
 pub const create_regex = @import("builtin/regex_module.zig").create;
 /// What `regex.search` returns. `Evaluator.define_type` lets annotations name it, as `Match`.
 pub const RegexMatch = @import("builtin/regex_module.zig").Match;
+/// Makes a module with functions of the host, for `Evaluator.define`.
+pub const create_module = @import("host/function_module.zig").create_module;
 /// Makes a struct from Zig.
 pub const create_struct = @import("builtin/structures.zig").create;
 /// Goes through the elements of a list, a dict or another iterable value.

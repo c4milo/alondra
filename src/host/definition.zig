@@ -19,8 +19,17 @@ const Type = type_module.Type;
 const Value = @import("../value/value.zig").Value;
 
 pub fn define_function(evaluator: *Evaluator, name: []const u8, context: anytype, comptime function: anytype) Error!void {
+    try evaluator.define(name, try create_function(evaluator, name, context, function));
+}
+
+pub fn create_function(evaluator: *Evaluator, name: []const u8, context: anytype, comptime function: anytype) Error!Value {
     const Adapted = Adapter(@TypeOf(context), function);
-    try evaluator.define(name, try create_builtin(evaluator, name, Adapted.call, &Adapted.signature, @ptrCast(@constCast(context))));
+    return create_builtin(evaluator, name, Adapted.call, &Adapted.signature, @ptrCast(@constCast(context)));
+}
+
+/// The type of a function from `create_function`, for the same `Context` and `function`.
+pub fn signature_of(comptime Context: type, comptime function: anytype) *const Signature {
+    return &Adapter(Context, function).signature;
 }
 
 pub fn define_type(evaluator: *Evaluator, comptime Host: type) Error!void {
@@ -30,7 +39,7 @@ pub fn define_type(evaluator: *Evaluator, comptime Host: type) Error!void {
 }
 
 /// The work of Zig at compile time for one module. The default of 1000 is not enough for 26 types.
-const module_branches_max = 1_000_000;
+pub const module_branches_max = 1_000_000;
 
 /// A struct whose fields are the functions that make the values of `types`.
 pub fn define_module(evaluator: *Evaluator, comptime name: []const u8, comptime types: anytype) Error!void {
@@ -48,11 +57,15 @@ pub fn define_module(evaluator: *Evaluator, comptime name: []const u8, comptime 
         constructors[count] = try create_constructor(evaluator, Host);
         count += 1;
     }
-    const module = try structures.create(&evaluator.heap, names[0..count], constructors[0..count]);
-    // Without a record of its own, the checker infers the type of this struct, and stops at `limits.type_parts_max` parts.
-    // A module can have more.
-    module.cast(object.Structure).record = &Module(types).record;
-    try evaluator.define(name, module);
+    try evaluator.define(name, try create_module_struct(evaluator, names[0..count], constructors[0..count], &Module(types).record));
+}
+
+/// A struct with a record of its own. Without one, the checker infers the type of the struct, and stops at
+/// `limits.type_parts_max` parts. A module can have more.
+pub fn create_module_struct(evaluator: *Evaluator, names: []const Value, values: []const Value, record: *const type_module.Record) Error!Value {
+    const module = try structures.create(&evaluator.heap, names, values);
+    module.cast(object.Structure).record = record;
+    return module;
 }
 
 fn assert_module(comptime name: []const u8, comptime types: anytype) void {

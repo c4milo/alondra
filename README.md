@@ -83,6 +83,7 @@ functions.
 | --- | --- |
 | Give files a name of your own, such as `struct` or a function in Zig | `evaluator.define` |
 | Give files the functions of `math` | `evaluator.define("math", try alondra.create_math(&evaluator))` |
+| Give files a module with functions of the host, such as `aws.data.vpc` | `evaluator.define("aws", try alondra.create_module(&evaluator, "aws", &host, .{ .data = .{ .vpc = find_vpc } }))` |
 | Give files regular expressions | `evaluator.define("regex", try alondra.create_regex(&evaluator))` |
 | Give files a function whose parameters are a Zig struct | `evaluator.define_function`, as [Types](#types) shows |
 | Let files `load` other files | `Options.loader`, which returns the source of a module |
@@ -532,6 +533,18 @@ A file then calls `machine.User(name = "ana")`, and writes `machine.User` and `m
 about a type uses the same name, such as `got str, want machine.User`, and a failure of the call itself starts with
 `User:`. The global names `User` and `Shell` stay free. In a file, the module is a struct. It has a function for each Zig
 struct that is not a handle. An enum, a tagged union and a handle have a name only in annotations.
+
+`create_module` makes a module with functions of the host. A struct inside its last argument is a module inside the module:
+
+```zig
+const data = .{ .vpc = find_vpc, .subnet = find_subnet };
+try evaluator.define("aws", try alondra.create_module(&evaluator, "aws", &host, .{ .data = data }));
+```
+
+A file then calls `aws.data.vpc(name = "web")`. Each function is one that `define_function` takes, and all of them get the same
+context, here `&host`. A failure for a wrong argument starts with the full name, such as
+`aws.data.vpc: missing argument for name`. A message of the checker has the last name at the call, as in
+`vpc: for parameter name: got int, want str`.
 
 A function from `define_function` checks every value that it gets. Nothing else checks an annotation while a file
 runs, so a value of the wrong type can still reach a variable or a parameter in these cases:
