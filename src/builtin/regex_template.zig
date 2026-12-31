@@ -29,6 +29,7 @@ pub const Template = struct {
         try evaluator.spend_bytes(source.len);
         // Each `\` ends one part, and the end of the text ends the last one.
         const parts = try evaluator.heap.allocate_scratch(Part, std.mem.countScalar(u8, source, '\\') + 1);
+        try evaluator.spend(parts.len);
         var parser: Parser = .{ .evaluator = evaluator, .pattern = pattern, .rest = source };
         var len: usize = 0;
         var last_group: u32 = 0;

@@ -261,6 +261,8 @@ these is one step:
 - eight units of the work of `regex`. A unit is, for example, a byte that a search reads, an instruction that it
   tries, or an instruction or a range of characters that a compile handles
 - 512 instructions of the pattern, in each call of a function of `regex`
+- a part of the replacement of `regex.sub`, when the call reads it and again for each match. A part is an escape, such as
+  `\1`, with the text before it, or the text after the last escape
 - an expression that the type checker reads
 
 The default is 100 million. Most runs that use all of these steps take between one and ten seconds. A file with 3,000
