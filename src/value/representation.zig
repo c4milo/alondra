@@ -34,7 +34,7 @@ pub fn write_plain(evaluator: *Evaluator, builder: *TextBuilder, value: Value) E
     return write(evaluator, builder, value);
 }
 
-/// Writes what `repr(value)` gives.
+/// Writes what `repr(value)` gives. With `refuses_unformattable`, it fails for some handles.
 pub fn write(evaluator: *Evaluator, builder: *TextBuilder, value: Value) Error!void {
     return write_inside(evaluator, builder, value, null);
 }
@@ -57,7 +57,11 @@ fn write_inside(evaluator: *Evaluator, builder: *TextBuilder, value: Value, oute
             try builder.print("<built-in method {s} of {s} value>", .{ bound.method.name(), bound.receiver.type_name() });
         },
         .string_view => try write_view(evaluator, builder, value.cast(object.StringView)),
-        .native, .handle => try builder.print("<{s}>", .{value.type_name()}),
+        .native => try builder.print("<{s}>", .{value.type_name()}),
+        .handle => {
+            if (builder.refuses_unformattable and !value.cast(object.Handle).type.is_formattable) return evaluator.fail("cannot format a value of type {s}", .{value.type_name()});
+            try builder.print("<{s}>", .{value.type_name()});
+        },
         .cell => unreachable,
     }
 }

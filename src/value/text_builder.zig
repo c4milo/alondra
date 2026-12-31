@@ -13,6 +13,8 @@ pub const TextBuilder = struct {
     heap: *Heap,
     start: usize,
     len: usize = 0,
+    /// Whether a handle that is not formattable is an error, as in `%` and `format`.
+    refuses_unformattable: bool = false,
 
     pub const Error = Heap.Error;
 

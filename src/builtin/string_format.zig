@@ -114,6 +114,7 @@ pub fn decimal(name: []const u8) ?usize {
 
 pub fn format(evaluator: *Evaluator, arguments: *const Arguments) Error!Value {
     var formatter: Formatter = .{ .evaluator = evaluator, .arguments = arguments, .builder = .init(&evaluator.heap) };
+    formatter.builder.refuses_unformattable = true;
     var rest = arguments.receiver.cast(object.String).text();
     while (try formatter.write_literal(rest)) |field_start| {
         const end = std.mem.findScalar(u8, field_start, '}') orelse return evaluator.fail("format: unmatched '{{' in format", .{});

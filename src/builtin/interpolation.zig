@@ -45,6 +45,7 @@ pub fn interpolate(evaluator: *Evaluator, format: []const u8, operand: Value) Er
     var source: Source = .{ .evaluator = evaluator, .operand = operand };
     // The text grows at the end of the heap, so nothing here makes another object before it ends.
     var builder: TextBuilder = .init(&evaluator.heap);
+    builder.refuses_unformattable = true;
     var rest = format;
     while (std.mem.findScalar(u8, rest, '%')) |at| {
         try builder.append(rest[0..at]);

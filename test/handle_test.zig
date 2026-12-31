@@ -104,6 +104,33 @@ test "two handles that the host made with the same index are equal, and are the 
     try std.testing.expectEqual(@as(i64, 1), module.get("found").?.small());
 }
 
+test "a format refuses a handle whose target is not formattable" {
+    const Token = opaque {
+        pub const is_formattable = false;
+    };
+    const Host = struct {
+        fn find(_: *const @This(), _: *Evaluator, _: struct {}) alondra.Error!alondra.Handle(Token) {
+            return .{ .index = 0 };
+        }
+    };
+    for ([_][]const u8{
+        "\"%s\" % token",         "\"%r\" % token",              "\"a %s %s\" % (1, token)", "\"%(t)s\" % {\"t\": token}",
+        "\"%s\" % [token]",       "\"%s\" % {\"t\": [token]}",   "\"%s\" % {token: 1}",      "\"%s\" % struct(t = token)",
+        "\"a {}\".format(token)", "\"{t!r}\".format(t = token)", "\"{}\".format((token,))",
+    }) |expression| {
+        var evaluator: Evaluator = undefined;
+        try evaluator.init(std.testing.allocator, .{ .heap_bytes = 1 << 20 });
+        defer evaluator.deinit(std.testing.allocator);
+        try evaluator.define("struct", alondra.struct_constructor());
+        try evaluator.define_function("find", &Host{}, Host.find);
+        const source = try std.fmt.allocPrint(std.testing.allocator, "token = find()\nshown = str(token) + repr([token])\nx = {s}\n", .{expression});
+        defer std.testing.allocator.free(source);
+        try std.testing.expectError(error.Failed, evaluator.evaluate("test.star", source));
+        try expect_string("cannot format a value of type Token", evaluator.failure.message());
+        try std.testing.expectEqual(3, evaluator.failure.position.line);
+    }
+}
+
 fn expect_failure(types: Types, kind: @FieldType(alondra.Failure, "kind"), source: []const u8, message: []const u8) !void {
     var evaluator: Evaluator = undefined;
     var plan: Plan = .{};
