@@ -44,6 +44,8 @@ const Formatter = struct {
     /// Writes one field: `name!conversion:specification`, each part optional.
     fn write_field(formatter: *Formatter, field: []const u8) Error!void {
         const evaluator = formatter.evaluator;
+        try evaluator.spend(1);
+        try evaluator.spend_bytes(field.len);
         const name_end = std.mem.findAny(u8, field, "!:") orelse field.len;
         // A `!` after the `:` belongs to the specification, unless a `!` comes first.
         const has_conversion = name_end < field.len and field[name_end] == '!';
@@ -75,7 +77,10 @@ const Formatter = struct {
         }
         try evaluator.spend(formatter.arguments.names.len);
         for (formatter.arguments.names, formatter.arguments.named) |known, argument| {
-            if (std.mem.eql(u8, known.cast(object.String).text(), name)) return argument;
+            const text = known.cast(object.String).text();
+            if (text.len != name.len) continue;
+            try evaluator.spend_bytes(name.len);
+            if (std.mem.eql(u8, text, name)) return argument;
         }
         return formatter.refuse_name(name);
     }

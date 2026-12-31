@@ -1,5 +1,5 @@
 //! Tests of the steps that an operation takes for the entries of a dict or a set, the arguments of a call, and the
-//! conversions of a format. The keys are ordinary, so the hash table takes no steps of its own.
+//! conversions and fields of a format. The keys are ordinary, so the hash table takes no steps of its own.
 const std = @import("std");
 const alondra = @import("alondra");
 
@@ -66,6 +66,9 @@ test "an operation takes a step for each element" {
         .{ .setup = names ++ "e = {}\n", .operation = "x = e.update(**d)\n", .steps = 1001 },
         .{ .setup = "d = {\"a\": \"\"}\nt = \"%(a)s\" * 1000\n", .operation = "x = t % d\n", .steps = 1000 },
         .{ .setup = "a = (\"\",) * 1000\nt = \"%s%%\" * 1000\n", .operation = "x = t % a\n", .steps = 1000 },
+        .{ .setup = "t = \"{0}{{\" * 1000\n", .operation = "x = t.format(\"\")\n", .steps = 1001 },
+        .{ .setup = "t = \"{}\" * 1000\na = [\"\"] * 1000\n", .operation = "x = t.format(*a)\n", .steps = 2002 },
+        .{ .setup = "t = \"{a}\" * 1000\n", .operation = "x = t.format(a = \"\")\n", .steps = 2001 },
         .{ .setup = "a = list(range(1000))\n", .operation = "read_list(items = a)\n", .steps = 1001 },
         .{ .setup = dict, .operation = "read_dict(entries = d)\n", .steps = 1001 },
     });
@@ -105,6 +108,49 @@ test "a table without removed entries takes no other steps" {
         .{ .setup = dict, .operation = "x = d == dict(d)\n", .steps = 2001 },
         .{ .setup = set, .operation = "x = s == set(s)\n", .steps = 2002 },
         .{ .setup = dict, .operation = "x = repr(d)\n", .steps = 1001 },
+    });
+}
+
+const eight = "a0 = 0, a1 = 0, a2 = 0, a3 = 0, a4 = 0, a5 = 0, a6 = 0, a7 = 0";
+const options = "def f(" ++ eight ++ ", **named): pass\n";
+const forty = names: {
+    @setEvalBranchQuota(20_000);
+    var text: []const u8 = "";
+    for (0..40) |index| text = text ++ std.fmt.comptimePrint("p{d}, ", .{index});
+    break :names text;
+};
+/// Each value is a dict with this number of names that are not parameters of `f`.
+const other_names = "d32, d33, d100 = [{\"b%d\" % i: i for i in range(n)} for n in (32, 33, 100)]\n";
+/// Each name has 128 bytes, as the parameter has, and differs from it in the last byte.
+const long = "a" ** 127;
+const long_names = "d = {\"a\" * 127 + c: 0 for c in \"zyx\".elems()}\n";
+
+test "a call takes a step for eight comparisons of a name with a parameter, after the first 256" {
+    try expect_steps(&.{
+        // These calls need fewer than 256 comparisons.
+        .{ .setup = options, .operation = "f(" ++ eight ++ ")\n", .steps = 1 },
+        .{ .setup = options, .operation = "f(b = 0, c = 0, d = 0)\n", .steps = 1 },
+        .{ .setup = options ++ other_names, .operation = "f(**d32)\n", .steps = 1 + 32 },
+        .{ .setup = options ++ other_names, .operation = "f(**d33)\n", .steps = 1 + 33 + 1 },
+        .{ .setup = options ++ other_names, .operation = "f(**d100)\n", .steps = 1 + 100 + (800 - 256) / 8 },
+        // The comparisons that are too few for a step count with those of the next name.
+        .{ .setup = "def f(a = 0, b = 0, c = 0, **named): pass\nd = {str(i): i for i in range(200)}\n", .operation = "f(**d)\n", .steps = 1 + 200 + (600 - 256) / 8 },
+        // The file makes the name of each parameter, and the search ends there: 1 + 2 + ... + 40 comparisons.
+        .{ .setup = "def f(" ++ forty ++ "): pass\nd = {\"p%d\" % i: i for i in range(40)}\n", .operation = "f(**d)\n", .steps = 1 + 40 + (820 - 256) / 8 },
+        // Three texts of 128 bytes are compared with one parameter that has their length.
+        .{ .setup = "def f(" ++ long ++ "w = 0, b = 0, **named): pass\n" ++ long_names, .operation = "f(**d)\n", .steps = 1 + 3 + 3 * 2 },
+    });
+}
+
+test "a long field of a format takes a step for 64 bytes" {
+    try expect_steps(&.{
+        .{ .setup = "t = \"{\" + \"0\" * 128 + \"}\"\n", .operation = "x = t.format(\"\")\n", .steps = 1 + 1 + 2 },
+        // The search for the name reads the field, two names and the 128 bytes of each.
+        .{
+            .setup = "t = \"{\" + \"a\" * 128 + \"}\"\nd = {\"a\" * 127 + \"b\": \"\", \"a\" * 128: \"\"}\n",
+            .operation = "x = t.format(**d)\n",
+            .steps = 1 + 2 + 1 + 2 + 2 + 2 * 2,
+        },
     });
 }
 

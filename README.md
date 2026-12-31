@@ -237,6 +237,9 @@ these is one step:
 - eight removed entries of a dict or a set that an operation passes. A removed entry can stay in
   memory until the dict or the set grows or is empty
 - a conversion that the `%` operator of a string does, such as `%s`
+- a field that the method `format` of a string replaces, such as `{}`
+- eight comparisons of the name of an argument with the name of a parameter, after the first 256, in a call of a
+  function that a file defines. An argument needs none when the source of the call has the name of its parameter
 - eight instructions that a search of [`regex`](#the-module-regex) can try
 - an expression that the type checker reads
 

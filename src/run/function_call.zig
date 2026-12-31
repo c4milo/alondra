@@ -218,9 +218,10 @@ fn refuse_count(evaluator: *Evaluator, code: *const Code, given: Given) Error {
 fn bind_named(evaluator: *Evaluator, code: *const Code, given: Given, base: [*]Value) Error!void {
     const options = if (code.has_options) try evaluator.heap.create(object.Dict, 0, .{}) else null;
     if (options) |dict| base[code.options_register()] = .from_object(dict);
+    var search: ParameterSearch = .{ .evaluator = evaluator, .names = code.local_names[0..code.parameters_len] };
     for (given.names, given.named) |name_value, argument| {
         const name = name_value.cast(object.String);
-        if (find_parameter(code, name)) |index| {
+        if (try search.find(name)) |index| {
             if (base[index] != .unbound) return evaluator.fail("function {s} got multiple values for parameter \"{s}\"", .{ code.name.text(), name.text() });
             base[index] = argument;
             continue;
@@ -239,17 +240,45 @@ fn refuse_name(evaluator: *Evaluator, code: *const Code, given: Given, name: *co
     return evaluator.fail("function {s} got an unexpected keyword argument {s}", .{ code.name.text(), name.text() });
 }
 
-fn find_parameter(code: *const Code, name: *const object.String) ?usize {
-    const names = code.local_names[0..code.parameters_len];
-    // Equal names of the sources are one object, so in most calls it is enough to compare addresses.
-    for (names, 0..) |known, index| {
-        if (known == name) return index;
+/// Finds the parameters that the named arguments of one call give.
+const ParameterSearch = struct {
+    evaluator: *Evaluator,
+    names: []const *object.String,
+    /// The comparisons of texts in this call, without those that a step has counted.
+    comparisons: usize = 0,
+
+    /// The first comparisons of a call are free, so that most calls take one step.
+    const comparisons_free = 256;
+    /// The comparisons that count as one step.
+    const step_comparisons = 8;
+
+    fn find(search: *ParameterSearch, name: *const object.String) Error!?usize {
+        // Equal names of the sources are one object, so in most calls it is enough to compare addresses.
+        for (search.names, 0..) |known, index| {
+            if (known == name) return index;
+        }
+        const found = try search.find_text(name.text());
+        try search.spend_comparisons(if (found) |index| index + 1 else search.names.len);
+        return found;
     }
-    for (names, 0..) |known, index| {
-        if (std.mem.eql(u8, known.text(), name.text())) return index;
+
+    fn find_text(search: *const ParameterSearch, text: []const u8) Error!?usize {
+        for (search.names, 0..) |known, index| {
+            if (known.text().len != text.len) continue;
+            try search.evaluator.spend_bytes(text.len);
+            if (std.mem.eql(u8, known.text(), text)) return index;
+        }
+        return null;
     }
-    return null;
-}
+
+    fn spend_comparisons(search: *ParameterSearch, count: usize) Error!void {
+        search.comparisons += count;
+        const uncounted = search.comparisons -| comparisons_free;
+        if (uncounted < step_comparisons) return;
+        try search.evaluator.spend(uncounted / step_comparisons);
+        search.comparisons = comparisons_free + uncounted % step_comparisons;
+    }
+};
 
 fn fill_defaults(function: *const object.Function, parameters: []Value) void {
     if (function.defaults_len == 0) return;
