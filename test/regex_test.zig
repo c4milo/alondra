@@ -275,6 +275,11 @@ test "a search takes the steps of the instructions that it tries" {
     try std.testing.expect(copied > 5 * tried);
 }
 
+test "each part of a replacement takes a step, also without a match" {
+    const steps = try count_steps("x = regex.sub(\"(a)\", r\"\\1\" * 10000, \"b\")\n");
+    try std.testing.expect(steps > 10_000);
+}
+
 test "each use of a large pattern takes steps, also for a short text" {
     // To start a search, the matcher clears memory for each of the 30,000 instructions.
     const steps = try count_steps("p = \"a{1000}\" * 30\nx = [regex.search(p, \"b\") for _ in range(1000)]\n");
