@@ -1,4 +1,5 @@
-//! Gives files functions and types that Zig code declares: `Evaluator.define_function` and `Evaluator.define_type`.
+//! Gives files functions and types that Zig code declares: `Evaluator.define_function`, `Evaluator.define_type` and
+//! `Evaluator.define_module`.
 const std = @import("std");
 const arguments_module = @import("../run/arguments.zig");
 const conversion = @import("conversion.zig");
@@ -6,6 +7,7 @@ const evaluator_module = @import("../run/evaluator.zig");
 const object = @import("../value/object.zig");
 const reflection = @import("reflection.zig");
 const relations = @import("../types/relations.zig");
+const structures = @import("../builtin/structures.zig");
 const type_module = @import("../types/type.zig");
 
 const Arguments = arguments_module.Arguments;
@@ -17,28 +19,84 @@ const Value = @import("../value/value.zig").Value;
 
 pub fn define_function(evaluator: *Evaluator, name: []const u8, context: anytype, comptime function: anytype) Error!void {
     const Adapted = Adapter(@TypeOf(context), function);
-    try define_builtin(evaluator, name, Adapted.call, &Adapted.signature, @ptrCast(@constCast(context)));
+    try evaluator.define(name, try create_builtin(evaluator, name, Adapted.call, &Adapted.signature, @ptrCast(@constCast(context))));
 }
 
 pub fn define_type(evaluator: *Evaluator, comptime Host: type) Error!void {
+    if (comptime reflection.module_of(Host)) |module| @compileError(@typeName(Host) ++ " belongs to the module " ++ module ++ ": use define_module");
+    try add_type(evaluator, "define_type", Host);
+    if (comptime has_constructor(Host)) try evaluator.define(reflection.name_of(Host), try create_constructor(evaluator, Host));
+}
+
+/// A struct whose fields are the functions that make the values of `types`.
+pub fn define_module(evaluator: *Evaluator, comptime name: []const u8, comptime types: anytype) Error!void {
+    comptime assert_module(name, types);
+    var names: [types.len]Value = undefined;
+    var constructors: [types.len]Value = undefined;
+    var count: usize = 0;
+    inline for (types) |Host| {
+        try add_type(evaluator, "define_module", Host);
+        if (comptime !has_constructor(Host)) continue;
+        names[count] = .from_object(try evaluator.intern(reflection.short_name_of(Host)));
+        constructors[count] = try create_constructor(evaluator, Host);
+        count += 1;
+    }
+    const module = try structures.create(&evaluator.heap, names[0..count], constructors[0..count]);
+    // The checker looks at each part of an inferred struct, and stops at a limit. A module can have more parts.
+    module.cast(object.Structure).record = &Module(types).record;
+    try evaluator.define(name, module);
+}
+
+fn assert_module(comptime name: []const u8, comptime types: anytype) void {
+    if (std.mem.eql(u8, name, "typing")) @compileError("annotations use the name typing already");
+    for (types) |Host| {
+        const module = reflection.module_of(Host) orelse "";
+        if (!std.mem.eql(u8, module, name)) @compileError(@typeName(Host) ++ " needs the declaration: pub const starlark_module = \"" ++ name ++ "\"");
+    }
+}
+
+/// The type of a module.
+fn Module(comptime types: anytype) type {
+    return struct {
+        const record: type_module.Record = .{ .name = "module", .fields = fields, .self = &record };
+
+        const fields = blk: {
+            var made: []const type_module.Record.Field = &.{};
+            for (types) |Host| {
+                if (has_constructor(Host)) made = made ++ .{type_module.Record.Field{ .name = reflection.short_name_of(Host), .type = .{ .function = &Constructor(Host).signature } }};
+            }
+            break :blk made;
+        };
+    };
+}
+
+/// Lets annotations use the name of the type. `function` is the caller, for the failure.
+fn add_type(evaluator: *Evaluator, comptime function: []const u8, comptime Host: type) Error!void {
     const name = comptime reflection.name_of(Host);
     const Holder = struct {
         const self = reflection.type_of(Host, .to_file);
     };
     if (evaluator.find_type(name)) |known| {
-        if (!relations.is_equal(known, Holder.self)) return evaluator.fail("define_type: {s} is already the name of another type", .{name});
+        if (!relations.is_equal(known, Holder.self)) return evaluator.fail(function ++ ": {s} is already the name of another type", .{name});
     }
     try evaluator.types.put_string(&evaluator.heap, try evaluator.intern(name), .from_object(&Holder.self));
-    // Only the host makes a handle.
-    if (@typeInfo(Host) == .@"struct" and comptime !reflection.is_handle(Host)) try define_builtin(evaluator, name, Constructor(Host).call, &Constructor(Host).signature, null);
 }
 
-fn define_builtin(evaluator: *Evaluator, name: []const u8, call: object.Builtin.Call, signature: *const Signature, context: ?*anyopaque) Error!void {
+/// Only the host makes a handle.
+fn has_constructor(comptime Host: type) bool {
+    return @typeInfo(Host) == .@"struct" and !reflection.is_handle(Host);
+}
+
+fn create_constructor(evaluator: *Evaluator, comptime Host: type) Error!Value {
+    return create_builtin(evaluator, reflection.short_name_of(Host), Constructor(Host).call, &Constructor(Host).signature, null);
+}
+
+fn create_builtin(evaluator: *Evaluator, name: []const u8, call: object.Builtin.Call, signature: *const Signature, context: ?*anyopaque) Error!Value {
     const kept = (try evaluator.intern(name)).text();
     const builtin = try evaluator.heap.create(object.Builtin, 0, .init(kept, call));
     builtin.signature = signature;
     builtin.context = context;
-    try evaluator.define(kept, .from_object(builtin));
+    return .from_object(builtin);
 }
 
 /// A function that makes a value of the type from its fields.

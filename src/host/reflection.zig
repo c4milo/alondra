@@ -28,6 +28,7 @@ pub fn Handle(comptime Target: type) type {
         index: u32,
 
         pub const is_handle = true;
+        pub const module = module_of(Target);
         pub const handle_type: type_module.Handle = .{ .name = name_of(Target), .self = &handle_type };
     };
 }
@@ -166,11 +167,28 @@ fn entry_of(comptime Host: type, comptime direction: Direction) type_module.Entr
     return .{ .key = type_of(fields[0].type, direction), .value = type_of(fields[1].type, direction) };
 }
 
-/// The last part of the name of the type, such as `Check` for `main.Check`. A handle has the name of its target.
+/// The name that annotations and messages use, such as `Check`, or `monitor.Check` for a type of the module `monitor`. A
+/// handle has the name of its target.
 pub fn name_of(comptime Host: type) []const u8 {
-    return comptime if (is_handle(Host)) Host.handle_type.name else find_name(Host);
+    if (comptime is_handle(Host)) return Host.handle_type.name;
+    return comptime if (module_of(Host)) |module| module ++ "." ++ find_name(Host) else find_name(Host);
 }
 
+/// The module that the type declares as its own, or null. A handle has the module of its target.
+pub fn module_of(comptime Host: type) ?[]const u8 {
+    if (is_handle(Host)) return Host.module;
+    return switch (@typeInfo(Host)) {
+        .@"struct", .@"enum", .@"union", .@"opaque" => if (@hasDecl(Host, "starlark_module")) Host.starlark_module else null,
+        else => null,
+    };
+}
+
+/// The name without the module.
+pub fn short_name_of(comptime Host: type) []const u8 {
+    return comptime if (module_of(Host)) |module| name_of(Host)[module.len + 1 ..] else name_of(Host);
+}
+
+/// The last part of the name of the type, such as `Check` for `main.Check`.
 fn find_name(comptime Host: type) []const u8 {
     const full = @typeName(Host);
     const start = if (std.mem.findScalarLast(u8, full, '.')) |dot| dot + 1 else 0;
