@@ -238,30 +238,44 @@ pub const Placeholder = enum {
 
 /// The parts of the type, counted up to `max`. A record of the host counts as one part, because its name stands for it.
 pub fn count_parts(self: Type, max: usize) usize {
-    var left = max;
-    take_parts(self, &left);
-    return max - left;
+    return measure(self, max).parts;
 }
 
-fn take_parts(self: Type, left: *usize) void {
-    if (left.* == 0) return;
-    left.* -= 1;
+pub const Size = struct {
+    parts: usize = 0,
+    /// The bytes of the names of fields that a comparison with another record reads.
+    name_bytes: u64 = 0,
+};
+
+/// The size of the type, up to `max` parts.
+pub fn measure(self: Type, max: usize) Size {
+    var size: Size = .{};
+    add_size(self, max, &size);
+    return size;
+}
+
+fn add_size(self: Type, max: usize, size: *Size) void {
+    if (size.parts == max) return;
+    size.parts += 1;
     switch (self) {
-        .list, .set, .iterable, .sequence => |item| take_parts(item.*, left),
-        .tuple => |items| take_all(items, left),
-        .one_of => |found| take_all(found.members, left),
-        .dict => |entry| take_all(&.{ entry.key, entry.value }, left),
+        .list, .set, .iterable, .sequence => |item| add_size(item.*, max, size),
+        .tuple => |items| add_sizes(items, max, size),
+        .one_of => |found| add_sizes(found.members, max, size),
+        .dict => |entry| add_sizes(&.{ entry.key, entry.value }, max, size),
         .function => |signature| {
-            take_parts(signature.result, left);
-            for (signature.parameters) |parameter| take_parts(parameter.type, left);
+            add_size(signature.result, max, size);
+            for (signature.parameters) |parameter| add_size(parameter.type, max, size);
         },
-        .record => |record| for (if (record.is_inferred) record.fields else &.{}) |field| take_parts(field.type, left),
+        .record => |record| for (if (record.is_inferred) record.fields else &.{}) |field| {
+            size.name_bytes += field.name.len;
+            add_size(field.type, max, size);
+        },
         else => {},
     }
 }
 
-fn take_all(items: []const Type, left: *usize) void {
-    for (items) |item| take_parts(item, left);
+fn add_sizes(items: []const Type, max: usize, size: *Size) void {
+    for (items) |item| add_size(item, max, size);
 }
 
 /// The type, or a wider one when it has more parts than the checker follows.

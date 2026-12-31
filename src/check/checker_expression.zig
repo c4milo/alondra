@@ -228,6 +228,7 @@ pub const Operation = struct { operator: ast.Operator, is_change: bool = false }
 pub fn calculate(checker: *Checker, position: u32, operation: Operation, left: Type, right: Type) Error!Type {
     const pairs = left.members().len * right.members().len;
     try checker.evaluator.spend(pairs);
+    try checker.spend_pairs(left, right);
     const is_comparison = operation.operator.is_comparison();
     if (pairs > limits.union_pairs_max) return if (is_comparison) .boolean else .any;
     if (try find_for_each(checker, left, LeftRule{ .operation = operation, .right = right })) |found| return found;
@@ -252,6 +253,10 @@ const RightRule = struct {
     left: Type,
 
     fn find(rule: RightRule, checker: *Checker, right: Type) Error!?Type {
+        if (!rule.operation.operator.is_comparison()) {
+            try checker.spend_items(rule.left);
+            try checker.spend_items(right);
+        }
         const apply = if (rule.operation.is_change) &operations.change else &operations.calculate;
         return apply(checker.heap, rule.operation.operator, rule.left, right, checker.is_strict);
     }
@@ -303,6 +308,7 @@ pub fn item_of(checker: *Checker, position: u32, iterable: Type) Error!Type {
 
 const ItemRule = struct {
     fn find(_: ItemRule, checker: *Checker, member: Type) Error!?Type {
+        try checker.spend_items(member);
         return operations.item_of(checker.heap, member, checker.is_strict);
     }
 };
@@ -313,6 +319,7 @@ fn check_index(checker: *Checker, position: u32, index: ast.Index) Error!Type {
     const object = try infer(checker, index.object);
     const key = try infer(checker, index.index);
     const place = place_of(index.index);
+    try checker.spend_pairs(object, key);
     return try find_for_each(checker, object, IndexRule{ .key = key, .place = place }) orelse {
         if (object == .tuple and key == .integer) return checker.fail(position, "index {d} out of range of {f}", .{ place.?, object });
         return checker.fail(position, "unhandled index operation {f}[{f}]", .{ Operand{ .type = object }, key });
@@ -346,6 +353,7 @@ const PlaceRule = struct {
     place: ?i64,
 
     fn find(rule: PlaceRule, checker: *Checker, key: Type) Error!?Type {
+        if (rule.place == null) try checker.spend_items(rule.object);
         return operations.element_of(checker.heap, rule.object, key, rule.place, checker.is_strict);
     }
 };
@@ -362,6 +370,7 @@ fn check_slice(checker: *Checker, position: u32, slice: *const ast.Slice) Error!
 
 const SliceRule = struct {
     fn find(_: SliceRule, checker: *Checker, member: Type) Error!?Type {
+        try checker.spend_items(member);
         return operations.slice_of(checker.heap, member, checker.is_strict);
     }
 };
@@ -369,6 +378,7 @@ const SliceRule = struct {
 fn check_dot(checker: *Checker, position: u32, dot: ast.Dot) Error!Type {
     const object = try infer(checker, dot.object);
     const name = dot.symbol.text();
+    try spend_fields(checker, object, name);
     if (try find_for_each(checker, object, AttributeRule{ .name = name })) |found| return found;
     const near = if (checker.keeps_message()) find_near_attribute(object, name) else null;
     if (near) |found| return checker.fail(position, "{f} has no .{s} field or method (did you mean .{s}?)", .{ object, name, found });
@@ -412,6 +422,13 @@ fn attribute_of(name: []const u8, member: Type) ?Type {
     const number = methods.number_of(name) orelse return null;
     const method = methods.find(kind_of(member) orelse return null, number) orelse return null;
     return .{ .function = method.signature.? };
+}
+
+/// Counts the steps to look for the name in each struct of the type.
+pub fn spend_fields(checker: *Checker, object: Type, name: []const u8) Error!void {
+    for (object.members()) |member| {
+        if (member == .record) try checker.spend_names(member.record.fields.len, name);
+    }
 }
 
 /// Whether each value of the type has the field or the method, or can have it.

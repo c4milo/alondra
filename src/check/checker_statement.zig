@@ -25,6 +25,7 @@ fn check(checker: *Checker, statement: *const Statement) Error!void {
 }
 
 fn check_statement(checker: *Checker, statement: *const Statement) Error!void {
+    try checker.evaluator.spend(1);
     switch (statement.data) {
         // A call of `fail` does not return.
         .expression => |expression| if (try checker_expression.infer(checker, expression) == .never) {
@@ -96,6 +97,7 @@ pub fn assign_target(checker: *Checker, target: *const Expression, position: u32
         .tuple, .list => |targets| {
             var source = found;
             for (targets, 0..) |item, place| {
+                try checker.evaluator.spend(1);
                 const part = unpack(checker, position, source, place, targets.len) catch |err| blk: {
                     // The other targets would fail for the same reason.
                     source = try checker.recover(err);
@@ -138,7 +140,7 @@ fn store(checker: *Checker, sign: u32, index: ast.Index, position: u32, found: T
     var can_store = false;
     for (object.members()) |member| {
         const wanted = entry_of(member);
-        const is_right = if (wanted) |entry| relations.fits(key, entry.key) and relations.fits(found, entry.value) else false;
+        const is_right = if (wanted) |entry| try checker.fits(key, entry.key) and try checker.fits(found, entry.value) else false;
         can_store = can_store or is_right;
         if (is_right or !object.is_certain()) continue;
         const entry = wanted orelse break;

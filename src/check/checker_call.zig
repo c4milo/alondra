@@ -35,7 +35,7 @@ fn infer_arguments(checker: *Checker, call: *const ast.Call, signature: ?*const 
         try infer_argument(checker, argument, parameter);
     }
     for (call.named) |argument| {
-        const parameter = if (signature) |known| find_named(known, argument.symbol.text()) else null;
+        const parameter = if (signature) |known| try search_named(checker, known, argument.symbol.text()) else null;
         try infer_argument(checker, argument.value, parameter);
     }
     try check_unpacked(checker, call);
@@ -145,9 +145,9 @@ fn check_functions(checker: *Checker, name: []const u8, call: *const ast.Call, s
     for (found, 0..) |given, i| {
         if (given != .function) continue;
         const named = if (i < call.positional.len) null else call.named[i - call.positional.len];
-        const parameter = (if (named) |argument| find_named(signature, argument.symbol.text()) else find_positional(signature, i)).?;
+        const parameter = (if (named) |argument| try search_named(checker, signature, argument.symbol.text()) else find_positional(signature, i)).?;
         // `check_arguments` has reported this one.
-        if (!relations.fits(given, parameter.type)) continue;
+        if (!try checker.fits(given, parameter.type)) continue;
         const argument = if (named) |known| known.value else call.positional[i];
         try expect_argument(checker, name, argument, given, try substitute(checker, parameter.type, replacements), parameter, i + 1);
     }
@@ -166,11 +166,17 @@ pub fn find_named(signature: *const Signature, name: []const u8) ?*const Paramet
     return signature.find_kind(.options);
 }
 
+/// `find_named`, which takes steps for a long name.
+fn search_named(checker: *Checker, signature: *const Signature, name: []const u8) Error!?*const Parameter {
+    try checker.spend_names(signature.parameters.len, name);
+    return find_named(signature, name);
+}
+
 /// The parameter that a named argument gives. Null, after a report, when there is none or when a positional argument
 /// gives it already.
 fn find_free(checker: *Checker, name: []const u8, call: *const ast.Call, signature: *const Signature, argument: ast.Call.Named) Error!?*const Parameter {
     const wanted = argument.symbol.text();
-    if (find_named(signature, wanted)) |parameter| {
+    if (try search_named(checker, signature, wanted)) |parameter| {
         const place = parameter - signature.parameters.ptr;
         if (parameter.kind != .plain or place >= call.positional.len) return parameter;
         try checker.report(argument.position, "{s}: got multiple values for parameter {s}", .{ name, wanted });
@@ -194,6 +200,7 @@ fn check_missing(checker: *Checker, position: u32, name: []const u8, call: *cons
         if (!parameter.is_required) continue;
         if (relations.is_positional(parameter) and place < call.positional.len) continue;
         if (parameter.name.len == 0) return checker.report(position, "{s}: got {d} arguments, want at least {d}", .{ name, call.positional.len, count_required(signature) });
+        try checker.spend_names(call.named.len, parameter.name);
         if (!is_named(call, parameter.name)) try checker.report(position, "{s}: missing argument for {s}", .{ name, parameter.name });
     }
 }
@@ -292,6 +299,7 @@ fn substitute_all(checker: *Checker, signature: *const Signature, replacements: 
 fn find_item(checker: *Checker, iterable: Type) Error!?Type {
     var joined: ?Type = null;
     for (iterable.members()) |member| {
+        try checker.spend_items(member);
         const item = try operations.item_of(checker.heap, member, checker.is_strict) orelse continue;
         joined = try checker.join(joined orelse .never, item);
     }

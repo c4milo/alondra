@@ -17,6 +17,7 @@ const checker_statement = @import("checker_statement.zig");
 const code_module = @import("../compile/code.zig");
 const evaluator_module = @import("../run/evaluator.zig");
 const heap_module = @import("../value/heap.zig");
+const limits = @import("../limits.zig");
 const relations = @import("../types/relations.zig");
 const stack_module = @import("../syntax/stack.zig");
 const type_module = @import("../types/type.zig");
@@ -27,6 +28,13 @@ const Error = evaluator_module.Error;
 const Evaluator = evaluator_module.Evaluator;
 const Stack = stack_module.Stack;
 const Type = type_module.Type;
+
+/// The pairs of parts of two types that count as one step.
+const step_pairs = 64;
+/// Where the count of the parts of a type stops. Only the type of a `def` can have more.
+const parts_max = limits.type_parts_max + 1;
+/// The bytes of a name that count as one comparison.
+const name_block = 64;
 
 /// A type that a variable has at the end of a branch.
 pub const State = struct { binding: *Binding, type: Type };
@@ -80,6 +88,8 @@ pub const Checker = struct {
     loop_states: Stack(State) = .{},
     /// The functions whose bodies the checker reads when the code around them is done.
     functions: Stack(*ast.Function) = .{},
+    /// The pairs of parts of types that the checker has compared since the last step that they took.
+    pairs: u64 = 0,
     /// The types of the parts of a call or of a display, until they are all known.
     types: Stack(Type) = .{},
 
@@ -122,12 +132,52 @@ pub const Checker = struct {
 
     /// Reports a value whose type `found` does not fit its role. Returns the type that the checker goes on with.
     pub fn expect(checker: *Checker, position: u32, found: Type, wanted: Type, role: Role) Error!Type {
-        if (checker.is_quiet or relations.fits(found, wanted)) return found;
+        if (checker.is_quiet or try checker.fits(found, wanted)) return found;
         try checker.report(position, "{f}: got {f}, want {f}", .{ role, found, wanted });
         return wanted;
     }
 
+    pub fn fits(checker: *Checker, given: Type, wanted: Type) Error!bool {
+        try checker.spend_pairs(given, wanted);
+        return relations.fits(given, wanted);
+    }
+
+    /// Counts the steps of a comparison of two types, which can compare each part of one with each part of the other.
+    pub fn spend_pairs(checker: *Checker, left: Type, right: Type) Error!void {
+        const a = type_module.measure(left, parts_max);
+        const b = type_module.measure(right, parts_max);
+        // The names of the fields of one struct meet those of each struct in the other type.
+        const names = @min(a.name_bytes / name_block * b.parts, b.name_bytes / name_block * a.parts);
+        try checker.count_pairs(a.parts * b.parts + names);
+    }
+
+    /// Counts the steps of an operation that reads each part of the type once.
+    pub fn spend_parts(checker: *Checker, self: Type) Error!void {
+        try checker.count_pairs(type_module.count_parts(self, parts_max));
+    }
+
+    /// Counts the steps to find one type for all items of a tuple. The checker compares each item with the union of
+    /// those before it. A union that it makes has a limit, so the count uses that.
+    pub fn spend_items(checker: *Checker, self: Type) Error!void {
+        if (self != .tuple) return;
+        const size = type_module.measure(self, parts_max);
+        try checker.count_pairs((size.parts + size.name_bytes / name_block) * limits.union_members_max);
+    }
+
+    /// Counts the steps to look for a name among `count` others. A short name takes none.
+    pub fn spend_names(checker: *Checker, count: usize, name: []const u8) Error!void {
+        if (name.len >= name_block) try checker.evaluator.spend(count * (name.len / name_block));
+    }
+
+    /// The pairs that do not fill a step count for the next comparison.
+    fn count_pairs(checker: *Checker, count: u64) Error!void {
+        const pairs = checker.pairs + count;
+        checker.pairs = pairs % step_pairs;
+        if (pairs >= step_pairs) try checker.evaluator.spend(std.math.lossyCast(usize, pairs / step_pairs));
+    }
+
     pub fn join(checker: *Checker, left: Type, right: Type) Error!Type {
+        try checker.spend_pairs(left, right);
         return relations.join(checker.heap, left, right, checker.is_strict);
     }
 
@@ -190,6 +240,7 @@ pub const Checker = struct {
     /// The members of the declared type that a value of the type `found` can have.
     fn narrow_to(checker: *Checker, declared: Type, found: Type) Error!Type {
         if (found == .any or found == .never) return declared;
+        try checker.spend_pairs(declared, found);
         const kept = try relations.filter(checker.heap, declared, found, has_member_for);
         return if (kept == .never) declared else kept;
     }
