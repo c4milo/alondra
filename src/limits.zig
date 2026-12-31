@@ -50,7 +50,8 @@ pub const regex_pattern_bytes_max: usize = 4096;
 pub const regex_instructions_max: usize = 1 << 15;
 /// The groups of one regular expression. `\99` is the last one that a replacement can name with two digits.
 pub const regex_groups_max: usize = 99;
-/// The instructions that a search tries before it counts its steps and looks for a `cancel`.
+/// The work that a search does before it counts its steps and looks for a `cancel`, in the units of `Matcher.work` of
+/// stdx. With a large pattern, the work for one byte can be more.
 pub const regex_work_max: usize = 1 << 16;
 
 /// The bytes of the message of a failure. A longer one is cut.

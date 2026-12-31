@@ -257,10 +257,11 @@ these is one step:
 - a field that the method `format` of a string replaces, such as `{}`
 - eight comparisons of the name of an argument with the name of a parameter, after the first 256, in a call of a
   function that a file defines. An argument needs none when the source of the call has the name of its parameter
-- eight instructions that a search of [`regex`](#the-module-regex) can try
+- a compile of a pattern of [`regex`](#the-module-regex), and a search for one match
+- eight units of the work of `regex`. A unit is, for example, a byte that a search reads, an instruction that it
+  tries, or an instruction or a range of characters that a compile handles
+- 512 instructions of the pattern, in each call of a function of `regex`
 - an expression that the type checker reads
-
-Each byte of a pattern of `regex` takes 160 steps when the pattern compiles.
 
 The default is 100 million. Most runs that use all of these steps take between one and ten seconds. A file with 3,000
 declarations takes about 70,000 steps. Null turns the limit off.
@@ -274,9 +275,10 @@ from another thread or from a signal handler:
 - End the other thread before you call `reset` or `deinit`. A late `cancel` stops the next run, and after `deinit` the
   evaluator does not exist.
 
-A run usually stops within a millisecond. The parser and the compiler do not check for a `cancel`. Some operations on
-a long string, such as `hash` and `replace`, do not check either. With the default heap of 256 MiB, the longest delay
-that we measured is under two seconds, for a text of 200 MB. A smaller heap makes it shorter.
+A run usually stops within a millisecond. The parser, the compiler and the compile of a pattern of `regex` do not check
+for a `cancel`. Some operations on a long string, such as `hash` and `replace`, do not check either. With the default
+heap of 256 MiB, the longest delay that we measured is under two seconds, for a text of 200 MB. A smaller heap makes it
+shorter.
 
 ### The module `math`
 
@@ -349,9 +351,15 @@ With [types](#types) on, the checker knows the types of the functions and of the
 
 A pattern compiles once, to instructions: the small operations of a search. To find one match, a search tries each
 instruction at most once for each byte that it reads, so its time grows at most with the product of the two.
-`search_all`, `sub` and `split` start a new search after each match, and can read the same bytes again. The
-[steps](#limits-and-cancellation) count the instructions that a search can try, also when it tries fewer. When the
-result needs the groups, each group adds a quarter of a try for each instruction.
+`search_all`, `sub` and `split` start a new search after each match, and can read the same bytes again.
+
+The [steps](#limits-and-cancellation) count the work that a compile or a search does, and `steps_max` stops both. To
+compile `\p{L}` takes about 800 steps, and to compile `abc` takes two. `search` and `search_all` take more steps for a
+pattern with three groups or more, because a search copies the offsets of the groups. `sub` does too when the
+replacement names a group.
+
+A mistake in a pattern fails with its place: `search: at byte 2: a "(" has no ")" in the pattern "ab(c"`. The first byte
+of a pattern is byte 0. A pattern that is too large, or that has too many groups, fails without a place.
 
 A pattern can have 4,096 bytes, 99 groups and 32,768 instructions. `x{100}` takes as many instructions as 100 copies of
 `x`, and `\p{L}` takes about 1,250.
