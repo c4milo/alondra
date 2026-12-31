@@ -373,7 +373,21 @@ These are its rules:
   them broken. The comma that makes a tuple, as in `(a,)`, does not. A string of several lines also keeps them broken,
   unless the only item starts with it. Brackets that hold only one call or collection share its lines, as
   in `x.append(f(`.
-- `=` has a space on each side, also in calls and in parameters. A string has double quotes, unless it holds one.
+- `=` has one space on each side, also in calls and in parameters. The next rule can add spaces before it. A
+  string has double quotes, unless it holds one.
+- When each item has a line of its own, the values of a call and of a dict start in one column, as in this example. In
+  a call, the spaces go before the `=`. In a dict, they go after the colon. A blank line between two items starts a new
+  column, and a comment does not. The values keep one space when a value would go past 100 columns and has no place to
+  break. The parameters of a `def` stay as they are, because they can have types.
+
+  ```python
+  machine(
+      name  = "web",
+      zone  = "a",
+      ports = [80, 443],
+  )
+  ```
+
 - A blank line stands before and after each function outside a block, and the comments directly above the function stay
   with it. Between other statements, and between the items of brackets that break, one blank line stays where you put
   one or more. A blank line at the start of a block, or before `elif` or `else`, goes away.

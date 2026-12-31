@@ -96,6 +96,14 @@ pub const Formatter = struct {
         }
     }
 
+    /// Whether the source has a blank line before the token, or before one of the comments above it.
+    pub fn has_blank_line_before(formatter: *const Formatter, index: usize) bool {
+        const token = &formatter.tokens[index];
+        var iterator: comments.Iterator = .init(formatter.source, token.gap_start, token.gap_end);
+        while (iterator.next()) |comment| if (comment.has_blank_line_before) return true;
+        return iterator.has_blank_line();
+    }
+
     /// Writes a line end and the indentation of the next line.
     fn end_line(formatter: *Formatter, line_break: Break) Error!void {
         formatter.line_break = null;
@@ -110,6 +118,11 @@ pub const Formatter = struct {
         if (std.mem.findScalarLast(u8, text, '\n')) |line_end| {
             formatter.column = layout.columns_of(formatter.evaluator, text[line_end + 1 ..]);
         } else formatter.column += layout.columns_of(formatter.evaluator, text);
+    }
+
+    pub fn write_spaces(formatter: *Formatter, count: usize) Error!void {
+        try formatter.writer.splatByteAll(' ', count);
+        formatter.column += @intCast(count);
     }
 
     /// Writes a string with double quotes, unless it holds one.

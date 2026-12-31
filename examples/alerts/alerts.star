@@ -5,20 +5,21 @@ load("contacts.star", "storage", "website")
 def disk_alerts(volumes: list[str], severity: Severity, above: float) -> None:
     for volume in volumes:
         alert(
-            name = "%s disk is %s" % (volume, "full" if severity == "critical" else "filling up"),
-            metric = "disk." + volume,
-            above = above,
+            name     = "%s disk is %s"
+                % (volume, "full" if severity == "critical" else "filling up"),
+            metric   = "disk." + volume,
+            above    = above,
             severity = severity,
-            notify = storage,
+            notify   = storage,
         )
 
 disk_alerts(["data", "logs"], severity = "warning", above = 0.8)
 disk_alerts(["data"], severity = "critical", above = 0.95)
 
 alert(
-    name = "slow website",
+    name   = "slow website",
     metric = "web.seconds",
-    above = 2,
+    above  = 2,
     notify = website,
     labels = {"team": "store"},
 )
