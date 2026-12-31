@@ -107,7 +107,7 @@ test "a dict gives names that Zig does not know" {
     try expect_result("def main(copies: int) -> int:\n    return copies + 1\n", zones, "4");
     try expect_refusal("def main(copies: str) -> str:\n    return copies\n", zones, "test.star:1:10: main: for parameter copies: got int, want str\n");
     const twice: Named = .{ .entries = &.{ .{ .key = "copies", .value = .from_small(3) }, .{ .key = "copies", .value = .from_small(4) } } };
-    try expect_refusal("print(1)\ndef main(copies: int) -> int:\n    return copies\n", twice, "test.star:2:10: main: got multiple values for parameter copies\n");
+    try expect_refusal("print(1)\ndef main(copies: int) -> int:\n    return copies\n", twice, "test.star:2:1: main: got multiple values for parameter copies\n");
 }
 
 test "every wrong argument is an error at its parameter, before any code runs" {
@@ -260,6 +260,41 @@ test "the elements of each kind of collection" {
         errdefer std.debug.print("{s} as {s}\n", .{ name, annotation });
         try std.testing.expectEqual(expected, try takes(evaluator, module.get(name).?, annotation));
     }
+}
+
+test "each name takes a step" {
+    var evaluator: Evaluator = undefined;
+    const names_len = 50_000;
+    try evaluator.init(std.testing.allocator, .{ .heap_bytes = 32 << 20, .steps_max = 10 * names_len, .dialect = .{ .types = .required } });
+    defer evaluator.deinit(std.testing.allocator);
+    const entries = try std.testing.allocator.alloc(Named.Entry, names_len);
+    defer std.testing.allocator.free(entries);
+    const texts = try std.testing.allocator.alloc([8]u8, names_len);
+    defer std.testing.allocator.free(texts);
+    for (entries, texts, 0..) |*entry, *text, i| entry.* = .{ .key = try std.fmt.bufPrint(text, "n{d}", .{i}), .value = .from_small(1) };
+    const source = "def main(**rest: int) -> int:\n    return len(rest)\n";
+    const steps_before = evaluator.steps_left;
+    const result = try evaluator.evaluate_and_call("test.star", source, "main", Named{ .entries = entries });
+    try std.testing.expectEqual(@as(i64, names_len), result.small());
+    try std.testing.expect(steps_before - evaluator.steps_left >= names_len);
+}
+
+test "each def with the name must take the arguments" {
+    var evaluator: Evaluator = undefined;
+    try evaluator.init(std.testing.allocator, .{ .heap_bytes = 1 << 20, .dialect = .{ .types = .required, .top_level_control = true, .global_reassignment = true } });
+    defer evaluator.deinit(std.testing.allocator);
+    const source =
+        \\if len("a") == 1:
+        \\    def main(x: int) -> int:
+        \\        return x
+        \\else:
+        \\    def main(x: int) -> int:
+        \\        return -x
+    ;
+    try std.testing.expectEqual(@as(i64, 1), (try evaluator.evaluate_and_call("test.star", source, "main", .{ .x = 1 })).small());
+    try std.testing.expectError(error.Failed, evaluator.evaluate_and_call("test.star", source, "main", .{ .x = "a" }));
+    var buffer: [256]u8 = undefined;
+    try expect_string("test.star:2:14: main: for parameter x: got str, want int\ntest.star:5:14: main: for parameter x: got str, want int\n", try std.fmt.bufPrint(&buffer, "{f}", .{evaluator.failure}));
 }
 
 test "only typing.Any takes a native value of the host" {

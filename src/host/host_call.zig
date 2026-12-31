@@ -8,6 +8,7 @@ const code_module = @import("../compile/code.zig");
 const conversion = @import("conversion.zig");
 const evaluator_module = @import("../run/evaluator.zig");
 const function_call = @import("../run/function_call.zig");
+const keys = @import("../value/keys.zig");
 const list_module = @import("../value/list.zig");
 const loading = @import("../run/loading.zig");
 const object = @import("../value/object.zig");
@@ -21,6 +22,7 @@ const Given = function_call.Given;
 const Module = code_module.Module;
 const Nearest = evaluator_module.Nearest;
 const Signature = type_module.Signature;
+const Table = @import("../value/table.zig").Table;
 const Value = @import("../value/value.zig").Value;
 
 pub fn run(evaluator: *Evaluator, name: []const u8, source: []const u8, function: []const u8, arguments: anytype) Error!Value {
@@ -57,12 +59,13 @@ fn refuse_function(evaluator: *Evaluator, module: *const Module, function: []con
 // The check.
 
 fn check(evaluator: *Evaluator, module: *const Module, function: []const u8, found: type_module.Type, given: Given) Error!void {
-    // The parameters of a function of another file have their positions in that file.
-    if (found != .function or !std.mem.eql(u8, found.function.file, module.name)) return refuse_function(evaluator, module, function);
+    for (found.members()) |member| {
+        if (!is_defined_in(module, member)) return refuse_function(evaluator, module, function);
+    }
     const outer = evaluator.compiled;
     evaluator.compiled = .{ .name = module.name, .source = module.source };
     defer evaluator.compiled = outer;
-    check_arguments(evaluator, function, found.function, given) catch |err| {
+    check_arguments(evaluator, function, found, given) catch |err| {
         // As for the types of a file, a check that ends at a limit does not hide the errors before it.
         if (evaluator.type_errors.count() == 0 or evaluator.failure.kind == .cancelled) return err;
     };
@@ -71,29 +74,38 @@ fn check(evaluator: *Evaluator, module: *const Module, function: []const u8, fou
     return evaluator.fail_types();
 }
 
-fn check_arguments(evaluator: *Evaluator, function: []const u8, signature: *const Signature, given: Given) Error!void {
-    for (signature.parameters) |parameter| {
-        if (!parameter.is_required or find_name(given.names, parameter.name) != null) continue;
-        try evaluator.add_type_error(parameter.position, "{s}: missing argument for {s}", .{ function, parameter.name });
-    }
-    for (given.names, given.named, 0..) |name_value, value, index| {
-        const name = name_value.cast(object.String).text();
-        const parameter = checker_call.find_named(signature, name) orelse {
-            try refuse_name(evaluator, function, signature, name);
-            continue;
-        };
-        // Only a dict of the host can have a name twice.
-        if (find_name(given.names, name).? < index) {
-            try evaluator.add_type_error(parameter.position, "{s}: got multiple values for parameter {s}", .{ function, name });
-        } else try value_check.check(evaluator, value, parameter, function, name);
-    }
+/// The parameters of a function of another file have their positions in that file.
+fn is_defined_in(module: *const Module, member: type_module.Type) bool {
+    if (member != .function) return false;
+    return std.mem.eql(u8, member.function.file orelse return false, module.name);
 }
 
-fn find_name(names: []const Value, wanted: []const u8) ?usize {
-    for (names, 0..) |name, index| {
-        if (std.mem.eql(u8, name.cast(object.String).text(), wanted)) return index;
+/// Checks the arguments against each `def` that can have the name, such as one in each branch of an `if`.
+fn check_arguments(evaluator: *Evaluator, function: []const u8, found: type_module.Type, given: Given) Error!void {
+    var arguments: Table = .{};
+    try evaluator.spend(given.names.len);
+    for (given.names, given.named) |name_value, value| {
+        const name = name_value.cast(object.String);
+        const hash = keys.hash_string(name);
+        // Only a dict of the host can have a name twice.
+        if (try keys.find_text(evaluator, &arguments, hash, name.text()) != null) {
+            try evaluator.add_type_error(found.members()[0].function.position, "{s}: got multiple values for parameter {s}", .{ function, name.text() });
+        } else try keys.append(evaluator, &arguments, hash, name_value, value);
     }
-    return null;
+    for (found.members()) |member| try check_signature(evaluator, function, member.function, &arguments);
+}
+
+fn check_signature(evaluator: *Evaluator, function: []const u8, signature: *const Signature, arguments: *const Table) Error!void {
+    for (signature.parameters) |parameter| {
+        if (!parameter.is_required or try keys.find_text(evaluator, arguments, keys.hash_text(parameter.name), parameter.name) != null) continue;
+        try evaluator.add_type_error(parameter.position, "{s}: missing argument for {s}", .{ function, parameter.name });
+    }
+    for (arguments.all()) |argument| {
+        const name = argument.key.cast(object.String).text();
+        if (checker_call.find_named(signature, name)) |parameter| {
+            try value_check.check(evaluator, argument.value, parameter, function, name);
+        } else try refuse_name(evaluator, function, signature, name);
+    }
 }
 
 fn refuse_name(evaluator: *Evaluator, function: []const u8, signature: *const Signature, name: []const u8) Error!void {

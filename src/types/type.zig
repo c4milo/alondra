@@ -166,8 +166,8 @@ pub const Signature = struct {
     is_generic: bool = false,
     /// Whether a file defines the function, and not Zig code.
     is_from_file: bool = false,
-    /// The name of the file that defines the function, and the offset of its `def` there. Empty for any other function.
-    file: []const u8 = "",
+    /// The name of the file that defines the function, and the offset of its `def` there. Null for any other function.
+    file: ?[]const u8 = null,
     position: u32 = 0,
 
     /// Writes the function as an annotation does, which has no names.
