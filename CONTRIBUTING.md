@@ -44,7 +44,9 @@ cargo. `zig build run-file -Doptimize=ReleaseSafe -- --times 5 <file>` measures 
   API into [test/library_test.zig](test/library_test.zig). A change of the type checker goes into
   [test/types_test.zig](test/types_test.zig), or into [test/type_errors_test.zig](test/type_errors_test.zig) when it
   is about several errors in one run. A change of `Failure.render` goes into
-  [test/failure_render_test.zig](test/failure_render_test.zig). A change of `capture_trace` goes into
+  [test/failure_render_test.zig](test/failure_render_test.zig), a change of the parts or the range of a failure into
+  [test/failure_parts_test.zig](test/failure_parts_test.zig), and a change of `Tokenizer` into
+  [test/tokenizer_test.zig](test/tokenizer_test.zig). A change of `capture_trace` goes into
   [test/stack_trace_test.zig](test/stack_trace_test.zig). A change of `define_function` or `define_type` goes into
   [test/host_types_test.zig](test/host_types_test.zig), one of `create_module` into
   [test/host_function_module_test.zig](test/host_function_module_test.zig), a change of how a host uses tagged unions into
@@ -83,7 +85,7 @@ A Starlark file passes through the parser in `src/syntax/`, the resolver in `src
 
 | Path | Holds |
 | --- | --- |
-| [src/syntax/](src/syntax) | The scanner and the parser, which make a syntax tree |
+| [src/syntax/](src/syntax) | The tokenizer, the scanner and the parser, which make a syntax tree |
 | [src/compile/](src/compile) | The resolver, which finds the variable of each name, and the compiler to instructions |
 | [src/types/](src/types) | The types, the reader of annotations, and what operators do with types |
 | [src/check/](src/check) | The type checker, which reads the syntax tree |

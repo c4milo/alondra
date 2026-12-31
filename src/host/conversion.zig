@@ -9,6 +9,7 @@ const integer = @import("../value/integer.zig");
 const keys = @import("../value/keys.zig");
 const limits = @import("../limits.zig");
 const list_module = @import("../value/list.zig");
+const message = @import("../run/message.zig");
 const object = @import("../value/object.zig");
 const reflection = @import("reflection.zig");
 const structures = @import("../builtin/structures.zig");
@@ -18,31 +19,8 @@ const value_module = @import("../value/value.zig");
 
 const Error = evaluator_module.Error;
 const Evaluator = evaluator_module.Evaluator;
+const Path = message.NestedPath;
 const Value = value_module.Value;
-
-/// Where a value lies in the argument of a function, for its failure: `site: for parameter checks[2].path`.
-pub const Path = struct {
-    outer: ?*const Path = null,
-    step: Step,
-    depth: usize = 0,
-
-    pub const Step = union(enum) { function: []const u8, field: []const u8, index: usize, key };
-
-    pub fn then(path: *const Path, step: Step) Path {
-        return .{ .outer = path, .step = step, .depth = path.depth + 1 };
-    }
-
-    pub fn format(path: *const Path, writer: *std.Io.Writer) std.Io.Writer.Error!void {
-        if (path.outer) |outer| try outer.format(writer);
-        const is_first = path.outer != null and path.outer.?.step == .function;
-        switch (path.step) {
-            .function => |name| try writer.writeAll(name),
-            .field => |name| try writer.print("{s}{s}", .{ if (is_first) ": for parameter " else ".", name }),
-            .index => |index| try writer.print("[{d}]", .{index}),
-            .key => try writer.writeAll(": a key"),
-        }
-    }
-};
 
 /// The Zig value for a Starlark one. Its texts and slices lie in the heap until `reset`, and the host must not
 /// change them.
@@ -69,7 +47,7 @@ fn refuse_depth(evaluator: *Evaluator) Error {
 }
 
 fn refuse(comptime Host: type, evaluator: *Evaluator, value: Value, path: *const Path) Error {
-    return evaluator.fail("{f}: got {f}, want {f}", .{ path, try value_type.of(&evaluator.heap, value), comptime reflection.type_of(Host, .to_host) });
+    return evaluator.fail("{f}: for parameter {f}: got {f}, want {f}", .{ message.function(path.function), message.parameter(path), message.got(try value_type.of(&evaluator.heap, value)), message.want(comptime reflection.type_of(Host, .to_host)) });
 }
 
 fn read_integer(comptime Host: type, evaluator: *Evaluator, value: Value, path: *const Path) Error!Host {
@@ -77,7 +55,7 @@ fn read_integer(comptime Host: type, evaluator: *Evaluator, value: Value, path: 
     if (value.is_small()) {
         if (std.math.cast(Host, value.small())) |number| return number;
     } else if (value.cast(object.Integer).to_const().toInt(Host)) |number| return number else |_| {}
-    return evaluator.fail("{f}: {s} is not between {d} and {d}", .{ path, try evaluator.representation_of(value), std.math.minInt(Host), std.math.maxInt(Host) });
+    return evaluator.fail("{f}: for parameter {f}: {s} is not between {d} and {d}", .{ message.function(path.function), message.parameter(path), try evaluator.representation_of(value), std.math.minInt(Host), std.math.maxInt(Host) });
 }
 
 fn read_float(comptime Host: type, evaluator: *Evaluator, value: Value, path: *const Path) Error!Host {
@@ -87,8 +65,8 @@ fn read_float(comptime Host: type, evaluator: *Evaluator, value: Value, path: *c
     const made: Host = @floatCast(number);
     // Only a float of the file can be infinite.
     if (!std.math.isInf(made) or is_float and std.math.isInf(number)) return made;
-    if (!is_float) return evaluator.fail("{f}: the integer is too large", .{path});
-    return evaluator.fail("{f}: {s} is too large", .{ path, try evaluator.representation_of(value) });
+    if (!is_float) return evaluator.fail("{f}: for parameter {f}: the integer is too large", .{ message.function(path.function), message.parameter(path) });
+    return evaluator.fail("{f}: for parameter {f}: {s} is too large", .{ message.function(path.function), message.parameter(path), try evaluator.representation_of(value) });
 }
 
 fn read_list(comptime Item: type, evaluator: *Evaluator, value: Value, path: *const Path) Error![]const Item {
@@ -106,9 +84,9 @@ fn read_choice(comptime Host: type, evaluator: *Evaluator, value: Value, path: *
     const text = string.text();
     if (std.meta.stringToEnum(Host, text)) |known| return known;
     if (evaluator_module.nearest(text, std.meta.fieldNames(Host))) |near| {
-        return evaluator.fail("{f}: \"{s}\" is not a {s} (did you mean \"{s}\"?)", .{ path, text, reflection.name_of(Host), near });
+        return evaluator.fail("{f}: for parameter {f}: \"{s}\" is not a {s} (did you mean \"{f}\"?)", .{ message.function(path.function), message.parameter(path), text, reflection.name_of(Host), message.suggestion(near) });
     }
-    return evaluator.fail("{f}: \"{s}\" is not a {s}", .{ path, text, reflection.name_of(Host) });
+    return evaluator.fail("{f}: for parameter {f}: \"{s}\" is not a {s}", .{ message.function(path.function), message.parameter(path), text, reflection.name_of(Host) });
 }
 
 fn read_struct(comptime Host: type, evaluator: *Evaluator, value: Value, path: *const Path) Error!Host {
@@ -130,8 +108,8 @@ fn read_dict(comptime Host: type, evaluator: *Evaluator, value: Value, path: *co
     var next: usize = 0;
     for (dict.table.all()) |entry| {
         if (entry.key == .unbound) continue;
-        entries[next].key = try read(@FieldType(Host.Entry, "key"), evaluator, entry.key, &path.then(.key));
-        const step: Path.Step = if (entry.key.text()) |text| .{ .field = text } else .{ .index = next };
+        entries[next].key = try read(@FieldType(Host.Entry, "key"), evaluator, entry.key, &path.then(.{ .key = next }));
+        const step: message.PathStep = if (entry.key.text()) |text| .{ .name = text } else .{ .index = next };
         entries[next].value = try read(@FieldType(Host.Entry, "value"), evaluator, entry.value, &path.then(step));
         next += 1;
     }
@@ -145,7 +123,7 @@ fn read_record(comptime Host: type, evaluator: *Evaluator, value: Value, path: *
     inline for (@typeInfo(Host).@"struct".fields) |field| {
         // The constructor sets every field.
         const found = (try attributes.find(evaluator, value, try evaluator.intern_hashed(field.name, keys.hash_text(field.name)))).?;
-        @field(made, field.name) = try read(field.type, evaluator, found, &path.then(.{ .field = field.name }));
+        @field(made, field.name) = try read(field.type, evaluator, found, &path.then(.{ .name = field.name }));
     }
     return made;
 }

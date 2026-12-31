@@ -6,8 +6,10 @@ const checker_module = @import("checker.zig");
 const checker_narrow = @import("checker_narrow.zig");
 const checker_statement = @import("checker_statement.zig");
 const evaluator_module = @import("../run/evaluator.zig");
+const failure = @import("../run/failure.zig");
 const limits = @import("../limits.zig");
 const methods = @import("../builtin/methods.zig");
+const message = @import("../run/message.zig");
 const object_module = @import("../value/object.zig");
 const operations = @import("../types/operations.zig");
 const relations = @import("../types/relations.zig");
@@ -19,6 +21,7 @@ const Checker = checker_module.Checker;
 const Error = evaluator_module.Error;
 const Expression = ast.Expression;
 const Type = type_module.Type;
+const Place = failure.Place;
 
 pub fn infer(checker: *Checker, expression: *const Expression) Error!Type {
     return check(checker, expression, null);
@@ -31,12 +34,13 @@ pub fn check(checker: *Checker, expression: *const Expression, wanted: ?Type) Er
 }
 
 fn check_expression(checker: *Checker, expression: *const Expression, wanted: ?Type) Error!Type {
-    const position = expression.position;
+    // The error of an operator or of an attribute is at its sign.
+    const sign: Place = .at(expression.position);
     try checker.evaluator.spend(1);
     switch (expression.data) {
         .identifier => |identifier| return checker.read(identifier.binding.?),
         .constant => |constant| {
-            if (wanted) |known| if (constant.as(object_module.String)) |string| return check_text(checker, position, string.text(), known);
+            if (wanted) |known| if (constant.as(object_module.String)) |string| return check_text(checker, expression.place(), string.text(), known);
             return value_type.of(checker.heap, constant);
         },
         .list => |items| return check_list(checker, items, wanted),
@@ -44,22 +48,22 @@ fn check_expression(checker: *Checker, expression: *const Expression, wanted: ?T
         .dict => |entries| return check_dict(checker, entries, wanted),
         .comprehension => |comprehension| return check_comprehension(checker, comprehension, wanted),
         .conditional => |conditional| return check_conditional(checker, conditional, wanted),
-        .unary => |unary| return check_unary(checker, position, unary),
+        .unary => |unary| return check_unary(checker, sign, unary),
         .binary => |binary| {
             const left = try infer(checker, binary.left);
-            return calculate(checker, position, .{ .operator = binary.operator }, left, try infer(checker, binary.right));
+            return calculate(checker, sign, .{ .operator = binary.operator }, left, try infer(checker, binary.right));
         },
         .logical => |logical| return check_logical(checker, logical, wanted),
-        .call => |call| return checker_call.check(checker, position, call),
-        .dot => |dot| return check_dot(checker, position, dot),
-        .index => |index| return check_index(checker, position, index),
-        .slice => |slice| return check_slice(checker, position, slice),
+        .call => |call| return checker_call.check(checker, expression, call),
+        .dot => |dot| return check_dot(checker, sign, dot),
+        .index => |index| return check_index(checker, sign, index),
+        .slice => |slice| return check_slice(checker, sign, slice),
         .lambda => |function| return .{ .function = try checker_statement.read_head(checker, function) },
     }
 }
 
 /// A string literal where one of a few texts can be wanted.
-fn check_text(checker: *Checker, position: u32, text: []const u8, wanted: Type) Error!Type {
+fn check_text(checker: *Checker, literal: Place, text: []const u8, wanted: Type) Error!Type {
     var choice: ?*const type_module.Choice = null;
     for (wanted.members()) |member| {
         if (member == .string or member == .any) return .string;
@@ -69,8 +73,10 @@ fn check_text(checker: *Checker, position: u32, text: []const u8, wanted: Type) 
     }
     const known = choice orelse return .string;
     const near = if (checker.keeps_message()) evaluator_module.nearest(text, known.texts) else null;
-    if (near) |found| return checker.fail(position, "\"{s}\" is not a {s} (did you mean \"{s}\"?)", .{ text, known.name, found });
-    return checker.fail(position, "\"{s}\" is not a {s}", .{ text, known.name });
+    var place = literal;
+    place.call = checker.call;
+    if (near) |found| return checker.fail(place, "\"{s}\" is not a {s} (did you mean \"{f}\"?)", .{ text, known.name, message.suggestion(found) });
+    return checker.fail(place, "\"{s}\" is not a {s}", .{ text, known.name });
 }
 
 // Displays.
@@ -111,7 +117,7 @@ fn check_part(checker: *Checker, expression: *const Expression, wanted: ?Type, r
     const found = try check(checker, expression, wanted);
     // The collection gets the type that `expect` returns. With a wrong one, the checker would report the same mistake
     // again for the collection.
-    return if (wanted) |known| checker.expect(expression.position, found, known, role) else found;
+    return if (wanted) |known| checker.expect(expression.place(), found, known, role) else found;
 }
 
 /// What a new collection holds when no annotation says it. Without strict types it can later hold anything.
@@ -170,8 +176,8 @@ fn check_comprehension(checker: *Checker, comprehension: *const ast.Comprehensio
     defer checker.undo(mark);
     for (comprehension.clauses) |clause| switch (clause) {
         .loop => |loop| {
-            const item = try item_of(checker, loop.iterable.position, try infer(checker, loop.iterable));
-            try checker_statement.assign_target(checker, loop.target, loop.iterable.position, item);
+            const item = try item_of(checker, loop.iterable.place(), try infer(checker, loop.iterable));
+            try checker_statement.assign_target(checker, loop.target, loop.iterable.place(), item);
         },
         .condition => |condition| {
             _ = try infer(checker, condition);
@@ -225,7 +231,7 @@ fn can_be_left(is_and: bool, member: Type) bool {
 pub const Operation = struct { operator: ast.Operator, is_change: bool = false };
 
 /// The type of `left ∘ right`, for each pair of members that can meet.
-pub fn calculate(checker: *Checker, position: u32, operation: Operation, left: Type, right: Type) Error!Type {
+pub fn calculate(checker: *Checker, place: Place, operation: Operation, left: Type, right: Type) Error!Type {
     const pairs = left.members().len * right.members().len;
     try checker.evaluator.spend(pairs);
     try checker.spend_pairs(left, right);
@@ -234,9 +240,9 @@ pub fn calculate(checker: *Checker, position: u32, operation: Operation, left: T
     if (try find_for_each(checker, left, LeftRule{ .operation = operation, .right = right })) |found| return found;
     const arguments = .{ Operand{ .type = left }, operation.operator.text(), Operand{ .type = right } };
     if (is_comparison and operation.operator != .in and operation.operator != .not_in) {
-        return checker.fail(position, "{f} {s} {f} not implemented", arguments);
+        return checker.fail(place, "{f} {s} {f} not implemented", arguments);
     }
-    return checker.fail(position, "unknown binary op: {f} {s} {f}", arguments);
+    return checker.fail(place, "unknown binary op: {f} {s} {f}", arguments);
 }
 
 const LeftRule = struct {
@@ -285,11 +291,11 @@ fn find_for_each(checker: *Checker, self: Type, context: anytype) Error!?Type {
     return joined;
 }
 
-fn check_unary(checker: *Checker, position: u32, unary: ast.Unary) Error!Type {
+fn check_unary(checker: *Checker, place: Place, unary: ast.Unary) Error!Type {
     const operand = try infer(checker, unary.operand);
     if (unary.operator == .keyword_not) return .boolean;
     return try find_for_each(checker, operand, UnaryRule{ .is_invert = unary.operator == .tilde }) orelse
-        checker.fail(position, "unknown unary op: {s} {f}", .{ std.mem.trim(u8, unary.operator.text(), "'"), Operand{ .type = operand } });
+        checker.fail(place, "unknown unary op: {s} {f}", .{ std.mem.trim(u8, unary.operator.text(), "'"), Operand{ .type = operand } });
 }
 
 const UnaryRule = struct {
@@ -302,8 +308,8 @@ const UnaryRule = struct {
 };
 
 /// The type of the elements that a loop goes through. It reports a value without elements.
-pub fn item_of(checker: *Checker, position: u32, iterable: Type) Error!Type {
-    return try find_for_each(checker, iterable, ItemRule{}) orelse checker.recover(checker.fail(position, "{f} value is not iterable", .{iterable}));
+pub fn item_of(checker: *Checker, place: Place, iterable: Type) Error!Type {
+    return try find_for_each(checker, iterable, ItemRule{}) orelse checker.recover(checker.fail(place, "{f} value is not iterable", .{iterable}));
 }
 
 const ItemRule = struct {
@@ -315,14 +321,14 @@ const ItemRule = struct {
 
 // Parts.
 
-fn check_index(checker: *Checker, position: u32, index: ast.Index) Error!Type {
+fn check_index(checker: *Checker, place: Place, index: ast.Index) Error!Type {
     const object = try infer(checker, index.object);
     const key = try infer(checker, index.index);
-    const place = place_of(index.index);
+    const index_value = place_of(index.index);
     try checker.spend_pairs(object, key);
-    return try find_for_each(checker, object, IndexRule{ .key = key, .place = place }) orelse {
-        if (object == .tuple and key == .integer) return checker.fail(position, "index {d} out of range of {f}", .{ place.?, object });
-        return checker.fail(position, "unhandled index operation {f}[{f}]", .{ Operand{ .type = object }, key });
+    return try find_for_each(checker, object, IndexRule{ .key = key, .place = index_value }) orelse {
+        if (object == .tuple and key == .integer) return checker.fail(place, "index {d} out of range of {f}", .{ index_value.?, object });
+        return checker.fail(place, "unhandled index operation {f}[{f}]", .{ Operand{ .type = object }, key });
     };
 }
 
@@ -358,14 +364,14 @@ const PlaceRule = struct {
     }
 };
 
-fn check_slice(checker: *Checker, position: u32, slice: *const ast.Slice) Error!Type {
+fn check_slice(checker: *Checker, place: Place, slice: *const ast.Slice) Error!Type {
     const object = try infer(checker, slice.object);
     for ([_]?*const Expression{ slice.start, slice.stop, slice.step }) |bound| {
         const expression = bound orelse continue;
         const found = try infer(checker, expression);
-        if (!relations.fits(found, comptime .optional(.integer))) try checker.report(expression.position, "slice index: got {f}, want int", .{found});
+        if (!relations.fits(found, comptime .optional(.integer))) try checker.report(expression.place(), "{f}: got {f}, want {f}", .{ message.phrase("slice index", ""), message.got(found), message.want("int") });
     }
-    return try find_for_each(checker, object, SliceRule{}) orelse checker.fail(position, "invalid slice operand {f}", .{object});
+    return try find_for_each(checker, object, SliceRule{}) orelse checker.fail(place, "invalid slice operand {f}", .{object});
 }
 
 const SliceRule = struct {
@@ -375,14 +381,14 @@ const SliceRule = struct {
     }
 };
 
-fn check_dot(checker: *Checker, position: u32, dot: ast.Dot) Error!Type {
+fn check_dot(checker: *Checker, place: Place, dot: ast.Dot) Error!Type {
     const object = try infer(checker, dot.object);
     const name = dot.symbol.text();
     try spend_fields(checker, object, name);
     if (try find_for_each(checker, object, AttributeRule{ .name = name })) |found| return found;
     const near = if (checker.keeps_message()) find_near_attribute(object, name) else null;
-    if (near) |found| return checker.fail(position, "{f} has no .{s} field or method (did you mean .{s}?)", .{ object, name, found });
-    return checker.fail(position, "{f} has no .{s} field or method", .{ object, name });
+    if (near) |found| return checker.fail(place, "{f} has no .{s} field or method (did you mean .{f}?)", .{ object, name, message.suggestion(found) });
+    return checker.fail(place, "{f} has no .{s} field or method", .{ object, name });
 }
 
 /// The attribute that the wrong name looks like. One member of a union can have an attribute of the same name, which

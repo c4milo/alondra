@@ -12,6 +12,7 @@ const function_call = @import("function_call.zig");
 const instruction_module = @import("../compile/instruction.zig");
 const integer = @import("../value/integer.zig");
 const iteration = @import("../value/iteration.zig");
+const message = @import("message.zig");
 const methods = @import("../builtin/methods.zig");
 const object = @import("../value/object.zig");
 const value_module = @import("../value/value.zig");
@@ -74,7 +75,7 @@ pub const handlers = struct {
     pub fn length(ip: [*]const Instruction, registers: [*]Value, constants: [*]const Value, evaluator: *Evaluator) Status {
         const value = registers[ip[0].b];
         const count = iteration.count(value) orelse
-            return dispatch.fail(evaluator.fail("len: value of type {s} has no len", .{value.type_name()}), ip, registers, evaluator);
+            return dispatch.fail(evaluator.fail("{f}: value of type {f} has no len", .{ message.function("len"), message.argument(0, value.type_name()) }), ip, registers, evaluator);
         // The length of a range can have more than 62 bits.
         registers[ip[0].a] = integer.from_u64(&evaluator.heap, count) catch |err| return dispatch.fail(err, ip, registers, evaluator);
         return dispatch.go(ip + 1, registers, constants, evaluator);

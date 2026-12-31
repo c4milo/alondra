@@ -4,6 +4,7 @@ const std = @import("std");
 const arguments_module = @import("../run/arguments.zig");
 const evaluator_module = @import("../run/evaluator.zig");
 const heap_module = @import("../value/heap.zig");
+const message = @import("../run/message.zig");
 const object = @import("../value/object.zig");
 const signatures = @import("signatures.zig");
 const sorting = @import("../value/sorting.zig");
@@ -26,7 +27,7 @@ pub fn constructor() Value {
 }
 
 fn construct(evaluator: *Evaluator, arguments: *const Arguments) Error!Value {
-    if (arguments.positional.len != 0) return evaluator.fail("struct: unexpected positional arguments", .{});
+    if (arguments.positional.len != 0) return evaluator.fail("{f}: unexpected positional arguments", .{message.function("struct")});
     const heap = &evaluator.heap;
     const mark = heap.scratch_start;
     defer heap.release_scratch(mark);

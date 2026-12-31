@@ -5,10 +5,12 @@ const code_module = @import("../compile/code.zig");
 const dispatch = @import("dispatch.zig");
 const dispatch_calls = @import("dispatch_calls.zig");
 const evaluator_module = @import("evaluator.zig");
+const failing = @import("failing.zig");
 const instruction_module = @import("../compile/instruction.zig");
 const iteration = @import("../value/iteration.zig");
 const keys = @import("../value/keys.zig");
 const limits = @import("../limits.zig");
+const message = @import("message.zig");
 const object = @import("../value/object.zig");
 const table_scan = @import("../value/table_scan.zig");
 const value_module = @import("../value/value.zig");
@@ -43,7 +45,7 @@ inline fn fits_stack(evaluator: *const Evaluator, code: *const Code, base: [*]co
 
 pub fn refuse_entry(evaluator: *Evaluator, code: *const Code) Error {
     @branchHint(.cold);
-    if (code.is_active) return evaluator.fail("function {s} called recursively", .{code.name.text()});
+    if (code.is_active) return evaluator.fail("function {f} called recursively", .{message.function(code.name.text())});
     if (evaluator.must_stop()) return evaluator.fail_steps();
     return evaluator.fail("stack overflow: the calls nest too deep", .{});
 }
@@ -88,7 +90,7 @@ pub fn call_value(evaluator: *Evaluator, callee: Value, given: Given) Error!Valu
     if (callee.as(object.BoundMethod)) |bound| {
         return bound.method.call(evaluator, &.{ .function = bound.method, .receiver = bound.receiver, .positional = given.positional, .names = given.names, .named = given.named });
     }
-    return evaluator.fail("invalid call of non-function ({s})", .{callee.type_name()});
+    return evaluator.fail("invalid call of non-function ({f})", .{message.callee(callee.type_name())});
 }
 
 fn call_starlark(evaluator: *Evaluator, function: *object.Function, given: Given) Error!Value {
@@ -120,7 +122,7 @@ pub fn run(evaluator: *Evaluator, code: *Code, base: [*]Value) Error!Value {
         .destination = &result,
     });
     if (dispatch.run(code.instructions.ptr, base, code.constants.ptr, evaluator) == .failed) {
-        evaluator.end_failed_calls(outer);
+        failing.end_failed_calls(evaluator, outer);
         return error.Failed;
     }
     std.debug.assert(evaluator.frame == outer and result != .unbound);
@@ -153,7 +155,7 @@ pub fn gather(evaluator: *Evaluator, first: [*]Value, count: usize, shape: instr
 }
 
 fn spread_rest(evaluator: *Evaluator, positional: []const Value, rest: Value) Error![]const Value {
-    if (!iteration.is_iterable(rest)) return evaluator.fail("argument after * must be iterable, not {s}", .{rest.type_name()});
+    if (!iteration.is_iterable(rest)) return evaluator.fail("argument after * must be iterable, not {f}", .{message.rest(rest.type_name())});
     const start = evaluator.stack_top;
     for (positional) |argument| try push(evaluator, argument);
     var iterator: iteration.Iterator = try .init(evaluator, rest, "call");
@@ -163,10 +165,10 @@ fn spread_rest(evaluator: *Evaluator, positional: []const Value, rest: Value) Er
 }
 
 fn spread_options(evaluator: *Evaluator, given: *Given, options: Value) Error!void {
-    const dict = options.as(object.Dict) orelse return evaluator.fail("argument after ** must be a mapping, not {s}", .{options.type_name()});
+    const dict = options.as(object.Dict) orelse return evaluator.fail("argument after ** must be a mapping, not {f}", .{message.options(options.type_name())});
     for (given.names) |name| {
         const text = name.cast(object.String).text();
-        if (try keys.find_text(evaluator, &dict.table, keys.hash_string(name.cast(object.String)), text) != null) return evaluator.fail("multiple values for parameter \"{s}\"", .{text});
+        if (try keys.find_text(evaluator, &dict.table, keys.hash_string(name.cast(object.String)), text) != null) return evaluator.fail("multiple values for parameter \"{f}\"", .{message.argument_name(text)});
     }
     try table_scan.spend_entries(evaluator, &dict.table);
     const start = evaluator.stack_top;
@@ -174,7 +176,7 @@ fn spread_options(evaluator: *Evaluator, given: *Given, options: Value) Error!vo
     for (given.names) |name| try push(evaluator, name);
     for (dict.table.all()) |*entry| {
         if (entry.key == .unbound) continue;
-        if (!entry.key.is_kind(.string)) return evaluator.fail("keywords must be strings, not {s}", .{entry.key.type_name()});
+        if (!entry.key.is_kind(.string)) return evaluator.fail("keywords must be strings, not {f}", .{message.options(entry.key.type_name())});
         try push(evaluator, entry.key);
     }
     for (given.named) |argument| try push(evaluator, argument);
@@ -208,11 +210,11 @@ pub fn prepare(evaluator: *Evaluator, function: *object.Function, given: Given, 
 fn refuse_count(evaluator: *Evaluator, code: *const Code, given: Given) Error {
     const name = code.name.text();
     if (code.parameters_len == 0 and !code.has_options) {
-        return evaluator.fail("function {s} accepts no arguments ({d} given)", .{ name, given.positional.len + given.names.len });
+        return evaluator.fail("function {f} accepts no arguments ({d} given)", .{ message.function(name), given.positional.len + given.names.len });
     }
     const bound: []const u8 = if (code.required_len < code.positional_len) "at most " else "";
     const plural: []const u8 = if (code.positional_len == 1) "" else "s";
-    return evaluator.fail("function {s} accepts {s}{d} positional argument{s} ({d} given)", .{ name, bound, code.positional_len, plural, given.positional.len });
+    return evaluator.fail("function {f} accepts {s}{d} positional argument{s} ({d} given)", .{ message.function(name), bound, code.positional_len, plural, given.positional.len });
 }
 
 fn bind_named(evaluator: *Evaluator, code: *const Code, given: Given, base: [*]Value) Error!void {
@@ -222,13 +224,13 @@ fn bind_named(evaluator: *Evaluator, code: *const Code, given: Given, base: [*]V
     for (given.names, given.named) |name_value, argument| {
         const name = name_value.cast(object.String);
         if (try search.find(name)) |index| {
-            if (base[index] != .unbound) return evaluator.fail("function {s} got multiple values for parameter \"{s}\"", .{ code.name.text(), name.text() });
+            if (base[index] != .unbound) return evaluator.fail("function {f} got multiple values for parameter \"{f}\"", .{ message.function(code.name.text()), message.argument_name(name.text()) });
             base[index] = argument;
             continue;
         }
         const dict = options orelse return refuse_name(evaluator, code, given, name);
         const hash = keys.hash_string(name);
-        if (try keys.find_text(evaluator, &dict.table, hash, name.text()) != null) return evaluator.fail("function {s} got multiple values for parameter \"{s}\"", .{ code.name.text(), name.text() });
+        if (try keys.find_text(evaluator, &dict.table, hash, name.text()) != null) return evaluator.fail("function {f} got multiple values for parameter \"{f}\"", .{ message.function(code.name.text()), message.argument_name(name.text()) });
         try keys.append(evaluator, &dict.table, hash, name_value, argument);
     }
     // The names can take the steps that `can_enter` saw, and `enter` needs one.
@@ -237,7 +239,7 @@ fn bind_named(evaluator: *Evaluator, code: *const Code, given: Given, base: [*]V
 
 fn refuse_name(evaluator: *Evaluator, code: *const Code, given: Given, name: *const object.String) Error {
     if (code.parameters_len == 0 and !code.has_rest) return refuse_count(evaluator, code, given);
-    return evaluator.fail("function {s} got an unexpected keyword argument {s}", .{ code.name.text(), name.text() });
+    return evaluator.fail("function {f} got an unexpected keyword argument {f}", .{ message.function(code.name.text()), message.argument_name(name.text()) });
 }
 
 /// Finds the parameters that the named arguments of one call give.
@@ -302,5 +304,5 @@ fn refuse_missing(evaluator: *Evaluator, code: *const Code, parameters: []const 
         count += 1;
     }
     const plural: []const u8 = if (count > 1) "s" else "";
-    return evaluator.fail("function {s} missing {d} argument{s} ({s})", .{ code.name.text(), count, plural, writer.buffered() });
+    return evaluator.fail("function {f} missing {d} argument{s} ({s})", .{ message.function(code.name.text()), count, plural, writer.buffered() });
 }

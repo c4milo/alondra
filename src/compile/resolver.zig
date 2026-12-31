@@ -9,6 +9,7 @@ const ast = @import("../syntax/ast.zig");
 const evaluator_module = @import("../run/evaluator.zig");
 const failure = @import("../run/failure.zig");
 const limits = @import("../limits.zig");
+const message = @import("../run/message.zig");
 const stack_module = @import("../syntax/stack.zig");
 
 const Binding = ast.Binding;
@@ -202,7 +203,7 @@ fn resolve_statement(resolver: *Resolver, statement: *Statement) Error!void {
 
 fn check_top_level(resolver: *Resolver, position: u32, what: []const u8) Error!void {
     if (resolver.is_file() and resolver.knows_host and !resolver.evaluator.options.dialect.top_level_control) {
-        return resolver.fail(position, "{s} not within a function", .{what});
+        return resolver.fail(position, "{f} not within a function", .{message.word(what)});
     }
 }
 
@@ -351,6 +352,6 @@ fn refuse_undefined(resolver: *Resolver, position: u32, symbol: *const Symbol) E
     var nearest: evaluator_module.Nearest = .init(text);
     for (resolver.bindings.all()) |binding| nearest.consider(binding.symbol.text());
     resolver.evaluator.consider_predeclared(&nearest);
-    if (nearest.found) |near| return resolver.fail(position, "undefined: {s} (did you mean {s}?)", .{ text, near });
+    if (nearest.found) |near| return resolver.fail(position, "undefined: {s} (did you mean {f}?)", .{ text, message.suggestion(near) });
     return resolver.fail(position, "undefined: {s}", .{text});
 }

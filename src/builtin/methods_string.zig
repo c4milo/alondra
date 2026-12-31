@@ -7,6 +7,7 @@ const evaluator_module = @import("../run/evaluator.zig");
 const iteration = @import("../value/iteration.zig");
 const letters = @import("../value/letters.zig");
 const limits = @import("../limits.zig");
+const message = @import("../run/message.zig");
 const object = @import("../value/object.zig");
 const search = @import("../value/search.zig");
 const string_case = @import("string_case.zig");
@@ -99,7 +100,7 @@ pub const methods = struct {
     }
 
     pub fn index(evaluator: *Evaluator, arguments: *const Arguments) Error!Value {
-        return .from_small(try find_text(evaluator, arguments, false) orelse return evaluator.fail("index: substring not found", .{}));
+        return .from_small(try find_text(evaluator, arguments, false) orelse return evaluator.fail("{f}: {f} not found", .{ message.function("index"), message.argument_phrase(0, "substring") }));
     }
 
     pub fn rfind(evaluator: *Evaluator, arguments: *const Arguments) Error!Value {
@@ -107,7 +108,7 @@ pub const methods = struct {
     }
 
     pub fn rindex(evaluator: *Evaluator, arguments: *const Arguments) Error!Value {
-        return .from_small(try find_text(evaluator, arguments, true) orelse return evaluator.fail("rindex: substring not found", .{}));
+        return .from_small(try find_text(evaluator, arguments, true) orelse return evaluator.fail("{f}: {f} not found", .{ message.function("rindex"), message.argument_phrase(0, "substring") }));
     }
 
     pub fn join(evaluator: *Evaluator, arguments: *const Arguments) Error!Value {
@@ -202,10 +203,10 @@ fn has_affix(evaluator: *Evaluator, arguments: *const Arguments, is_prefix: bool
     const wanted = arguments.positional[0];
     if (wanted.as(object.String)) |affix| return .from_bool(is_affix(text, affix.text(), is_prefix));
     const affixes = wanted.as(object.Tuple) orelse
-        return evaluator.fail("{s}: got {s}, want string or tuple of string", .{ arguments.name(), wanted.type_name() });
+        return evaluator.fail("{f}: got {f}, want {f}", .{ message.function(arguments.name()), message.of_argument(0, message.got(wanted.type_name())), message.want("string or tuple of string") });
     for (affixes.slice(), 0..) |item, i| {
         const affix = item.as(object.String) orelse
-            return evaluator.fail("{s}: want string, got {s}, for element {d}", .{ arguments.name(), item.type_name(), i });
+            return evaluator.fail("{f}: want {f}, got {f}, for element {d}", .{ message.function(arguments.name()), message.want("string"), message.of_argument(0, message.got(item.type_name())), i });
         try evaluator.spend(1);
         try evaluator.spend_bytes(@min(affix.len, text.len));
         if (is_affix(text, affix.text(), is_prefix)) return .true;
@@ -222,7 +223,7 @@ fn join_items(evaluator: *Evaluator, separator: []const u8, items: []const Value
     if (items.len == 0) return characters.empty();
     var len: usize = separator.len * (items.len - 1);
     for (items) |item| {
-        const string = item.as(object.String) orelse return evaluator.fail("join: in list, want string, got {s}", .{item.type_name()});
+        const string = item.as(object.String) orelse return evaluator.fail("{f}: in list, want {f}, got {f}", .{ message.function("join"), message.want("string"), message.got(item.type_name()) });
         len += string.len;
     }
     if (len > limits.string_bytes_max) return error.HeapFull;

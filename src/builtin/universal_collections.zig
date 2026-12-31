@@ -7,6 +7,7 @@ const integer = @import("../value/integer.zig");
 const iteration = @import("../value/iteration.zig");
 const limits = @import("../limits.zig");
 const list_module = @import("../value/list.zig");
+const message = @import("../run/message.zig");
 const methods = @import("methods.zig");
 const methods_dict = @import("methods_dict.zig");
 const object = @import("../value/object.zig");
@@ -85,7 +86,7 @@ pub const functions = struct {
         defer iterator.end();
         const pairs = try list_module.create_with_capacity(&evaluator.heap, iterator.len());
         while (try iterator.next()) |element| {
-            const number = try integer.from_i64(&evaluator.heap, std.math.add(i64, start, pairs.len) catch return evaluator.fail("enumerate: a number has more than 64 bits", .{}));
+            const number = try integer.from_i64(&evaluator.heap, std.math.add(i64, start, pairs.len) catch return evaluator.fail("{f}: a number has more than 64 bits", .{message.function("enumerate")}));
             const pair = try evaluator.heap.new_tuple_buffer(2);
             pair.slice()[0] = number;
             pair.slice()[1] = element;
@@ -98,7 +99,7 @@ pub const functions = struct {
     pub fn len(evaluator: *Evaluator, arguments: *const Arguments) Error!Value {
         try arguments.expect(evaluator, 1, 1);
         const value = arguments.positional[0];
-        const count = iteration.count(value) orelse return evaluator.fail("len: value of type {s} has no len", .{value.type_name()});
+        const count = iteration.count(value) orelse return evaluator.fail("{f}: value of type {f} has no len", .{ message.function("len"), message.argument(0, value.type_name()) });
         return integer.from_u64(&evaluator.heap, count);
     }
 
@@ -141,8 +142,8 @@ pub const functions = struct {
 
     pub fn sorted(evaluator: *Evaluator, arguments: *const Arguments) Error!Value {
         const iterable, const key, const reverse = try arguments.bind(evaluator, &.{ "iterable", "key?", "reverse?" });
-        if (!iteration.is_iterable(iterable)) return evaluator.fail("sorted: for parameter iterable: got {s}, want iterable", .{iterable.type_name()});
-        if (reverse != .unbound and !reverse.is_bool()) return evaluator.fail("sorted: for parameter reverse: got {s}, want bool", .{reverse.type_name()});
+        if (!iteration.is_iterable(iterable)) return evaluator.fail("{f}: for parameter {f}: got {f}, want {f}", .{ message.function("sorted"), message.numbered_parameter("iterable", 0), message.got(iterable.type_name()), message.want("iterable") });
+        if (reverse != .unbound and !reverse.is_bool()) return evaluator.fail("{f}: for parameter {f}: got {f}, want {f}", .{ message.function("sorted"), message.numbered_parameter("reverse", 2), message.got(reverse.type_name()), message.want("bool") });
         const elements = try collect(evaluator, iterable);
         const is_reversed = reverse == .true;
         if (key == .unbound or key == .none) {
@@ -167,10 +168,10 @@ pub const functions = struct {
     }
 
     pub fn zip(evaluator: *Evaluator, arguments: *const Arguments) Error!Value {
-        if (arguments.names.len > 0) return evaluator.fail("zip does not accept keyword arguments", .{});
+        if (arguments.names.len > 0) return evaluator.fail("{f} does not accept keyword arguments", .{message.function("zip")});
         const columns = arguments.positional;
         var positions: [limits.parameters_max]u64 = @splat(0);
-        if (columns.len > positions.len) return evaluator.fail("zip: more than {d} arguments", .{positions.len});
+        if (columns.len > positions.len) return evaluator.fail("{f}: more than {d} arguments", .{ message.function("zip"), positions.len });
         const rows = try count_rows(evaluator, columns);
         try evaluator.spend(rows *| columns.len);
         const made = try list_module.create_with_capacity(&evaluator.heap, rows);
@@ -188,8 +189,8 @@ pub const functions = struct {
 /// The length of the shortest iterable.
 fn count_rows(evaluator: *Evaluator, columns: []const Value) Error!usize {
     var rows: usize = if (columns.len == 0) 0 else std.math.maxInt(usize);
-    for (columns, 1..) |column, number| {
-        if (!iteration.is_iterable(column)) return evaluator.fail("zip: argument #{d} is not iterable: {s}", .{ number, column.type_name() });
+    for (columns, 0..) |column, index| {
+        if (!iteration.is_iterable(column)) return evaluator.fail("{f}: argument #{f} is not iterable: {s}", .{ message.function("zip"), message.argument(index, index), column.type_name() });
         rows = @min(rows, iteration.count(column).?);
     }
     return rows;
@@ -208,13 +209,13 @@ fn sort_by_key(evaluator: *Evaluator, elements: []Value, key: Value, is_reversed
 /// `max` and `min`, of one iterable or of all the positional arguments.
 fn find_extreme(evaluator: *Evaluator, arguments: *const Arguments, comptime operator: comparison.Operator) Error!Value {
     const name = arguments.name();
-    if (arguments.positional.len == 0) return evaluator.fail("{s} requires at least one positional argument", .{name});
+    if (arguments.positional.len == 0) return evaluator.fail("{f} requires at least one positional argument", .{message.function(name)});
     var options = arguments.*;
     options.positional = &.{};
     const key = (try options.bind(evaluator, &.{"key?"}))[0];
     if (arguments.positional.len > 1) return find_extreme_of(evaluator, name, arguments.positional, key, operator);
     const iterable = arguments.positional[0];
-    if (!iteration.is_iterable(iterable)) return evaluator.fail("{s}: {s} value is not iterable", .{ name, iterable.type_name() });
+    if (!iteration.is_iterable(iterable)) return evaluator.fail("{f}: {f} value is not iterable", .{ message.function(name), message.argument(0, iterable.type_name()) });
     if (iteration.slice_of(iterable)) |items| {
         iteration.lock(iterable);
         defer iteration.unlock(iterable);
@@ -224,7 +225,7 @@ fn find_extreme(evaluator: *Evaluator, arguments: *const Arguments, comptime ope
 }
 
 fn find_extreme_of(evaluator: *Evaluator, name: []const u8, items: []const Value, key: Value, comptime operator: comparison.Operator) Error!Value {
-    if (items.len == 0) return evaluator.fail("{s}: argument is an empty sequence", .{name});
+    if (items.len == 0) return evaluator.fail("{f}: {f} is an empty sequence", .{ message.function(name), message.argument_phrase(0, "argument") });
     try evaluator.spend(items.len);
     const has_key = key != .unbound and key != .none;
     var extreme = items[0];

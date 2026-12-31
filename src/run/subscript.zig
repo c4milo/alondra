@@ -6,6 +6,7 @@ const integer = @import("../value/integer.zig");
 const iteration = @import("../value/iteration.zig");
 const keys = @import("../value/keys.zig");
 const list_module = @import("../value/list.zig");
+const message = @import("message.zig");
 const object = @import("../value/object.zig");
 const range_module = @import("../value/range.zig");
 const value_module = @import("../value/value.zig");
@@ -50,7 +51,7 @@ fn byte_of_view(view: *const object.StringView, index: usize) Value {
 /// The place that an index names. A negative one counts from the end.
 fn position_of(evaluator: *Evaluator, collection: Value, key: Value) Error!usize {
     const type_name = collection.type_name();
-    if (key.kind() != .integer) return evaluator.fail("{s} index: got {s}, want int", .{ type_name, key.type_name() });
+    if (key.kind() != .integer) return evaluator.fail("{f}: got {f}, want {f}", .{ message.phrase(type_name, " index"), message.got(key.type_name()), message.want("int") });
     const len: i64 = @intCast(iteration.count(collection).?);
     const index = integer.to_i64(key) orelse return evaluator.fail("{s} index: the number is out of range", .{type_name});
     if (position_within(index, len)) |position| return position;
@@ -169,16 +170,17 @@ pub fn select_between(len: i64, start_given: ?i64, stop_given: ?i64, step: i64) 
 
 fn bound(evaluator: *Evaluator, value: Value, what: []const u8) Error!?i64 {
     if (value == .none) return null;
-    if (value.kind() != .integer) return evaluator.fail("invalid {s}: got {s}, want int", .{ what, value.type_name() });
+    if (value.kind() != .integer) return evaluator.fail("{f}: got {f}, want {f}", .{ message.phrase("invalid ", what), message.got(value.type_name()), message.want("int") });
     // A number beyond 64 bits lies outside every collection, on the side of its sign.
     const is_negative = integer.order(value, .from_small(0)) == .lt;
     return integer.to_i64(value) orelse if (is_negative) std.math.minInt(i64) else std.math.maxInt(i64);
 }
 
-/// Where a sequence of `len` elements starts or ends, for a method that takes the bounds of a part of it.
-pub fn position_in(evaluator: *Evaluator, name: []const u8, value: ?Value, what: []const u8, len: usize, default: usize) Error!usize {
+/// Where a sequence of `len` elements starts or ends, for a method that takes the bounds of a part of it. The bound is the
+/// argument at `index`.
+pub fn position_in(evaluator: *Evaluator, name: []const u8, value: ?Value, index: usize, what: []const u8, len: usize, default: usize) Error!usize {
     const known = value orelse return default;
-    if (known != .none and known.kind() != .integer) return evaluator.fail("{s}: invalid {s}: got {s}, want int", .{ name, what, known.type_name() });
+    if (known != .none and known.kind() != .integer) return evaluator.fail("{f}: {f}: got {f}, want {f}", .{ message.function(name), message.of_argument(index, message.phrase("invalid ", what)), message.got(known.type_name()), message.want("int") });
     const given = try bound(evaluator, known, what) orelse return default;
     return @intCast(clamp(given, @intCast(len), 0, @intCast(len)));
 }

@@ -5,6 +5,7 @@ const characters = @import("characters.zig");
 const evaluator_module = @import("../run/evaluator.zig");
 const heap_module = @import("heap.zig");
 const integer = @import("integer.zig");
+const message = @import("../run/message.zig");
 const object = @import("object.zig");
 const table_module = @import("table.zig");
 const table_scan = @import("table_scan.zig");
@@ -111,7 +112,7 @@ pub const Iterator = struct {
 
     /// `what` starts the message of the failure when the value is not iterable.
     pub fn init(evaluator: *Evaluator, value: Value, what: []const u8) Error!Iterator {
-        if (!is_iterable(value)) return evaluator.fail("{s}: got {s}, want iterable", .{ what, value.type_name() });
+        if (!is_iterable(value)) return evaluator.fail("{f}: got {f}, want {f}", .{ message.function(what), message.got(value.type_name()), message.want("iterable") });
         lock(value);
         return .{ .evaluator = evaluator, .iterable = value };
     }

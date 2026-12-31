@@ -247,6 +247,8 @@ fn parse_parentheses(parser: *Parser) Error!*Expression {
     const first = try parse_test(parser);
     const expression = if (parser.is_at(.comma)) try parse_tuple_rest(parser, first, .right_parenthesis) else first;
     _ = try parser.expect(.right_parenthesis);
+    expression.start = position;
+    expression.end = parser.previous_end;
     return expression;
 }
 
@@ -257,7 +259,7 @@ fn parse_brackets(parser: *Parser) Error!*Expression {
     while (!parser.is_at(.right_bracket)) {
         const item = try parse_test(parser);
         if (parser.is_at(.keyword_for) and parser.expressions.len == mark) {
-            return parse_comprehension(parser, position, null, item, .right_bracket);
+            return parse_comprehension(parser, position, position, null, item, .right_bracket);
         }
         try parser.expressions.push(heap, item);
         if (parser.is_at(.right_bracket)) break;
@@ -276,7 +278,7 @@ fn parse_braces(parser: *Parser) Error!*Expression {
         const colon = try parser.expect(.colon);
         const value = try parse_test(parser);
         if (parser.is_at(.keyword_for) and parser.entries.len == mark) {
-            return parse_comprehension(parser, colon.start, key, value, .right_brace);
+            return parse_comprehension(parser, colon.start, position, key, value, .right_brace);
         }
         try parser.entries.push(heap, .{ .position = colon.start, .key = key, .value = value });
         if (parser.is_at(.right_brace)) break;
@@ -286,7 +288,7 @@ fn parse_braces(parser: *Parser) Error!*Expression {
     return parser.new_expression(position, .{ .dict = try parser.entries.take(heap, mark) });
 }
 
-fn parse_comprehension(parser: *Parser, position: u32, key: ?*Expression, value: *Expression, end: Kind) Error!*Expression {
+fn parse_comprehension(parser: *Parser, position: u32, start: u32, key: ?*Expression, value: *Expression, end: Kind) Error!*Expression {
     const heap = &parser.evaluator.heap;
     const mark = parser.clauses.len;
     while (!parser.is_at(end)) {
@@ -309,7 +311,9 @@ fn parse_comprehension(parser: *Parser, position: u32, key: ?*Expression, value:
         .value = value,
         .clauses = try parser.clauses.take(heap, mark),
     });
-    return parser.new_expression(position, .{ .comprehension = comprehension });
+    const expression = try parser.new_expression(position, .{ .comprehension = comprehension });
+    expression.start = start;
+    return expression;
 }
 
 /// The variables between `for` and `in`.
@@ -360,7 +364,13 @@ fn parse_call(parser: *Parser, function: *Expression) Error!*Expression {
     _ = try parser.expect(.right_parenthesis);
     call.positional = try parser.expressions.take(heap, mark);
     call.named = try parser.named.take(heap, named_mark);
-    return parser.new_expression(position, .{ .call = try heap.create_scratch(ast.Call, call) });
+    const expression = try parser.new_expression(position, .{ .call = try heap.create_scratch(ast.Call, call) });
+    if (parser.sought_call == position) {
+        parser.found_call = expression;
+        // `find_call` needs nothing of the rest of the file.
+        return error.Failed;
+    }
+    return expression;
 }
 
 fn parse_argument(parser: *Parser, call: *ast.Call, named_mark: usize) Error!void {

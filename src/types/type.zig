@@ -166,6 +166,8 @@ pub const Signature = struct {
     result: Type,
     /// Whether the types hold a placeholder, so that a call must replace it.
     is_generic: bool = false,
+    /// Whether the function makes a struct whose fields are its arguments.
+    is_constructor: bool = false,
     /// Whether a file defines the function, and not Zig code.
     is_from_file: bool = false,
     /// The name of the file that defines the function, and the offset of its `def` there. Null for any other function.

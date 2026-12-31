@@ -1,6 +1,7 @@
 //! `x.name`: the methods of the built-in types, the fields of a struct and those of the host's values.
 const comparison = @import("../value/comparison.zig");
 const evaluator_module = @import("evaluator.zig");
+const message = @import("message.zig");
 const methods = @import("../builtin/methods.zig");
 const object = @import("../value/object.zig");
 const value_module = @import("../value/value.zig");
@@ -64,6 +65,6 @@ fn refuse(evaluator: *Evaluator, value: Value, name: []const u8) Error {
         for (methods.names_of(value.kind())) |known| near.consider(known);
     }
     const type_name = value.type_name();
-    if (near.found) |found| return evaluator.fail("{s} has no .{s} field or method (did you mean .{s}?)", .{ type_name, name, found });
-    return evaluator.fail("{s} has no .{s} field or method", .{ type_name, name });
+    if (near.found) |found| return evaluator.fail("{s} has no .{f} field or method (did you mean .{f}?)", .{ type_name, message.attribute(name), message.suggestion(found) });
+    return evaluator.fail("{s} has no .{f} field or method", .{ type_name, message.attribute(name) });
 }

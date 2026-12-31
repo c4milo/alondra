@@ -75,6 +75,15 @@ pub const Kind = enum(u8) {
     /// A word that Starlark keeps for later, such as `class`.
     reserved,
 
+    // Only `Tokenizer` gives these.
+
+    comment,
+    /// A string or bytes literal without its last quote. It ends where its line ends, or, with three quotes, where the
+    /// source ends.
+    unterminated_string,
+    /// Text that is no token of Starlark, such as `$` or `12ab`.
+    invalid,
+
     /// How a failure names the token.
     pub fn text(kind: Kind) []const u8 {
         const name = @tagName(kind);
@@ -135,6 +144,17 @@ pub const keywords: std.StaticStringMap(Kind) = .initComptime(.{
     .{ "while", .reserved },        .{ "with", .reserved },       .{ "yield", .reserved },
 });
 
+/// A part of a source, as offsets of bytes.
+pub const Range = struct {
+    start: u32 = 0,
+    /// The offset of the byte after the last one.
+    end: u32 = 0,
+
+    pub fn text(range: Range, source: []const u8) []const u8 {
+        return source[range.start..range.end];
+    }
+};
+
 pub const Token = struct {
     kind: Kind,
     /// The offsets of its bytes in the source.
@@ -143,6 +163,10 @@ pub const Token = struct {
 
     pub fn text(token: Token, source: []const u8) []const u8 {
         return source[token.start..token.end];
+    }
+
+    pub fn range(token: Token) Range {
+        return .{ .start = token.start, .end = token.end };
     }
 };
 

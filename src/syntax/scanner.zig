@@ -1,12 +1,10 @@
-//! Splits a source file into tokens. The scanner finds where a literal ends, and `literal.zig` reads and checks
-//! its value.
+//! Gives the parser its tokens. The tokenizer splits the source, and the scanner leaves out what the parser does not need,
+//! finds the blocks from the indentation, and fails at a token with a mistake.
 const std = @import("std");
-const byte_search = @import("byte_search.zig");
-const characters = @import("../value/characters.zig");
 const evaluator_module = @import("../run/evaluator.zig");
-const letters = @import("../value/letters.zig");
 const limits = @import("../limits.zig");
 const token_module = @import("token.zig");
+const tokenizer_module = @import("tokenizer.zig");
 
 const Error = evaluator_module.Error;
 const Evaluator = evaluator_module.Evaluator;
@@ -15,8 +13,7 @@ const Token = token_module.Token;
 
 pub const Scanner = struct {
     evaluator: *Evaluator,
-    source: []const u8,
-    at: u32 = 0,
+    tokenizer: tokenizer_module.Tokenizer,
     /// The open parentheses, brackets and braces. Inside them a line break is only space.
     depth: u32 = 0,
     is_line_start: bool = true,
@@ -29,17 +26,7 @@ pub const Scanner = struct {
 
     pub fn init(evaluator: *Evaluator, source: []const u8) Scanner {
         std.debug.assert(source.len <= limits.source_bytes_max);
-        return .{ .evaluator = evaluator, .source = source };
-    }
-
-    inline fn peek(scanner: *const Scanner, ahead: usize) u8 {
-        const index = scanner.at + ahead;
-        // A zero byte outside a string is refused, so it can also say that the source has ended.
-        return if (index < scanner.source.len) scanner.source[index] else 0;
-    }
-
-    fn is_at_end(scanner: *const Scanner) bool {
-        return scanner.at >= scanner.source.len;
+        return .{ .evaluator = evaluator, .tokenizer = .init(source) };
     }
 
     pub fn next(scanner: *Scanner) Error!Token {
@@ -50,32 +37,33 @@ pub const Scanner = struct {
             scanner.outdents -= 1;
             return scanner.empty(.outdent);
         }
-        try scanner.skip_space();
-        if (scanner.is_at_end()) return scanner.end_file();
-        scanner.is_last_line_ended = false;
-        const byte = scanner.peek(0);
-        if (byte == '\n') return scanner.end_line();
-        if (std.ascii.isAlphabetic(byte) or byte == '_' or byte >= 0x80) return scanner.word();
-        if (std.ascii.isDigit(byte) or (byte == '.' and std.ascii.isDigit(scanner.peek(1)))) return scanner.number();
-        if (byte == '"' or byte == '\'') return scanner.string(scanner.at, .string);
-        return scanner.sign();
+        while (scanner.tokenizer.at < scanner.tokenizer.source.len) {
+            const token = tokenizer_module.read_token(&scanner.tokenizer);
+            switch (token.kind) {
+                .comment => continue,
+                .end_of_file => break,
+                .newline => {
+                    if (scanner.depth > 0) continue;
+                    scanner.is_line_start = true;
+                    scanner.is_last_line_ended = true;
+                    return token;
+                },
+                .left_parenthesis, .left_bracket, .left_brace => scanner.depth += 1,
+                .right_parenthesis, .right_bracket, .right_brace => {
+                    if (scanner.depth == 0) return scanner.fail(token.start, "unexpected {s}", .{token.kind.text()});
+                    scanner.depth -= 1;
+                },
+                .unterminated_string, .invalid => return scanner.refuse(token),
+                else => {},
+            }
+            scanner.is_last_line_ended = false;
+            return token;
+        }
+        return scanner.end_file();
     }
 
     fn empty(scanner: *const Scanner, kind: Kind) Token {
-        return .{ .kind = kind, .start = scanner.at, .end = scanner.at };
-    }
-
-    fn take(scanner: *Scanner, kind: Kind, len: u32) Token {
-        const start = scanner.at;
-        scanner.at += len;
-        return .{ .kind = kind, .start = start, .end = scanner.at };
-    }
-
-    fn end_line(scanner: *Scanner) Token {
-        std.debug.assert(scanner.depth == 0);
-        scanner.is_line_start = true;
-        scanner.is_last_line_ended = true;
-        return scanner.take(.newline, 1);
+        return .{ .kind = kind, .start = scanner.tokenizer.at, .end = scanner.tokenizer.at };
     }
 
     fn end_file(scanner: *Scanner) Token {
@@ -100,12 +88,12 @@ pub const Scanner = struct {
             scanner.outdents += 1;
         }
         const enclosing = if (scanner.indentation_len == 0) 0 else scanner.indentation[scanner.indentation_len - 1];
-        if (enclosing != column) return scanner.fail(scanner.at, "unindent does not match any outer indentation level", .{});
+        if (enclosing != column) return scanner.fail(scanner.tokenizer.at, "unindent does not match any outer indentation level", .{});
         return null;
     }
 
     fn push_indentation(scanner: *Scanner, column: u32) Error!Token {
-        if (scanner.indentation_len == limits.indentation_max) return scanner.fail(scanner.at, "too many levels of indentation", .{});
+        if (scanner.indentation_len == limits.indentation_max) return scanner.fail(scanner.tokenizer.at, "too many levels of indentation", .{});
         scanner.indentation[scanner.indentation_len] = column;
         scanner.indentation_len += 1;
         return scanner.empty(.indent);
@@ -113,14 +101,15 @@ pub const Scanner = struct {
 
     /// The column of the first statement after `at`. Lines with only space or a comment have none.
     fn measure_indentation(scanner: *Scanner) Error!u32 {
+        const tokenizer = &scanner.tokenizer;
         var column: u32 = 0;
-        while (!scanner.is_at_end()) {
-            switch (scanner.peek(0)) {
+        while (tokenizer.at < tokenizer.source.len) {
+            switch (tokenizer.source[tokenizer.at]) {
                 ' ' => column += 1,
                 '\n' => column = 0,
                 '\r' => {},
                 '\t' => {
-                    if (!scanner.is_blank_line()) return scanner.fail(scanner.at, "a tab in the indentation, use spaces", .{});
+                    if (!scanner.is_blank_line()) return scanner.fail(scanner.tokenizer.at, "a tab in the indentation, use spaces", .{});
                     scanner.skip_line();
                     continue;
                 },
@@ -130,218 +119,37 @@ pub const Scanner = struct {
                 },
                 else => return column,
             }
-            scanner.at += 1;
+            tokenizer.at += 1;
         }
         return 0;
     }
 
     fn is_blank_line(scanner: *const Scanner) bool {
-        const rest = scanner.source[scanner.at..];
+        const rest = scanner.tokenizer.source[scanner.tokenizer.at..];
         const line = rest[0 .. std.mem.findScalar(u8, rest, '\n') orelse rest.len];
         const text = std.mem.trimStart(u8, line, " \t\r");
         return text.len == 0 or text[0] == '#';
     }
 
     fn skip_line(scanner: *Scanner) void {
-        const rest = scanner.source[scanner.at..];
-        scanner.at += @intCast(std.mem.findScalar(u8, rest, '\n') orelse rest.len);
+        const rest = scanner.tokenizer.source[scanner.tokenizer.at..];
+        scanner.tokenizer.at += @intCast(std.mem.findScalar(u8, rest, '\n') orelse rest.len);
     }
 
-    fn skip_space(scanner: *Scanner) Error!void {
-        while (!scanner.is_at_end()) {
-            switch (scanner.peek(0)) {
-                ' ', '\t', '\r' => scanner.at += 1,
-                '\n' => if (scanner.depth > 0) {
-                    scanner.at += 1;
-                } else return,
-                '#' => scanner.skip_line(),
-                '\\' => try scanner.skip_continuation(),
-                else => return,
-            }
-        }
-    }
-
-    fn skip_continuation(scanner: *Scanner) Error!void {
-        const break_len: u32 = if (scanner.peek(1) == '\r') 2 else 1;
-        if (scanner.peek(break_len) != '\n') return scanner.fail(scanner.at, "stray backslash in program", .{});
-        scanner.at += break_len + 1;
-    }
-
-    fn word(scanner: *Scanner) Error!Token {
-        const start = scanner.at;
-        while (is_word_byte(scanner.peek(0))) scanner.at += 1;
-        const text = scanner.source[start..scanner.at];
-        const quote = scanner.peek(0);
-        if ((quote == '"' or quote == '\'') and text.len <= 2) {
-            if (string_prefix(text)) |kind| return scanner.string(start, kind);
-        }
-        if (token_module.keywords.get(text)) |kind| return .{ .kind = kind, .start = start, .end = scanner.at };
-        if (!is_identifier(text)) return scanner.fail(start, "invalid character in an identifier", .{});
-        return .{ .kind = .identifier, .start = start, .end = scanner.at };
-    }
-
-    fn number(scanner: *Scanner) Error!Token {
-        const start = scanner.at;
-        const base = std.ascii.toLower(scanner.peek(1));
-        if (scanner.peek(0) == '0' and (base == 'x' or base == 'o' or base == 'b')) {
-            scanner.at += 2;
-            while (std.ascii.isAlphanumeric(scanner.peek(0))) scanner.at += 1;
-            return .{ .kind = .integer, .start = start, .end = scanner.at };
-        }
-        scanner.skip_digits();
-        var kind: Kind = .integer;
-        if (scanner.peek(0) == '.') {
-            kind = .float;
-            scanner.at += 1;
-            scanner.skip_digits();
-        }
-        if (std.ascii.toLower(scanner.peek(0)) == 'e') {
-            kind = .float;
-            scanner.at += if (scanner.peek(1) == '+' or scanner.peek(1) == '-') 2 else 1;
-            if (!std.ascii.isDigit(scanner.peek(0))) return scanner.fail(start, "invalid float literal", .{});
-            scanner.skip_digits();
-        }
-        if (is_word_byte(scanner.peek(0))) return scanner.fail(start, "invalid number literal", .{});
-        return .{ .kind = kind, .start = start, .end = scanner.at };
-    }
-
-    fn skip_digits(scanner: *Scanner) void {
-        while (std.ascii.isDigit(scanner.peek(0))) scanner.at += 1;
-    }
-
-    /// Finds the end of a string whose quote is at `at`. `start` is where its prefix began.
-    fn string(scanner: *Scanner, start: u32, kind: Kind) Error!Token {
-        const quote = scanner.peek(0);
-        const is_triple = scanner.is_tripled(quote);
-        const quote_len: u32 = if (is_triple) 3 else 1;
-        scanner.at += quote_len;
-        // Only a string with one quote on each side must end on its line.
-        const wanted = [_]u8{ quote, '\\', if (is_triple) quote else '\n' };
-        while (byte_search.find_any(scanner.source[scanner.at..], wanted)) |plain_len| {
-            scanner.at += @intCast(plain_len);
-            const byte = scanner.peek(0);
-            if (byte == '\\') {
-                // A backslash can be the last byte of the source.
-                scanner.at = @intCast(@min(scanner.at + scanner.escape_len(), scanner.source.len));
-                continue;
-            }
-            if (byte == '\n') return scanner.fail(start, "unexpected newline in string", .{});
-            if (byte == quote and (!is_triple or scanner.is_tripled(quote))) {
-                scanner.at += quote_len;
-                return .{ .kind = kind, .start = start, .end = scanner.at };
-            }
-            scanner.at += 1;
-        }
-        return scanner.fail(start, "unexpected end of file in string", .{});
-    }
-
-    fn is_tripled(scanner: *const Scanner, quote: u8) bool {
-        return scanner.peek(1) == quote and scanner.peek(2) == quote;
-    }
-
-    /// The bytes of the backslash at `at` and of what it escapes, which can be a line end of two bytes.
-    fn escape_len(scanner: *const Scanner) u32 {
-        return if (scanner.peek(1) == '\r' and scanner.peek(2) == '\n') 3 else 2;
-    }
-
-    fn sign(scanner: *Scanner) Error!Token {
-        return switch (scanner.peek(0)) {
-            '(' => scanner.open(.left_parenthesis),
-            '[' => scanner.open(.left_bracket),
-            '{' => scanner.open(.left_brace),
-            ')' => scanner.close(.right_parenthesis),
-            ']' => scanner.close(.right_bracket),
-            '}' => scanner.close(.right_brace),
-            '.' => if (scanner.is_tripled('.')) scanner.take(.ellipsis, 3) else scanner.take(.dot, 1),
-            ',' => scanner.take(.comma, 1),
-            ';' => scanner.take(.semicolon, 1),
-            ':' => scanner.take(.colon, 1),
-            '~' => scanner.take(.tilde, 1),
-            else => scanner.operator(),
+    fn refuse(scanner: *Scanner, token: Token) Error {
+        const character = scanner.tokenizer.source[token.start];
+        return switch (scanner.tokenizer.mistake) {
+            .backslash => scanner.fail(token.start, "stray backslash in program", .{}),
+            .character => scanner.fail(token.start, "unexpected input character '{f}'", .{std.zig.fmtChar(character)}),
+            .identifier => scanner.fail(token.start, "invalid character in an identifier", .{}),
+            .exponent => scanner.fail(token.start, "invalid float literal", .{}),
+            .number => scanner.fail(token.start, "invalid number literal", .{}),
+            .line_end => scanner.fail(token.start, "unexpected newline in string", .{}),
+            .source_end => scanner.fail(token.start, "unexpected end of file in string", .{}),
         };
-    }
-
-    /// A sign of one to three characters. Most of them have a form that ends in `=`.
-    fn operator(scanner: *Scanner) Error!Token {
-        const first = scanner.peek(0);
-        if (first == scanner.peek(1)) if (scanner.doubled(first)) |token| return token;
-        return switch (first) {
-            '+' => scanner.with_equal(1, .plus, .plus_equal),
-            '-' => if (scanner.peek(1) == '>') scanner.take(.arrow, 2) else scanner.with_equal(1, .minus, .minus_equal),
-            '%' => scanner.with_equal(1, .percent, .percent_equal),
-            '&' => scanner.with_equal(1, .ampersand, .ampersand_equal),
-            '|' => scanner.with_equal(1, .bar, .bar_equal),
-            '^' => scanner.with_equal(1, .caret, .caret_equal),
-            '=' => scanner.with_equal(1, .equal, .equal_equal),
-            '*' => scanner.with_equal(1, .star, .star_equal),
-            '/' => scanner.with_equal(1, .slash, .slash_equal),
-            '<' => scanner.with_equal(1, .less, .less_equal),
-            '>' => scanner.with_equal(1, .greater, .greater_equal),
-            '!' => if (scanner.peek(1) == '=') scanner.take(.bang_equal, 2) else scanner.unexpected(),
-            else => scanner.unexpected(),
-        };
-    }
-
-    /// The sign that starts with this character twice, or null when there is none.
-    fn doubled(scanner: *Scanner, character: u8) ?Token {
-        return switch (character) {
-            '*' => scanner.take(.star_star, 2),
-            '/' => scanner.with_equal(2, .slash_slash, .slash_slash_equal),
-            '<' => scanner.with_equal(2, .less_less, .less_less_equal),
-            '>' => scanner.with_equal(2, .greater_greater, .greater_greater_equal),
-            else => null,
-        };
-    }
-
-    /// The sign of `len` characters, or the longer one with a `=` after it.
-    fn with_equal(scanner: *Scanner, len: u32, plain: Kind, equal: Kind) Token {
-        return if (scanner.peek(len) == '=') scanner.take(equal, len + 1) else scanner.take(plain, len);
-    }
-
-    fn open(scanner: *Scanner, kind: Kind) Token {
-        scanner.depth += 1;
-        return scanner.take(kind, 1);
-    }
-
-    fn close(scanner: *Scanner, kind: Kind) Error!Token {
-        if (scanner.depth == 0) return scanner.fail(scanner.at, "unexpected {s}", .{kind.text()});
-        scanner.depth -= 1;
-        return scanner.take(kind, 1);
-    }
-
-    fn unexpected(scanner: *Scanner) Error {
-        return scanner.fail(scanner.at, "unexpected input character '{f}'", .{std.zig.fmtChar(scanner.peek(0))});
     }
 
     fn fail(scanner: *Scanner, at: u32, comptime format: []const u8, arguments: anytype) Error {
         return scanner.evaluator.fail_syntax(at, format, arguments);
     }
 };
-
-fn string_prefix(text: []const u8) ?Kind {
-    if (std.mem.eql(u8, text, "r")) return .string;
-    if (std.mem.eql(u8, text, "b") or std.mem.eql(u8, text, "rb") or std.mem.eql(u8, text, "br")) return .bytes;
-    return null;
-}
-
-pub inline fn is_word_byte(byte: u8) bool {
-    return word_bytes[byte];
-}
-
-/// The bytes that can follow the first one of an identifier. Those of a longer code point are checked
-/// later, all at once.
-const word_bytes: [256]bool = blk: {
-    var table: [256]bool = @splat(false);
-    for (0..256) |byte| table[byte] = std.ascii.isAlphanumeric(byte) or byte == '_' or byte >= 0x80;
-    break :blk table;
-};
-
-/// Whether each code point beyond ASCII is a letter of Unicode.
-fn is_identifier(text: []const u8) bool {
-    if (characters.is_ascii(text)) return true;
-    var iterator: characters.Iterator = .{ .text = text };
-    while (iterator.next()) |found| {
-        if (found.value >= 0x80 and !letters.is_letter(found.value)) return false;
-    }
-    return true;
-}

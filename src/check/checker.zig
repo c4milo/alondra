@@ -16,10 +16,14 @@ const checker_expression = @import("checker_expression.zig");
 const checker_statement = @import("checker_statement.zig");
 const code_module = @import("../compile/code.zig");
 const evaluator_module = @import("../run/evaluator.zig");
+const failing = @import("../run/failing.zig");
+const failure = @import("../run/failure.zig");
 const heap_module = @import("../value/heap.zig");
 const limits = @import("../limits.zig");
+const message = @import("../run/message.zig");
 const relations = @import("../types/relations.zig");
 const stack_module = @import("../syntax/stack.zig");
+const token = @import("../syntax/token.zig");
 const type_module = @import("../types/type.zig");
 const value_type = @import("value_type.zig");
 
@@ -28,6 +32,8 @@ const Error = evaluator_module.Error;
 const Evaluator = evaluator_module.Evaluator;
 const Stack = stack_module.Stack;
 const Type = type_module.Type;
+const Place = failure.Place;
+const Range = token.Range;
 
 /// The pairs of parts of two types that count as one step.
 const step_pairs = 64;
@@ -42,25 +48,12 @@ pub const State = struct { binding: *Binding, type: Type };
 /// What a value is for, as the failure about its type says it.
 pub const Role = union(enum) {
     variable: []const u8,
-    parameter: struct { function: []const u8, name: []const u8, number: usize },
+    /// `index` counts the arguments, for a parameter without a name.
+    parameter: struct { function: []const u8, name: []const u8, index: usize },
     result: []const u8,
     item,
     key,
     value,
-
-    pub fn format(role: Role, writer: *std.Io.Writer) std.Io.Writer.Error!void {
-        switch (role) {
-            .variable => |name| try writer.print("{s}", .{name}),
-            .parameter => |parameter| {
-                try writer.print("{s}: for parameter ", .{parameter.function});
-                if (parameter.name.len > 0) try writer.writeAll(parameter.name) else try writer.print("{d}", .{parameter.number});
-            },
-            .result => |function| try writer.print("the result of {s}", .{function}),
-            .item => try writer.writeAll("an element"),
-            .key => try writer.writeAll("a key"),
-            .value => try writer.writeAll("a value"),
-        }
-    }
 };
 
 pub const Checker = struct {
@@ -90,20 +83,22 @@ pub const Checker = struct {
     functions: Stack(*ast.Function) = .{},
     /// The pairs of parts of types that the checker has compared since the last step that they took.
     pairs: u64 = 0,
+    /// The innermost call whose arguments the checker reads.
+    call: ?Range = null,
     /// The types of the parts of a call or of a display, until they are all known.
     types: Stack(Type) = .{},
 
     /// Adds a type error, unless the checker is quiet. The caller goes on after it with `recover` or `skip`.
-    pub fn fail(checker: *Checker, position: u32, comptime format: []const u8, arguments: anytype) Error {
-        if (!checker.is_quiet) checker.evaluator.add_type_error(position, format, arguments) catch |err| return err;
+    pub fn fail(checker: *Checker, place: Place, comptime format: []const u8, arguments: anytype) Error {
+        if (!checker.is_quiet) failing.add_type_error(checker.evaluator, place, format, arguments) catch |err| return err;
         checker.is_recoverable = true;
         return error.Failed;
     }
 
     /// Adds a type error and returns, so that the caller continues. When the checker is quiet, it returns the error
     /// instead.
-    pub fn report(checker: *Checker, position: u32, comptime format: []const u8, arguments: anytype) Error!void {
-        _ = try checker.recover(checker.fail(position, format, arguments));
+    pub fn report(checker: *Checker, place: Place, comptime format: []const u8, arguments: anytype) Error!void {
+        _ = try checker.recover(checker.fail(place, format, arguments));
     }
 
     /// Returns `typing.Any` as the type of an expression that has a type error, so that its uses give no more errors.
@@ -131,10 +126,31 @@ pub const Checker = struct {
     }
 
     /// Reports a value whose type `found` does not fit its role. Returns the type that the checker goes on with.
-    pub fn expect(checker: *Checker, position: u32, found: Type, wanted: Type, role: Role) Error!Type {
+    pub fn expect(checker: *Checker, place: Place, found: Type, wanted: Type, role: Role) Error!Type {
         if (checker.is_quiet or try checker.fits(found, wanted)) return found;
-        try checker.report(position, "{f}: got {f}, want {f}", .{ role, found, wanted });
+        try checker.report_mismatch(place, message.got(found), message.want(wanted), role);
         return wanted;
+    }
+
+    fn report_mismatch(checker: *Checker, place: Place, got: anytype, want: anytype, role: Role) Error!void {
+        const part = checker.argument_place(place.offset, place.range);
+        switch (role) {
+            .variable => |name| try checker.report(place, "{f}: got {f}, want {f}", .{ message.subject(name), got, want }),
+            .result => |name| try checker.report(place, "{f}: got {f}, want {f}", .{ message.phrase("the result of ", name), got, want }),
+            .item => try checker.report(part, "{f}: got {f}, want {f}", .{ message.phrase("an element", ""), got, want }),
+            .key => try checker.report(part, "{f}: got {f}, want {f}", .{ message.phrase("a key", ""), got, want }),
+            .value => try checker.report(part, "{f}: got {f}, want {f}", .{ message.phrase("a value", ""), got, want }),
+            .parameter => |parameter| if (parameter.name.len > 0) {
+                try checker.report(place, "{f}: for parameter {f}: got {f}, want {f}", .{ message.function(parameter.function), message.parameter(parameter.name), got, want });
+            } else {
+                try checker.report(place, "{f}: for parameter {f}: got {f}, want {f}", .{ message.function(parameter.function), message.parameter(parameter.index), got, want });
+            },
+        }
+    }
+
+    /// The place of an error in an argument of the innermost call.
+    pub fn argument_place(checker: *const Checker, offset: u32, range: ?Range) Place {
+        return .{ .offset = offset, .range = range, .call = checker.call };
     }
 
     pub fn fits(checker: *Checker, given: Type, wanted: Type) Error!bool {
@@ -214,10 +230,10 @@ pub const Checker = struct {
     }
 
     /// Gives the variable a value of the type `found`.
-    pub fn assign(checker: *Checker, binding: *Binding, position: u32, found: Type) Error!void {
+    pub fn assign(checker: *Checker, binding: *Binding, place: Place, found: Type) Error!void {
         var kept = found;
         if (binding.declared) |declared| {
-            kept = try checker.narrow_to(declared, try checker.expect(position, found, declared, .{ .variable = binding.symbol.text() }));
+            kept = try checker.narrow_to(declared, try checker.expect(place, found, declared, .{ .variable = binding.symbol.text() }));
         }
         // A later pass over the loop has all the types.
         if (!checker.is_quiet) binding.assigned = try checker.join(binding.assigned, kept);
@@ -314,7 +330,7 @@ pub const Checker = struct {
                 try checker_statement.check_all(checker, statements);
                 const result = function.result orelse return checker.undo(0);
                 if (checker.is_reachable and !relations.fits(.none, result)) {
-                    try checker.report(function.position, "{s} can end without a return, and its result is {f}", .{ function.symbol.?.text(), result });
+                    try checker.report(.at(function.position), "{f} can end without a return, and its result is {f}", .{ message.function(function.symbol.?.text()), result });
                 }
             },
         }

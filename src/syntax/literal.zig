@@ -3,6 +3,7 @@ const std = @import("std");
 const stdx = @import("stdx");
 const byte_search = @import("byte_search.zig");
 const evaluator_module = @import("../run/evaluator.zig");
+const failing = @import("../run/failing.zig");
 const integer = @import("../value/integer.zig");
 const keys = @import("../value/keys.zig");
 const text_builder = @import("../value/text_builder.zig");
@@ -73,6 +74,7 @@ pub fn read_text(evaluator: *Evaluator, token: Token) Error!Value {
     var reader: Reader = .{
         .evaluator = evaluator,
         .content = content,
+        .token = token,
         .start = token.start + @as(u32, @intCast(literal.prefix.len + literal.quotes.len)),
         .is_raw = is_raw,
         .is_bytes = is_bytes,
@@ -84,6 +86,7 @@ pub fn read_text(evaluator: *Evaluator, token: Token) Error!Value {
 const Reader = struct {
     evaluator: *Evaluator,
     content: []const u8,
+    token: Token,
     /// The offset of the content in the source.
     start: u32,
     is_raw: bool,
@@ -187,7 +190,8 @@ const Reader = struct {
     }
 
     fn fail(reader: *Reader, comptime format: []const u8, arguments: anytype) Error {
-        return reader.evaluator.fail_syntax(reader.start + @as(u32, @intCast(reader.at)), format, arguments);
+        const offset = reader.start + @as(u32, @intCast(reader.at));
+        return failing.fail_syntax(reader.evaluator, .{ .offset = offset, .range = reader.token.range() }, format, arguments);
     }
 };
 

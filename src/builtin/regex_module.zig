@@ -11,6 +11,7 @@ const evaluator_module = @import("../run/evaluator.zig");
 const heap_module = @import("../value/heap.zig");
 const keys = @import("../value/keys.zig");
 const list_module = @import("../value/list.zig");
+const message = @import("../run/message.zig");
 const object = @import("../value/object.zig");
 const pattern_module = @import("regex_pattern.zig");
 const reflection = @import("../host/reflection.zig");
@@ -87,7 +88,7 @@ const functions = struct {
         const pattern = try read_pattern(evaluator, arguments);
         const text = try arguments.string(evaluator, 1);
         // Python adds the text of each group to the parts, which is easy to do by mistake.
-        if (pattern.group_count() > 0) return evaluator.fail("split: the pattern has a group: write \"(?:\" in place of \"(\" or \"(?P<name>\"", .{});
+        if (pattern.group_count() > 0) return evaluator.fail("{f}: the pattern has a group: write \"(?:\" in place of \"(\" or \"(?P<name>\"", .{message.function("split")});
         const heap = &evaluator.heap;
         const mark = heap.scratch_start;
         defer heap.release_scratch(mark);

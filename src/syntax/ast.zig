@@ -1,10 +1,14 @@
 //! The syntax tree of one file. Its nodes lie in the scratch end of the heap, and end with the compilation.
+const failure = @import("../run/failure.zig");
 const object = @import("../value/object.zig");
 const stack_module = @import("stack.zig");
 const token_module = @import("token.zig");
+const tokenizer = @import("tokenizer.zig");
 const type_module = @import("../types/type.zig");
 const value_module = @import("../value/value.zig");
 
+const Place = failure.Place;
+const Range = token_module.Range;
 const Type = type_module.Type;
 const Value = value_module.Value;
 
@@ -63,6 +67,9 @@ pub const Expression = struct {
     position: u32,
     /// The levels of the tree below, this one included.
     height: u32,
+    /// The offsets of the first byte of the expression and of the byte after it, with the parentheses around it.
+    start: u32,
+    end: u32,
     data: Data,
 
     pub const Data = union(enum) {
@@ -83,7 +90,47 @@ pub const Expression = struct {
         slice: *Slice,
         lambda: *Function,
     };
+
+    pub fn range(expression: *const Expression) Range {
+        return .{ .start = expression.start, .end = expression.end };
+    }
+
+    /// The place of an error in the whole expression.
+    pub fn place(expression: *const Expression) Place {
+        return .{ .offset = expression.position, .range = expression.range() };
+    }
+
+    /// The name of a variable or of an attribute, or null for another expression.
+    pub fn name(expression: *const Expression) ?[]const u8 {
+        return switch (expression.data) {
+            .identifier => |identifier| identifier.symbol.text(),
+            .dot => |dot| dot.symbol.text(),
+            else => null,
+        };
+    }
 };
+
+/// The name at the end of `a.b`, or the whole expression when it is no such name.
+pub fn name_range(function: *const Expression, source: []const u8) Range {
+    if (function.data != .dot) return function.range();
+    const end = tokenizer.find_range(source, function.position).end;
+    return .{ .start = end - @as(u32, @intCast(function.data.dot.symbol.text().len)), .end = end };
+}
+
+/// Where the expression starts whose operator or first token is at `position`.
+pub fn start_of(position: u32, data: Expression.Data) u32 {
+    return switch (data) {
+        .binary => |binary| binary.left.start,
+        .logical => |logical| logical.left.start,
+        .conditional => |conditional| conditional.if_true.start,
+        .call => |call| call.function.start,
+        .dot => |dot| dot.object.start,
+        .index => |index| index.object.start,
+        .slice => |slice| slice.object.start,
+        .tuple => |items| if (items.len > 0) items[0].start else position,
+        .identifier, .constant, .list, .dict, .comprehension, .unary, .lambda => position,
+    };
+}
 
 /// The levels of a tree whose root holds `data`.
 pub fn height_of(data: Expression.Data) u32 {
@@ -209,7 +256,15 @@ pub const Call = struct {
     /// `**options`
     options: ?*Expression,
 
-    pub const Named = struct { position: u32, symbol: *Symbol, value: *Expression };
+    pub const Named = struct {
+        position: u32,
+        symbol: *Symbol,
+        value: *Expression,
+
+        pub fn name_range(named: *const Named) Range {
+            return .{ .start = named.position, .end = named.position + @as(u32, @intCast(named.symbol.text().len)) };
+        }
+    };
 };
 
 pub const Comprehension = struct {
