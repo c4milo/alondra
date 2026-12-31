@@ -146,7 +146,7 @@ test "the values of items on lines of their own start in one column" {
     try expect_format("x = {'é': 1, 'ab': 2,}\n", "x = {\n    \"é\":  1,\n    \"ab\": 2,\n}\n");
     // On one line, nothing moves.
     try expect_unchanged("f(a = 1, long_name = 2)\n");
-    // The parameters of a `def` have types too, so their values stay where they are.
+    // The parameters of a `def` can have types, so their values stay where they are.
     try expect_unchanged("def f(\n    a = 1,\n    long_name: int = 2,\n    long = 3,\n):\n    pass\n");
 }
 
@@ -160,6 +160,19 @@ test "a value that no longer fits behind its spaces breaks" {
     const long = "a" ** 38;
     try expect_format("f(b = g(" ++ long ++ ", " ++ long ++ "), long_name = 1,)\n", "f(\n    b         = g(" ++ long ++ ", " ++ long ++ "),\n    long_name = 1,\n)\n");
     try expect_format("f(b = g(" ++ long ++ ", " ++ long ++ "), very_long_name = 1,)\n", "f(\n    b              = g(\n        " ++ long ++ ",\n        " ++ long ++ ",\n    ),\n    very_long_name = 1,\n)\n");
+}
+
+test "the values keep one space when a value that cannot break would not fit in their column" {
+    const text = "\"" ++ "a" ** 84 ++ "\"";
+    // The first line has 100 columns, with its comma.
+    try expect_format("f(b = " ++ text ++ ", long_n = 1,)\n", "f(\n    b      = " ++ text ++ ",\n    long_n = 1,\n)\n");
+    // It would have 101 columns.
+    try expect_unchanged("f(\n    b = " ++ text ++ ",\n    long_na = 1,\n\n    c  = 1,\n    de = 2,\n)\n");
+}
+
+test "a key that does not fit before its value breaks inside its brackets" {
+    const long = "a" ** 45;
+    try expect_format("x = {f(" ++ long ++ ", " ++ long ++ "): 1}\n", "x = {\n    f(\n        " ++ long ++ ",\n        " ++ long ++ ",\n    ): 1,\n}\n");
 }
 
 test "a comment in brackets breaks them" {

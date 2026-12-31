@@ -308,11 +308,11 @@ const Label = struct {
     /// The columns of the name or the key.
     columns: usize,
 
-    /// Null for an item without a label, for a parameter of a `def`, and for a label that does not fit on one line.
+    /// Null for an item without a label, for a parameter of a `def`, and for a key that must break inside its brackets.
     fn find(tokens: []const Token, content: Range, first: usize, end: usize) ?Label {
         const opener = content.first - 1;
         const sign = switch (tokens[opener].kind) {
-            .left_parenthesis => if (is_function(tokens, opener)) return null else first + 1,
+            .left_parenthesis => if (is_parameter_list(tokens, opener)) return null else first + 1,
             .left_brace => find_colon(tokens, first, end) orelse return null,
             else => return null,
         };
@@ -320,7 +320,9 @@ const Label = struct {
         // A comment or a string of several lines needs line ends inside the label, or before the value.
         if (tokens[sign + 1].breaks_before != tokens[first].breaks_before) return null;
         const columns = columns_between(tokens, first, sign);
-        if (content.indent + columns > limits.line_columns_max) return null;
+        // The key, its colon, the space and the first token of the value.
+        const start_columns = columns_between(tokens, first, sign + 2);
+        if (content.indent + start_columns > limits.line_columns_max and find_last_brackets(tokens, first, sign) != null) return null;
         return .{ .sign = sign, .value = sign + 1, .columns = columns };
     }
 
@@ -336,34 +338,54 @@ const Label = struct {
 };
 
 /// Whether the brackets hold the parameters of a `def`.
-fn is_function(tokens: []const Token, opener: usize) bool {
+fn is_parameter_list(tokens: []const Token, opener: usize) bool {
     return opener >= 2 and tokens[opener - 2].kind == .keyword_def;
 }
 
-/// Items without a blank line between them. Their values start in one column.
+/// Items without a blank line between them. Their values start in one column, unless the spaces for it would make a
+/// line too long.
 const Group = struct {
     /// The index of the first token after the group.
     end: usize,
-    /// The columns of the longest label.
+    /// The columns of the longest label, or 0 when the group has no column for its values.
     label_columns: usize = 0,
 
     fn find(formatter: *const Formatter, content: Range, start: usize) Group {
         const tokens = formatter.tokens;
         var group: Group = .{ .end = start };
+        var label_columns_max: usize = std.math.maxInt(usize);
         while (group.end < content.end) {
             const first = group.end;
             if (first != start and formatter.has_blank_line_before(first)) break;
             const end = item_end(tokens, first, content.end);
-            if (Label.find(tokens, content, first, end)) |label| group.label_columns = @max(group.label_columns, label.columns);
+            if (Label.find(tokens, content, first, end)) |label| {
+                group.label_columns = @max(group.label_columns, label.columns);
+                // The comma takes a column.
+                const columns = content.indent + columns_between(tokens, first, end) + 1;
+                if (columns <= limits.line_columns_max and !can_break(tokens, label.value, end)) {
+                    label_columns_max = @min(label_columns_max, label.columns + limits.line_columns_max - columns);
+                }
+            }
             group.end = end + 1;
         }
+        if (group.label_columns > label_columns_max) group.label_columns = 0;
         return group;
     }
 };
 
+/// Whether the value has a place to break: an operator, or brackets that are not empty.
+fn can_break(tokens: []const Token, first: usize, end: usize) bool {
+    if (Operators.find(tokens, first, end) != null) return true;
+    var index = first;
+    while (index < end) : (index = after(tokens, index)) {
+        if (tokens[index].bracket != .none and tokens[index].match > index + 1) return true;
+    }
+    return false;
+}
+
 /// Writes the name or the key, and the spaces that put the value in the column of its group.
 fn write_label(formatter: *Formatter, first: usize, label: Label, columns: usize) Error!void {
-    const padding = columns - label.columns;
+    const padding = columns -| label.columns;
     try formatter.write_tokens(first, label.sign);
     // `name   = value`, and `"key":   value`.
     if (formatter.tokens[label.sign].kind == .equal) try formatter.write_spaces(padding);

@@ -2600,7 +2600,7 @@ echo its and instance quick quick writes service the writes to
 
 # and to small to the and runs of and instance the region the and
 machines.append(machine(
-    name   = "server-157",
+    name = "server-157",
     script = """#!/bin/sh
 set -eu
 echo quick behind runs logs to the writes the small behind
@@ -2612,7 +2612,7 @@ echo to a one and region to one the logs the
 echo small writes small runs instance service the its quick writes
 printf "%s\\n" "region writes instance the instance runs its the"
 """,
-    notes  = "bucket to the its logs to runs to its to bucket the logs the the and bucket to the of",
+    notes = "bucket to the its logs to runs to its to bucket the logs the the and bucket to the of",
 ))
 
 # runs to instance and region small bucket and a the to of writes the
@@ -3475,7 +3475,7 @@ printf "%s\\n" "instance region to one quick a and region"
 
 # small service a to writes the region the balancer a instance balancer balancer the
 machines.append(machine(
-    name   = "server-210",
+    name = "server-210",
     script = """#!/bin/sh
 set -eu
 echo service the runs behind the the the behind the writes
@@ -3486,7 +3486,7 @@ echo logs quick logs the the region of the region the
 echo bucket quick one the its its the the service to
 echo to a a the behind region the small small the
 """,
-    notes  = "the to service the quick the logs the the of of and runs logs the the the the and its",
+    notes = "the to service the quick the logs the the of of and runs logs the the the the and its",
 ))
 
 # service quick service the the the balancer service instance to to the and of
