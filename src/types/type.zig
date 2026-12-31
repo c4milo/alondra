@@ -156,6 +156,8 @@ pub const Handle = struct {
     /// The object itself, which makes its bytes unique. A release build can put two constants with the same bytes at one
     /// address, and then two types of the host with the same name would be one.
     self: *const Handle,
+    /// Whether `%` and `format` can write it. See `is_formattable` in `host/reflection.zig`.
+    is_formattable: bool = true,
 };
 
 /// What a function takes and returns.

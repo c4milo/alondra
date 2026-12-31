@@ -214,6 +214,19 @@ and `"id: " + main` fail. A function of the host also refuses a handle of anothe
 `subnet: for parameter network: got Secret, want Network`. With [types](#types) on, the checker finds these mistakes
 before the file runs.
 
+`%` and `format` write only `<Secret>` too, so `"Bearer %s" % token` is a string that has the name and not the secret. To
+make them fail instead, add a declaration to `T`:
+
+```zig
+const Secret = opaque {
+    pub const is_formattable = false;
+};
+```
+
+The declaration has no effect without `pub`. `"Bearer %s" % token` then fails with `cannot format a value of type Secret`
+when the file runs. The checker does not find this mistake. A list, a dict or a struct that has such a handle in it fails
+too. `str`, `repr`, `print` and `fail` still write `<Secret>`.
+
 Two rules keep a secret out of a file:
 
 - Do not give the text of the secret to a file as a string, or put it in a message of `evaluator.fail`.

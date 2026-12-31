@@ -23,13 +23,16 @@ pub fn Dict(comptime Key: type, comptime Item: type) type {
 /// compare it. Only the host can read `index`, which says what the handle stands for.
 ///
 /// Annotations and messages use the name of `Target`. Handles of different targets have different types.
+///
+/// With `pub const is_formattable = false` in `Target`, `%` and `format` fail for the handle, also inside a list or another
+/// collection. Without it, or without its `pub`, they write only the name, such as `<Secret>`.
 pub fn Handle(comptime Target: type) type {
     return struct {
         index: u32,
 
         pub const is_handle = true;
         pub const target_module = module_of(Target);
-        pub const handle_type: type_module.Handle = .{ .name = name_of(Target), .self = &handle_type };
+        pub const handle_type: type_module.Handle = .{ .name = name_of(Target), .self = &handle_type, .is_formattable = is_formattable(Target) };
     };
 }
 
@@ -180,6 +183,13 @@ pub fn module_of(comptime Host: type) ?[]const u8 {
     return switch (@typeInfo(Host)) {
         .@"struct", .@"enum", .@"union", .@"opaque" => if (@hasDecl(Host, "starlark_module")) Host.starlark_module else null,
         else => null,
+    };
+}
+
+fn is_formattable(comptime Target: type) bool {
+    return switch (@typeInfo(Target)) {
+        .@"struct", .@"union", .@"enum", .@"opaque" => !@hasDecl(Target, "is_formattable") or Target.is_formattable,
+        else => true,
     };
 }
 
