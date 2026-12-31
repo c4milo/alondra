@@ -37,7 +37,7 @@ pub fn compile_all(evaluator: *Evaluator, name: []const u8, source: []const u8) 
     const compiled = compile(evaluator, name, source);
     if (evaluator.type_errors.count() > 0) {
         remove_refused(evaluator);
-        if (!has_other_failure(evaluator, compiled)) return evaluator.fail_types();
+        if (!has_other_failure(evaluator, compiled)) return evaluator.fail_types(.type);
     }
     return compiled;
 }
@@ -56,7 +56,7 @@ fn remove_refused(evaluator: *Evaluator) void {
 fn has_other_failure(evaluator: *const Evaluator, compiled: Error!*Module) bool {
     _ = compiled catch return switch (evaluator.failure.kind) {
         .heap_full, .step_limit => false,
-        .syntax, .type, .evaluation, .cancelled => true,
+        .syntax, .type, .arguments, .evaluation, .cancelled => true,
     };
     return false;
 }

@@ -322,10 +322,10 @@ pub const Evaluator = struct {
         errors.append(.{ .position = .find(evaluator.file_name(), evaluator.source(), at), .message = message.text() });
     }
 
-    /// The failure for the type errors of the files, of which there is at least one.
-    pub fn fail_types(evaluator: *Evaluator) Error {
+    /// The failure for the type errors of the files or of the arguments, of which there is at least one.
+    pub fn fail_types(evaluator: *Evaluator, kind: failure_module.Kind) Error {
         const errors = evaluator.type_errors.all();
-        evaluator.failure = .{ .kind = .type, .position = errors[0].position, .type_errors = errors, .type_errors_omitted = evaluator.type_errors.omitted };
+        evaluator.failure = .{ .kind = kind, .position = errors[0].position, .type_errors = errors, .type_errors_omitted = evaluator.type_errors.omitted };
         evaluator.failure.write_message("{s}", .{errors[0].message});
         return error.Failed;
     }

@@ -201,6 +201,41 @@ test "the next run can correct the arguments" {
     try std.testing.expectEqual(@as(i64, 2), (try evaluator.evaluate_and_call("test.star", source, "main", .{ .x = 2 })).small());
 }
 
+test "the kind of a failure tells wrong arguments from a wrong file" {
+    const main = "def main(x: int) -> None:\n    pass\n";
+    const Case = struct { []const u8, @FieldType(alondra.Failure, "kind") };
+    for ([_]Case{
+        .{ main, .arguments },
+        .{ main ++ "main(\"a\")\n", .type },
+        .{ main ++ "main(\n", .syntax },
+        .{ "def other() -> None:\n    pass\n", .evaluation },
+    }) |case| {
+        const source, const kind = case;
+        var fixture: Fixture = .{};
+        const evaluator = try fixture.init(.required);
+        defer fixture.deinit();
+        try std.testing.expectError(error.Failed, evaluator.evaluate_and_call("test.star", source, "main", .{ .x = "a" }));
+        try std.testing.expectEqual(kind, evaluator.failure.kind);
+    }
+}
+
+test "a value that cannot be one of Starlark" {
+    const Nested = struct { children: []const @This() = &.{} };
+    var levels = [_]Nested{.{}} ** 200;
+    for (levels[1..], 0..) |*level, i| level.children = levels[i..][0..1];
+    var fixture: Fixture = .{};
+    const evaluator = try fixture.init(.required);
+    defer fixture.deinit();
+    const list = (try evaluator.evaluate("list.star", "x = [1]\n")).get("x").?;
+    const entries = [_]alondra.Dict(Value, Value).Entry{.{ .key = list, .value = .none }};
+    const source = "def main(x: typing.Any) -> None:\n    pass\n";
+    try std.testing.expectError(error.Failed, evaluator.evaluate_and_call("test.star", source, "main", .{ .x = alondra.Dict(Value, Value){ .entries = &entries } }));
+    try expect_string("unhashable type: list", evaluator.failure.message());
+    try std.testing.expectEqual(.arguments, evaluator.failure.kind);
+    try std.testing.expectError(error.Failed, evaluator.evaluate_and_call("test.star", source, "main", .{ .x = levels[levels.len - 1] }));
+    try std.testing.expectEqual(.arguments, evaluator.failure.kind);
+}
+
 test "without types, the call finds a wrong name" {
     var fixture: Fixture = .{};
     const evaluator = try fixture.init(.none);
@@ -231,7 +266,7 @@ fn takes(evaluator: *Evaluator, value: Value, annotation: []const u8) !bool {
     var buffer: [128]u8 = undefined;
     const source = try std.fmt.bufPrint(&buffer, "def main(x: {s}) -> None:\n    pass\n", .{annotation});
     _ = evaluator.evaluate_and_call("test.star", source, "main", .{ .x = value }) catch {
-        try std.testing.expectEqual(.type, evaluator.failure.kind);
+        try std.testing.expectEqual(.arguments, evaluator.failure.kind);
         return false;
     };
     return true;

@@ -9,6 +9,10 @@ pub const Kind = enum {
     /// The type checker refused one or more files, such as for a value of the wrong type or a missing annotation. No
     /// code of this `evaluate` ran. An unknown type in an annotation is `syntax`.
     type,
+    /// The arguments that the host gave to `evaluate_and_call` do not fit the function, or cannot be values of Starlark.
+    /// The files have no type error, and no code of this call ran. Without `Options.dialect.types`, arguments that do not
+    /// fit give `evaluation`.
+    arguments,
     /// A statement failed, or the code called `fail`.
     evaluation,
     /// The run needs more memory than the host gave.
@@ -61,10 +65,11 @@ pub const Failure = struct {
     position: Position = .{},
     calls_storage: [limits.backtrace_max]Call = undefined,
     calls_len: usize = 0,
-    /// The type errors in the files of the run, up to `limits.type_errors_max`, when `kind` is `.type`. A check that
-    /// reaches the limit of steps or of memory lists only the errors before it. The errors of a file are in the order
-    /// of their positions, and a file comes after those that it loads. The first one is also `message` and
-    /// `position`. They stay valid until the next `evaluate` or `reset`.
+    /// The type errors in the files of the run, or in the arguments of the host, up to `limits.type_errors_max`, when
+    /// `kind` is `.type` or `.arguments`. It is empty for an argument that cannot be a value of Starlark. A check that
+    /// reaches the limit of steps or of memory lists only the errors before it. The errors of a file are in the order of
+    /// their positions, and a file comes after those that it loads. The first one is also `message` and `position`. They
+    /// stay valid until the next `evaluate` or `reset`.
     type_errors: []const TypeError = &.{},
     /// The number of type errors that `type_errors` has no room for.
     type_errors_omitted: usize = 0,

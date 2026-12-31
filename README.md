@@ -137,6 +137,9 @@ missing, unknown or wrong argument as a type error in the `def`. With `.zones = 
       │                       ^^^^^
 ```
 
+`evaluator.failure.kind` is then `.arguments`, and not `.type`, which is for a mistake inside the files. So a service can tell
+the two apart. Arguments that are too large for the limits give `.step_limit` or `.heap_full`.
+
 - An argument can have each type that a field of a function for `define_function` can have. It can also be a literal, such
   as `5`, `null`, `.https` or `&.{ "a", "b" }`.
 - When Zig does not know the names, such as for the members of a JSON object, give an
@@ -144,7 +147,8 @@ missing, unknown or wrong argument as a type error in the `def`. With `.zones = 
   `.from_object(try evaluator.heap.new_string(text))` that of a string.
 - The name of the function cannot start with `_`. With types on, the file must define the function itself, and not load it.
 - The function cannot change a list or a dict that it gets, because the end of the file freezes them.
-- Without types, only the call checks the names of the arguments, after the code of the file has run.
+- Without types, only the call checks the names of the arguments, after the code of the file has run. The kind of
+  such a failure is `.evaluation`.
 
 ### Where a file declared something
 
