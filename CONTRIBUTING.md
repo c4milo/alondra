@@ -81,7 +81,7 @@ cargo. `zig build run-file -Doptimize=ReleaseSafe -- --times 5 <file>` measures 
 ## Where things are
 
 A Starlark file passes through the parser in `src/syntax/`, the resolver in `src/compile/`, the type checker in
-`src/check/` when the dialect has types, the compiler in `src/compile/`, and `src/run/`:
+`src/check/` unless `Dialect.types` is `.none`, the compiler in `src/compile/`, and `src/run/`:
 
 | Path | Holds |
 | --- | --- |

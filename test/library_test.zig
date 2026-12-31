@@ -228,12 +228,25 @@ test "deep nesting fails, and does not end the process" {
 
 test "types are an option of the dialect" {
     const source = "def f(x: int, y: list[str] = []) -> str:\n    return str(x)\nz = f(1)\n";
-    try expect_failure(.{}, source, "this dialect has no type annotations");
+    try expect_failure(.{ .dialect = .{ .types = .none } }, source, "this dialect has no type annotations");
     var fixture: Fixture = .{};
-    const evaluator = try fixture.init(.{ .dialect = .{ .types = .optional } });
+    const evaluator = try fixture.init(.{});
     defer fixture.deinit();
     const module = try evaluator.evaluate("test.star", source);
     try expect_string("\"1\"", try evaluator.representation_of(module.get("z").?));
+}
+
+test "by default, a type error stops a file before it runs" {
+    // Nothing calls the function, and `fail` would be the first failure of a run.
+    const source = "fail(\"the file ran\")\ndef f():\n    return 1 + \"a\"\n";
+    const message = "unknown binary op: int + str";
+    var fixture: Fixture = .{};
+    const evaluator = try fixture.init(.{});
+    defer fixture.deinit();
+    try std.testing.expectError(error.Failed, evaluator.evaluate("test.star", source));
+    try std.testing.expectEqual(.type, evaluator.failure.kind);
+    try expect_string(message, evaluator.failure.message());
+    try expect_failure(.{ .dialect = .{ .types = .none } }, source, "fail: the file ran");
 }
 
 test "a failure names the calls that had not returned" {

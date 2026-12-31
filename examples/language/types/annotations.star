@@ -1,4 +1,4 @@
-# The host turned on type annotations for this folder. The checker reads the whole file before any of it runs.
+# The type checker is on by default. It reads the whole file before any of it runs.
 
 # Parameters, results and variables can have a type.
 def area(width: int, height: int = 1) -> int:

@@ -9,7 +9,8 @@ const gpa = std.testing.allocator;
 /// Lints the source, which must give these lines: the position of each diagnostic and its text.
 fn expect_diagnostics(source: []const u8, expected: []const u8) !void {
     var evaluator: Evaluator = undefined;
-    try evaluator.init(gpa, .{ .heap_bytes = 1 << 20 });
+    // The linter accepts annotations in this dialect too.
+    try evaluator.init(gpa, .{ .heap_bytes = 1 << 20, .dialect = .{ .types = .none } });
     defer evaluator.deinit(gpa);
     var output: std.Io.Writer.Allocating = .init(gpa);
     defer output.deinit();

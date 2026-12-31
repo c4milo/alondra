@@ -46,7 +46,7 @@ pub fn main(init: std.process.Init) !void {
     var evaluator: alondra.Evaluator = undefined;
     try evaluator.init(fixed.allocator(), .{
         .heap_bytes = heap_bytes,
-        .dialect = .{ .types = .optional, .global_reassignment = true, .top_level_control = true },
+        .dialect = .{ .global_reassignment = true, .top_level_control = true },
         .printer = .{ .context = &output, .write = Output.write },
     });
     defer evaluator.deinit(fixed.allocator());

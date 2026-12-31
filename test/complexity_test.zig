@@ -83,7 +83,7 @@ test "code outside a function has no score" {
 
 test "a result has the name and the position of each function" {
     var evaluator: Evaluator = undefined;
-    try evaluator.init(gpa, .{ .heap_bytes = 1 << 20 });
+    try evaluator.init(gpa, .{ .heap_bytes = 1 << 20, .dialect = .{ .types = .none } });
     defer evaluator.deinit(gpa);
     // The dialect has no types, but a linter reads files of every dialect.
     const functions = try evaluator.measure_cognitive_complexity("test.star", "# é\ndef first(a: Unknown):\r\n    def inner(): pass\r\n\ndef last(): pass");

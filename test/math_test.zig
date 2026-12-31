@@ -52,7 +52,8 @@ fn evaluate(evaluator: *Evaluator, source: []const u8) ![]const u8 {
 
 test "the edges of the functions" {
     var evaluator: Evaluator = undefined;
-    try evaluator.init(gpa, .{ .heap_bytes = 1 << 20 });
+    // Without the type checker, a wrong argument reaches the function.
+    try evaluator.init(gpa, .{ .heap_bytes = 1 << 20, .dialect = .{ .types = .none } });
     defer evaluator.deinit(gpa);
     const cases = [_][2][]const u8{
         .{ "math.pow(-8, 1.0 / 3)", "nan" },

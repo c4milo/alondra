@@ -39,8 +39,9 @@ fn run(dialect: alondra.Dialect, setup: []const u8, operation: []const u8, steps
 /// The operation takes exactly `steps` more than its setup alone.
 const Case = struct { setup: []const u8, operation: []const u8, steps: u64 };
 
+/// Without the type checker, which takes steps of its own.
 fn expect_steps(cases: []const Case) !void {
-    try expect_dialect_steps(.{}, cases);
+    try expect_dialect_steps(.{ .types = .none }, cases);
 }
 
 fn expect_dialect_steps(dialect: alondra.Dialect, cases: []const Case) !void {
@@ -216,11 +217,11 @@ test "an operation on large integers takes a step for 64 limbs or pairs of limbs
 
 test "a call whose arguments take the last steps fails at the limit" {
     const setup = "d = {str(i): i for i in range(20)}\ndef f(**named): pass\n";
-    const before = try run(.{}, setup, "", 1_000);
+    const before = try run(.{ .types = .none }, setup, "", 1_000);
     for (0..21) |steps| {
-        try std.testing.expectError(error.Failed, run(.{}, setup, "f(**d)\n", before + steps));
+        try std.testing.expectError(error.Failed, run(.{ .types = .none }, setup, "f(**d)\n", before + steps));
     }
-    try std.testing.expectEqual(before + 21, try run(.{}, setup, "f(**d)\n", before + 21));
+    try std.testing.expectEqual(before + 21, try run(.{ .types = .none }, setup, "f(**d)\n", before + 21));
 }
 
 /// A type of 64 parts: the tuple and its 63 items. A comparison of two of them takes 64 steps.

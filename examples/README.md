@@ -36,8 +36,8 @@ the line of code, and the `#>` lines have only the position and the message.
 
 ## The types
 
-The host turns on the type checker for the files in `language/types` and `language/types_required`. The [README of Alondra](../README.md#types) explains the
-types and says what the checker does not see.
+The type checker is on by default, so it reads all the files in `language`. The [README of Alondra](../README.md#types)
+explains the types and says what the checker does not see.
 
 | File in [language/types](language/types) | Shows |
 | --- | --- |
