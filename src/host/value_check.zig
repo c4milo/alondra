@@ -31,6 +31,8 @@ fn fits(evaluator: *Evaluator, value: Value, wanted: Type) Error!bool {
         }
         return false;
     }
+    // The checker allows every use of a value that only the host knows. No annotation but `typing.Any` can name its type.
+    if (value.kind() == .native) return wanted == .any;
     if (!relations.fits(try value_type.of(&evaluator.heap, value), wanted)) return false;
     return switch (wanted) {
         .choice => |choice| choice.has(value.cast(object.String).text()),
@@ -56,7 +58,7 @@ fn elements_fit(evaluator: *Evaluator, value: Value, wanted: Type) Error!bool {
             }
             return true;
         },
-        // The type of the value says what its elements are.
+        // The type of a range says what its elements are. A string view does not say it, as in the checker.
         else => return true,
     }
 }
@@ -99,6 +101,7 @@ fn refuse(evaluator: *Evaluator, value: Value, union_or_type: Type, position: u3
     }
     if (wanted == .dict and value.kind() == .dict) return refuse_entry(evaluator, value.cast(object.Dict), wanted.dict, position, path);
     if (wanted == .choice and value.kind() == .string) return refuse_choice(evaluator, value.cast(object.String).text(), wanted.choice, position, path);
+    if (value.kind() == .native) return evaluator.add_type_error(position, "{f}: got {s}, want {f}", .{ path, value.type_name(), union_or_type });
     try evaluator.add_type_error(position, "{f}: got {f}, want {f}", .{ path, try value_type.of(&evaluator.heap, value), union_or_type });
 }
 

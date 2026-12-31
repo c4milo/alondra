@@ -159,7 +159,7 @@ fn find_positional(signature: *const Signature, place: usize) ?*const Parameter 
 }
 
 /// The parameter with this name, or `**options`.
-fn find_named(signature: *const Signature, name: []const u8) ?*const Parameter {
+pub fn find_named(signature: *const Signature, name: []const u8) ?*const Parameter {
     for (signature.parameters) |*parameter| {
         if ((parameter.kind == .plain or parameter.kind == .named) and std.mem.eql(u8, parameter.name, name)) return parameter;
     }

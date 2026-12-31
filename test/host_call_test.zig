@@ -3,11 +3,12 @@ const std = @import("std");
 const alondra = @import("alondra");
 
 const Evaluator = alondra.Evaluator;
+const Value = alondra.Value;
 const expect_string = std.testing.expectEqualStrings;
 
 const Scheme = enum { http, https };
 const Zone = struct { name: []const u8, copies: u8 = 1 };
-const Named = alondra.Dict([]const u8, alondra.Value);
+const Named = alondra.Dict([]const u8, Value);
 
 const Fixture = struct {
     evaluator: Evaluator = undefined,
@@ -37,7 +38,7 @@ const Fixture = struct {
     }
 
     fn find(_: ?*anyopaque, _: []const u8) ?[]const u8 {
-        return "def shared() -> None:\n    pass\n";
+        return "def shared(x: int) -> None:\n    pass\n";
     }
 };
 
@@ -105,27 +106,29 @@ test "a dict gives names that Zig does not know" {
     const zones: Named = .{ .entries = &.{.{ .key = "copies", .value = .from_small(3) }} };
     try expect_result("def main(copies: int) -> int:\n    return copies + 1\n", zones, "4");
     try expect_refusal("def main(copies: str) -> str:\n    return copies\n", zones, "test.star:1:10: main: for parameter copies: got int, want str\n");
+    const twice: Named = .{ .entries = &.{ .{ .key = "copies", .value = .from_small(3) }, .{ .key = "copies", .value = .from_small(4) } } };
+    try expect_refusal("print(1)\ndef main(copies: int) -> int:\n    return copies\n", twice, "test.star:2:10: main: got multiple values for parameter copies\n");
 }
 
 test "every wrong argument is an error at its parameter, before any code runs" {
     try expect_refusal(network, .{ .regoin = "us", .zones = "a", .prefix_length = null },
+        \\test.star:2:1: main: unexpected keyword argument regoin (did you mean region?)
         \\test.star:3:5: main: missing argument for region
         \\test.star:4:5: main: for parameter zones: got str, want list[str]
         \\test.star:5:5: main: for parameter prefix_length: got None, want int
-        \\test.star:2:1: main: unexpected keyword argument regoin (did you mean region?)
         \\
     );
 }
 
 test "an error names the wrong element" {
-    const Case = struct { []const u8, []const u8 };
-    const wrong = .{ .x = &.{ .{ "a", 1 }[0], 2 } };
+    const Case = struct { []const u8, usize, []const u8 };
+    const wrong = .{ .x = &.{ "a", 2 } };
     for ([_]Case{
-        .{ "list[str]", "got int, want str" },
-        .{ "list[str] | None", "got int, want str" },
-        .{ "list[Scheme]", "\"a\" is not a Scheme" },
-    }, [_]usize{ 1, 1, 0 }) |case, index| {
-        const annotation, const message = case;
+        .{ "list[str]", 1, "got int, want str" },
+        .{ "list[str] | None", 1, "got int, want str" },
+        .{ "list[Scheme]", 0, "\"a\" is not a Scheme" },
+    }) |case| {
+        const annotation, const index, const message = case;
         var source_buffer: [128]u8 = undefined;
         var expected_buffer: [128]u8 = undefined;
         const source = try std.fmt.bufPrint(&source_buffer, "def main(x: {s}) -> None:\n    pass\n", .{annotation});
@@ -140,8 +143,22 @@ test "an error names the wrong element" {
 }
 
 test "the example of the README" {
+    var fixture: Fixture = .{};
+    const evaluator = try fixture.init(.required);
+    defer fixture.deinit();
     const source = "def main(region: str, zones: list[str], copies: int = 2) -> None:\n    pass\n";
-    try expect_refusal(source, .{ .region = "us-east-1", .zones = &.{ "a", 1 } }, "test.star:1:23: main: for parameter zones[1]: got int, want str\n");
+    const arguments = .{ .region = "us-east-1", .zones = &.{ "a", 1 } };
+    try std.testing.expectError(error.Failed, evaluator.evaluate_and_call("sites.star", source, "main", arguments));
+    var buffer: [512]u8 = undefined;
+    var writer: std.Io.Writer = .fixed(&buffer);
+    try evaluator.failure.render(.{ .writer = &writer, .mode = .no_color });
+    try expect_string(
+        \\  ✗ main: for parameter zones[1]: got int, want str
+        \\    sites.star:1:23
+        \\
+        \\    1 │ def main(region: str, zones: list[str], copies: int = 2) -> None:
+        \\      │                       ^^^^^
+    , std.mem.trim(u8, writer.buffered(), "\n"));
 }
 
 test "other names go to the options of the function" {
@@ -150,10 +167,15 @@ test "other names go to the options of the function" {
 }
 
 test "the file must define the function" {
-    try expect_refusal("def mian() -> None:\n    pass\n", .{}, "test.star: the file has no function main (did you mean mian?)\n");
-    try expect_refusal("x = 1\n", .{}, "test.star: the file has no function main\n");
-    try expect_refusal("load(\"other.star\", main = \"shared\")\n", .{}, "test.star: the file has no function main\n");
-    try expect_refusal("print(1)\nmain = 5\n", .{}, "test.star:1:1: main is not a function, but a value of the type int\n");
+    try expect_refusal("def mian() -> None:\n    pass\n", .{}, "test.star: the file defines no function main (did you mean mian?)\n");
+    for ([_][]const u8{
+        "x = 1\n",
+        "print(1)\nmain = 5\n",
+        "main = len\n",
+        "load(\"other.star\", main = \"shared\")\n",
+        "load(\"other.star\", \"shared\")\nmain = shared\n",
+        "load(\"other.star\", \"shared\")\nmain: typing.Callable[[int], None] = shared\n",
+    }) |source| try expect_refusal(source, .{ .x = "a" }, "test.star: the file defines no function main\n");
 }
 
 test "an error of a file comes before those of the arguments" {
@@ -193,9 +215,63 @@ test "a large list takes steps" {
     var evaluator: Evaluator = undefined;
     try evaluator.init(std.testing.allocator, .{ .heap_bytes = 1 << 20, .steps_max = 100, .dialect = .{ .types = .required } });
     defer evaluator.deinit(std.testing.allocator);
-    const numbers = [_]u8{1} ** 200;
-    const source = "def main(x: list[int]) -> None:\n    pass\n";
-    try std.testing.expectError(error.Failed, evaluator.evaluate_and_call("test.star", source, "main", .{ .x = @as([]const i32, &([_]i32{1} ** numbers.len)) }));
+    const numbers = [_]i32{1} ** 200;
+    const source = "def main(a: int, x: list[int]) -> None:\n    pass\n";
+    try std.testing.expectError(error.Failed, evaluator.evaluate_and_call("test.star", source, "main", .{ .a = 1, .x = &numbers }));
     try std.testing.expectEqual(.step_limit, evaluator.failure.kind);
     try expect_string("test.star", evaluator.failure.position.file);
+    evaluator.reset();
+    // The limit does not hide the type error before it.
+    try std.testing.expectError(error.Failed, evaluator.evaluate_and_call("test.star", source, "main", .{ .a = "s", .x = &numbers }));
+    try expect_string("main: for parameter a: got str, want int", evaluator.failure.message());
+}
+
+/// Whether `main` takes the value for a parameter with this annotation.
+fn takes(evaluator: *Evaluator, value: Value, annotation: []const u8) !bool {
+    var buffer: [128]u8 = undefined;
+    const source = try std.fmt.bufPrint(&buffer, "def main(x: {s}) -> None:\n    pass\n", .{annotation});
+    _ = evaluator.evaluate_and_call("test.star", source, "main", .{ .x = value }) catch {
+        try std.testing.expectEqual(.type, evaluator.failure.kind);
+        return false;
+    };
+    return true;
+}
+
+test "the elements of each kind of collection" {
+    var fixture: Fixture = .{};
+    const evaluator = try fixture.init(.required);
+    defer fixture.deinit();
+    const module = try evaluator.evaluate("values.star", "pair = (1, \"a\")\nnumbers = set([1, 2])\nnames = {\"a\": 1}\nfew = range(3)\n");
+    const Case = struct { []const u8, []const u8, bool };
+    for ([_]Case{
+        .{ "pair", "tuple[int, str]", true },
+        .{ "pair", "tuple[int, int]", false },
+        .{ "pair", "tuple[int]", false },
+        .{ "pair", "tuple[int, ...]", false },
+        .{ "pair", "tuple[int | str, ...]", true },
+        .{ "numbers", "set[int]", true },
+        .{ "numbers", "set[str]", false },
+        .{ "names", "typing.Iterable[str]", true },
+        .{ "names", "typing.Iterable[int]", false },
+        .{ "few", "typing.Iterable[int]", true },
+        .{ "few", "typing.Iterable[str]", false },
+    }) |case| {
+        const name, const annotation, const expected = case;
+        errdefer std.debug.print("{s} as {s}\n", .{ name, annotation });
+        try std.testing.expectEqual(expected, try takes(evaluator, module.get(name).?, annotation));
+    }
+}
+
+test "only typing.Any takes a native value of the host" {
+    var fixture: Fixture = .{};
+    const evaluator = try fixture.init(.required);
+    defer fixture.deinit();
+    const interface: alondra.object.Native.Interface = .{ .type_name = "ledger" };
+    var ledger: u8 = 0;
+    const value: Value = .from_object(try evaluator.heap.create(alondra.object.Native, 0, .{ .interface = &interface, .pointer = &ledger }));
+    try std.testing.expect(try takes(evaluator, value, "typing.Any"));
+    for ([_][]const u8{ "int", "Scheme", "dict[str, int]", "tuple[int, int]", "list[int]", "set[int] | None" }) |annotation| {
+        try std.testing.expect(!try takes(evaluator, value, annotation));
+    }
+    try expect_string("main: for parameter x: got ledger, want set[int] | None", evaluator.failure.message());
 }

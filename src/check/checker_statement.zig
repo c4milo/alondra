@@ -231,6 +231,7 @@ pub fn read_head(checker: *Checker, function: *ast.Function) Error!*const type_m
         .parameters = parameters[0..len],
         .result = function.result orelse .any,
         .is_from_file = true,
+        .file = checker.evaluator.file_name(),
         .position = function.position,
     });
     function.signature = signature;

@@ -3,6 +3,7 @@
 //! The types of the function are known when the file is compiled, so this checks the arguments before any code runs. Each
 //! wrong one is a type error at its parameter.
 const std = @import("std");
+const checker_call = @import("../check/checker_call.zig");
 const code_module = @import("../compile/code.zig");
 const conversion = @import("conversion.zig");
 const evaluator_module = @import("../run/evaluator.zig");
@@ -11,7 +12,6 @@ const list_module = @import("../value/list.zig");
 const loading = @import("../run/loading.zig");
 const object = @import("../value/object.zig");
 const reflection = @import("reflection.zig");
-const relations = @import("../types/relations.zig");
 const type_module = @import("../types/type.zig");
 const value_check = @import("value_check.zig");
 
@@ -43,12 +43,13 @@ fn find_function(module: *const Module, function: []const u8) ?usize {
 fn refuse_function(evaluator: *Evaluator, module: *const Module, function: []const u8) Error {
     var near: Nearest = .init(function);
     for (module.global_names, module.is_exported) |name, is_exported| {
-        if (is_exported) near.consider(name.text());
+        // The file can give the name to something else, or not reach its `def`.
+        if (is_exported and !std.mem.eql(u8, name.text(), function)) near.consider(name.text());
     }
     const err = if (near.found) |found|
-        evaluator.fail("the file has no function {s} (did you mean {s}?)", .{ function, found })
+        evaluator.fail("the file defines no function {s} (did you mean {s}?)", .{ function, found })
     else
-        evaluator.fail("the file has no function {s}", .{function});
+        evaluator.fail("the file defines no function {s}", .{function});
     evaluator.failure.position.file = module.name;
     return err;
 }
@@ -56,42 +57,41 @@ fn refuse_function(evaluator: *Evaluator, module: *const Module, function: []con
 // The check.
 
 fn check(evaluator: *Evaluator, module: *const Module, function: []const u8, found: type_module.Type, given: Given) Error!void {
+    // The parameters of a function of another file have their positions in that file.
+    if (found != .function or !std.mem.eql(u8, found.function.file, module.name)) return refuse_function(evaluator, module, function);
     const outer = evaluator.compiled;
     evaluator.compiled = .{ .name = module.name, .source = module.source };
     defer evaluator.compiled = outer;
-    if (!relations.fits(found, .callable)) try evaluator.add_type_error(0, "{s} is not a function, but a value of the type {f}", .{ function, found });
-    if (found == .function) try check_arguments(evaluator, function, found.function, given);
-    if (evaluator.type_errors.count() > 0) return evaluator.fail_types();
+    check_arguments(evaluator, function, found.function, given) catch |err| {
+        // As for the types of a file, a check that ends at a limit does not hide the errors before it.
+        if (evaluator.type_errors.count() == 0 or evaluator.failure.kind == .cancelled) return err;
+    };
+    if (evaluator.type_errors.count() == 0) return;
+    evaluator.type_errors.sort_from(0);
+    return evaluator.fail_types();
 }
 
 fn check_arguments(evaluator: *Evaluator, function: []const u8, signature: *const Signature, given: Given) Error!void {
-    for (signature.parameters) |*parameter| {
-        if (parameter.kind == .rest or parameter.kind == .options) continue;
-        const value = find_argument(given, parameter.name) orelse {
-            if (parameter.is_required) try evaluator.add_type_error(parameter.position, "{s}: missing argument for {s}", .{ function, parameter.name });
+    for (signature.parameters) |parameter| {
+        if (!parameter.is_required or find_name(given.names, parameter.name) != null) continue;
+        try evaluator.add_type_error(parameter.position, "{s}: missing argument for {s}", .{ function, parameter.name });
+    }
+    for (given.names, given.named, 0..) |name_value, value, index| {
+        const name = name_value.cast(object.String).text();
+        const parameter = checker_call.find_named(signature, name) orelse {
+            try refuse_name(evaluator, function, signature, name);
             continue;
         };
-        try value_check.check(evaluator, value, parameter, function, parameter.name);
-    }
-    for (given.names, given.named) |name_value, value| {
-        const name = name_value.cast(object.String).text();
-        if (find_parameter(signature, name) != null) continue;
-        if (signature.find_kind(.options)) |options| {
-            try value_check.check(evaluator, value, options, function, name);
-        } else try refuse_name(evaluator, function, signature, name);
+        // Only a dict of the host can have a name twice.
+        if (find_name(given.names, name).? < index) {
+            try evaluator.add_type_error(parameter.position, "{s}: got multiple values for parameter {s}", .{ function, name });
+        } else try value_check.check(evaluator, value, parameter, function, name);
     }
 }
 
-fn find_argument(given: Given, wanted: []const u8) ?Value {
-    for (given.names, given.named) |name, value| {
-        if (std.mem.eql(u8, name.cast(object.String).text(), wanted)) return value;
-    }
-    return null;
-}
-
-fn find_parameter(signature: *const Signature, name: []const u8) ?*const type_module.Parameter {
-    for (signature.parameters) |*parameter| {
-        if (parameter.kind != .rest and parameter.kind != .options and std.mem.eql(u8, parameter.name, name)) return parameter;
+fn find_name(names: []const Value, wanted: []const u8) ?usize {
+    for (names, 0..) |name, index| {
+        if (std.mem.eql(u8, name.cast(object.String).text(), wanted)) return index;
     }
     return null;
 }
