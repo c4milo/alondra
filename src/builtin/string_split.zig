@@ -5,6 +5,7 @@ const characters = @import("../value/characters.zig");
 const evaluator_module = @import("../run/evaluator.zig");
 const letters = @import("../value/letters.zig");
 const list_module = @import("../value/list.zig");
+const message = @import("../run/message.zig");
 const object = @import("../value/object.zig");
 const search = @import("../value/search.zig");
 const value_module = @import("../value/value.zig");
@@ -56,8 +57,8 @@ fn read_options(evaluator: *Evaluator, arguments: *const Arguments) Error!Option
     const separator = arguments.optional(0) orelse return options;
     if (separator == .none) return options;
     const string = separator.as(object.String) orelse
-        return evaluator.fail("{s}: got {s} for separator, want string", .{ arguments.name(), separator.type_name() });
-    if (string.len == 0) return evaluator.fail("{s}: empty separator", .{arguments.name()});
+        return evaluator.fail("{f}: got {f} for {f}, want {f}", .{ message.function(arguments.name()), message.got(separator.type_name()), message.argument_phrase(0, "separator"), message.want("string") });
+    if (string.len == 0) return evaluator.fail("{f}: empty {f}", .{ message.function(arguments.name()), message.argument_phrase(0, "separator") });
     options.separator = string.text();
     return options;
 }
@@ -156,7 +157,7 @@ pub fn rpartition(evaluator: *Evaluator, arguments: *const Arguments) Error!Valu
 fn cut(evaluator: *Evaluator, arguments: *const Arguments, is_last: bool) Error!Value {
     try arguments.expect(evaluator, 1, 1);
     const separator = try arguments.string(evaluator, 0);
-    if (separator.len == 0) return evaluator.fail("{s}: empty separator", .{arguments.name()});
+    if (separator.len == 0) return evaluator.fail("{f}: empty {f}", .{ message.function(arguments.name()), message.argument_phrase(0, "separator") });
     const text = receiver(arguments);
     const heap = &evaluator.heap;
     const found = if (is_last) try search.find_last(evaluator, text, separator) else try search.find(evaluator, text, separator);

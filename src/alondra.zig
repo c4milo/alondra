@@ -17,7 +17,10 @@ const cognitive_complexity = @import("lint/cognitive_complexity.zig");
 const diagnostic = @import("lint/diagnostic.zig");
 const evaluator = @import("run/evaluator.zig");
 const failure = @import("run/failure.zig");
+const message = @import("run/message.zig");
 const stack_trace = @import("run/stack_trace.zig");
+const token = @import("syntax/token.zig");
+const tokenizer = @import("syntax/tokenizer.zig");
 
 /// One interpreter with its memory. A program starts here.
 pub const Evaluator = evaluator.Evaluator;
@@ -32,6 +35,16 @@ pub const Failure = failure.Failure;
 pub const Position = failure.Position;
 pub const TypeError = failure.TypeError;
 pub const Call = failure.Call;
+/// The function, the parameter and the other parts of a message: the result of `Failure.parts` and `TypeError.parts`.
+pub const MessageParts = message.MessageParts;
+/// A step from a call to a value in one of its arguments, for `Evaluator.fail_argument`.
+pub const PathStep = message.PathStep;
+/// Splits any source into tokens, also one with syntax errors.
+pub const Tokenizer = tokenizer.Tokenizer;
+pub const Token = token.Token;
+pub const TokenKind = token.Kind;
+/// A part of a source, such as the wrong value of a failure.
+pub const Range = token.Range;
 /// A function and its score: the result of `Evaluator.measure_cognitive_complexity`.
 pub const FunctionComplexity = cognitive_complexity.FunctionComplexity;
 /// A probable mistake in a file: the result of `Evaluator.lint_source`.
@@ -90,6 +103,7 @@ test {
     _ = @import("run/type_errors.zig");
     _ = @import("syntax/byte_search.zig");
     _ = @import("syntax/scanner.zig");
+    _ = @import("syntax/tokenizer.zig");
     _ = @import("syntax/parser.zig");
     _ = @import("syntax/literal.zig");
     _ = @import("syntax/stack.zig");

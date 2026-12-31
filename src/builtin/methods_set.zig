@@ -3,6 +3,7 @@ const arguments_module = @import("../run/arguments.zig");
 const evaluator_module = @import("../run/evaluator.zig");
 const iteration = @import("../value/iteration.zig");
 const keys = @import("../value/keys.zig");
+const message = @import("../run/message.zig");
 const object = @import("../value/object.zig");
 const sets = @import("../value/sets.zig");
 const subscript = @import("../run/subscript.zig");
@@ -88,14 +89,14 @@ pub const methods = struct {
         try arguments.expect(evaluator, 0, 0);
         const table = &receiver(arguments).table;
         try subscript.check_mutable(evaluator, receiver(arguments), "delete from");
-        const position = table.first_position() orelse return evaluator.fail("pop: empty set", .{});
+        const position = table.first_position() orelse return evaluator.fail("{f}: empty set", .{message.function("pop")});
         const element = table.entries[position].key;
         table.remove(position);
         return element;
     }
 
     pub fn remove(evaluator: *Evaluator, arguments: *const Arguments) Error!Value {
-        return if (try take(evaluator, arguments)) .none else evaluator.fail("remove: missing key", .{});
+        return if (try take(evaluator, arguments)) .none else evaluator.fail("{f}: {f}", .{ message.function("remove"), message.argument_phrase(0, "missing key") });
     }
 
     pub fn symmetric_difference(evaluator: *Evaluator, arguments: *const Arguments) Error!Value {
@@ -117,9 +118,9 @@ pub const methods = struct {
 };
 
 fn add_arguments(evaluator: *Evaluator, set: *Set, arguments: *const Arguments) Error!void {
-    if (arguments.names.len > 0) return evaluator.fail("{s}: does not accept keyword arguments", .{arguments.name()});
-    for (arguments.positional, 1..) |iterable, number| {
-        if (!iteration.is_iterable(iterable)) return evaluator.fail("{s}: argument #{d} is not iterable: {s}", .{ arguments.name(), number, iterable.type_name() });
+    if (arguments.names.len > 0) return evaluator.fail("{f}: does not accept keyword arguments", .{message.function(arguments.name())});
+    for (arguments.positional, 0..) |iterable, index| {
+        if (!iteration.is_iterable(iterable)) return evaluator.fail("{f}: argument #{f} is not iterable: {s}", .{ message.function(arguments.name()), message.argument(index, index), iterable.type_name() });
         if (iterable.as(Set)) |other| {
             try keys.put_all(evaluator, &set.table, &other.table);
         } else try sets.add_all(evaluator, set, iterable, arguments.name());

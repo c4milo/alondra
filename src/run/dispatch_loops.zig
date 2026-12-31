@@ -4,6 +4,7 @@ const dispatch = @import("dispatch.zig");
 const dispatch_jumps = @import("dispatch_jumps.zig");
 const evaluator_module = @import("evaluator.zig");
 const iteration = @import("../value/iteration.zig");
+const message = @import("message.zig");
 const object = @import("../value/object.zig");
 const range_module = @import("../value/range.zig");
 const value_module = @import("../value/value.zig");
@@ -43,7 +44,7 @@ pub const handlers = struct {
         const range = range_module.from_arguments(evaluator, state[0..ip[0].b]) catch |err| return dispatch.fail(err, ip, registers, evaluator);
         // A number beyond 63 bits is an object, which `range_next` does not make.
         const is_small = range.len == 0 or (is_small_integer(range.start) and is_small_integer(range.at(range.len - 1)));
-        if (!is_small) return dispatch.fail(evaluator.fail("range: a number has more than 63 bits", .{}), ip, registers, evaluator);
+        if (!is_small) return dispatch.fail(evaluator.fail("{f}: a number has more than 63 bits", .{message.function("range")}), ip, registers, evaluator);
         state[0] = if (range.len == 0) .none else .from_small(range.start);
         state[1] = @enumFromInt(@as(u64, @intCast(range.len)));
         // The word of a small integer n is 2n + 1, so the word of the next number is 2 * step more.

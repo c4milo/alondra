@@ -2,6 +2,7 @@
 const std = @import("std");
 const evaluator_module = @import("../run/evaluator.zig");
 const integer = @import("integer.zig");
+const message = @import("../run/message.zig");
 const object = @import("object.zig");
 const value_module = @import("value.zig");
 
@@ -12,25 +13,26 @@ const Value = value_module.Value;
 /// `range(stop)`, `range(start, stop)` or `range(start, stop, step)`.
 pub fn from_arguments(evaluator: *Evaluator, arguments: []const Value) Error!object.Range {
     std.debug.assert(arguments.len >= 1 and arguments.len <= 3);
-    const first = try bound(evaluator, arguments[0]);
+    const first = try bound(evaluator, arguments, 0);
     if (arguments.len == 1) return create(evaluator, 0, first, 1);
-    const stop = try bound(evaluator, arguments[1]);
+    const stop = try bound(evaluator, arguments, 1);
     if (arguments.len == 2) return create(evaluator, first, stop, 1);
-    const step = try bound(evaluator, arguments[2]);
-    if (step == 0) return evaluator.fail("range: step argument must not be zero", .{});
+    const step = try bound(evaluator, arguments, 2);
+    if (step == 0) return evaluator.fail("{f}: {f} must not be zero", .{ message.function("range"), message.argument_phrase(2, "step argument") });
     return create(evaluator, first, stop, step);
 }
 
-fn bound(evaluator: *Evaluator, value: Value) Error!i64 {
+fn bound(evaluator: *Evaluator, arguments: []const Value, index: usize) Error!i64 {
+    const value = arguments[index];
     if (value.is_small()) return value.small();
-    if (value.kind() != .integer) return evaluator.fail("range: got {s}, want int", .{value.type_name()});
-    return integer.to_i64(value) orelse evaluator.fail("range: a bound has more than 64 bits", .{});
+    if (value.kind() != .integer) return evaluator.fail("{f}: got {f}, want {f}", .{ message.function("range"), message.of_argument(index, message.got(value.type_name())), message.want("int") });
+    return integer.to_i64(value) orelse evaluator.fail("{f}: {f} has more than 64 bits", .{ message.function("range"), message.argument_phrase(index, "a bound") });
 }
 
 /// Refuses bounds whose distance does not fit in an `i64`, so that `Range.at` cannot overflow.
 fn create(evaluator: *Evaluator, start: i64, stop: i64, step: i64) Error!object.Range {
     const distance = if (step > 0) @as(i128, stop) - start else @as(i128, start) - stop;
-    if (distance > std.math.maxInt(i64)) return evaluator.fail("range: the bounds are too far apart", .{});
+    if (distance > std.math.maxInt(i64)) return evaluator.fail("{f}: the bounds are too far apart", .{message.function("range")});
     return .{ .start = start, .stop = stop, .step = step, .len = count(start, stop, step) };
 }
 

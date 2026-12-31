@@ -2,6 +2,7 @@
 const std = @import("std");
 const stdx = @import("stdx");
 const evaluator_module = @import("../run/evaluator.zig");
+const message = @import("../run/message.zig");
 const pattern_module = @import("regex_pattern.zig");
 const search_module = @import("regex_search.zig");
 const string_format = @import("string_format.zig");
@@ -120,10 +121,10 @@ const Parser = struct {
             try parser.evaluator.spend(parser.pattern.names.len);
             if (parser.pattern.find_group(name)) |group| return group;
         }
-        return parser.evaluator.fail("sub: the pattern has no group \"{s}\"", .{name});
+        return parser.evaluator.fail("{f}: the pattern has no group \"{s}\"", .{ message.function("sub"), name });
     }
 
     fn refuse(parser: *Parser, reason: []const u8) Error {
-        return parser.evaluator.fail("sub: {s}", .{reason});
+        return parser.evaluator.fail("{f}: {s}", .{ message.function("sub"), reason });
     }
 };

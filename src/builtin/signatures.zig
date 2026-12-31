@@ -243,7 +243,11 @@ pub const regex = struct {
 };
 
 /// `struct(a = 1)`, whose result has the fields that the call names.
-pub const structure = define(&.{options}, .{ .placeholder = .fields });
+pub const structure = blk: {
+    var made = define(&.{options}, .{ .placeholder = .fields });
+    made.is_constructor = true;
+    break :blk made;
+};
 
 const outer = @This();
 

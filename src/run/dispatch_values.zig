@@ -1,6 +1,7 @@
 //! The handlers that move values between registers, constants, globals and shared variables.
 const dispatch = @import("dispatch.zig");
 const evaluator_module = @import("evaluator.zig");
+const message = @import("message.zig");
 const object = @import("../value/object.zig");
 const value_module = @import("../value/value.zig");
 
@@ -93,7 +94,7 @@ fn refuse_register(register: u16, ip: [*]const Instruction, registers: [*]Value,
     const code = evaluator.frame[0].code;
     const is_global = code.module.code == code and register < code.module.global_names.len;
     const kind: []const u8 = if (is_global) "global" else "local";
-    return dispatch.fail(evaluator.fail("{s} variable {s} referenced before assignment", .{ kind, code.local_names[register].text() }), ip, registers, evaluator);
+    return dispatch.fail(evaluator.fail("{f} variable {s} referenced before assignment", .{ message.word(kind), code.local_names[register].text() }), ip, registers, evaluator);
 }
 
 fn refuse_captured(ip: [*]const Instruction, registers: [*]Value, constants: [*]const Value, evaluator: *Evaluator) Status {

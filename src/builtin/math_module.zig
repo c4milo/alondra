@@ -9,6 +9,7 @@ const gamma_module = @import("../math/gamma.zig");
 const heap_module = @import("../value/heap.zig");
 const integer = @import("../value/integer.zig");
 const interpolation = @import("interpolation.zig");
+const message = @import("../run/message.zig");
 const object = @import("../value/object.zig");
 const operators = @import("../run/operators.zig");
 const remainder_module = @import("../math/remainder.zig");
@@ -58,7 +59,7 @@ const functions = struct {
         const x = try read_number(evaluator, arguments, 0);
         if (arguments.positional.len == 1) return evaluator.heap.new_float(exponential.log(x));
         const base = try read_number(evaluator, arguments, 1);
-        if (base == 1) return evaluator.fail("log: division by zero", .{});
+        if (base == 1) return evaluator.fail("{f}: division by zero", .{message.function("log")});
         return evaluator.heap.new_float(exponential.log_of_base(x, base));
     }
 };
@@ -108,7 +109,7 @@ fn to_integer(comptime round: fn (f64) f64) object.Builtin.Call {
             if (argument.kind() == .integer) return argument;
             const number = try read_number(evaluator, arguments, 0);
             if (!std.math.isFinite(number)) {
-                return evaluator.fail("{s}: cannot convert float {s} to integer", .{ arguments.name(), interpolation.name_of(number) });
+                return evaluator.fail("{f}: cannot convert float {s} to integer", .{ message.function(arguments.name()), interpolation.name_of(number) });
             }
             return integer.from_f64_truncated(evaluator, round(number));
         }

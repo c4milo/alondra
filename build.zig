@@ -76,6 +76,8 @@ fn add_tests(b: *std.Build, step: *std.Build.Step, modules: Modules) void {
         .{ "types", "test/types_test.zig" },
         .{ "type errors", "test/type_errors_test.zig" },
         .{ "failure render", "test/failure_render_test.zig" },
+        .{ "failure parts", "test/failure_parts_test.zig" },
+        .{ "tokenizer", "test/tokenizer_test.zig" },
         .{ "stack trace", "test/stack_trace_test.zig" },
         .{ "host types", "test/host_types_test.zig" },
         .{ "host module", "test/host_module_test.zig" },

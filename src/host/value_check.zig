@@ -1,8 +1,9 @@
 //! Checks a value of the host against the annotation of a parameter. The checker compares types, and knows nothing about
 //! the elements of a list that exists before the file runs. This reads the elements.
 const std = @import("std");
-const conversion = @import("conversion.zig");
 const evaluator_module = @import("../run/evaluator.zig");
+const failing = @import("../run/failing.zig");
+const message = @import("../run/message.zig");
 const object = @import("../value/object.zig");
 const relations = @import("../types/relations.zig");
 const type_module = @import("../types/type.zig");
@@ -11,7 +12,7 @@ const value_type = @import("../check/value_type.zig");
 const Error = evaluator_module.Error;
 const Evaluator = evaluator_module.Evaluator;
 const Parameter = type_module.Parameter;
-const Path = conversion.Path;
+const Path = message.NestedPath;
 const Type = type_module.Type;
 const Value = @import("../value/value.zig").Value;
 
@@ -19,8 +20,7 @@ const Value = @import("../value/value.zig").Value;
 /// `main: for parameter zones[1]: got int, want str`.
 pub fn check(evaluator: *Evaluator, value: Value, parameter: *const Parameter, function: []const u8, name: []const u8) Error!void {
     if (try fits(evaluator, value, parameter.type)) return;
-    const start: Path = .{ .step = .{ .function = function } };
-    try refuse(evaluator, value, parameter.type, parameter.position, &.{ .outer = &start, .step = .{ .field = name } });
+    try refuse(evaluator, value, parameter.type, parameter.position, &.{ .function = function, .step = .{ .name = name } });
 }
 
 /// Whether the value and all its elements have the type. The annotation bounds the recursion.
@@ -101,8 +101,8 @@ fn refuse(evaluator: *Evaluator, value: Value, union_or_type: Type, position: u3
     }
     if (wanted == .dict and value.kind() == .dict) return refuse_entry(evaluator, value.cast(object.Dict), wanted.dict, position, path);
     if (wanted == .choice and value.kind() == .string) return refuse_choice(evaluator, value.cast(object.String).text(), wanted.choice, position, path);
-    if (value.kind() == .native) return evaluator.add_type_error(position, "{f}: got {s}, want {f}", .{ path, value.type_name(), union_or_type });
-    try evaluator.add_type_error(position, "{f}: got {f}, want {f}", .{ path, try value_type.of(&evaluator.heap, value), union_or_type });
+    if (value.kind() == .native) return failing.add_type_error(evaluator, .at(position), "{f}: for parameter {f}: got {f}, want {f}", .{ message.function(path.function), message.parameter(path), message.got(value.type_name()), message.want(union_or_type) });
+    try failing.add_type_error(evaluator, .at(position), "{f}: for parameter {f}: got {f}, want {f}", .{ message.function(path.function), message.parameter(path), message.got(try value_type.of(&evaluator.heap, value)), message.want(union_or_type) });
 }
 
 /// The member of the union with the kind of the value, so that the error can name the wrong element of an optional list.
@@ -127,9 +127,9 @@ fn pick_member(value: Value, wanted: Type) Type {
 fn refuse_entry(evaluator: *Evaluator, dict: *const object.Dict, wanted: *const type_module.Entry, position: u32, path: *const Path) Error!void {
     for (dict.table.all(), 0..) |entry, index| {
         if (entry.key == .unbound) continue;
-        if (!try fits(evaluator, entry.key, wanted.key)) return refuse(evaluator, entry.key, wanted.key, position, &path.then(.key));
+        if (!try fits(evaluator, entry.key, wanted.key)) return refuse(evaluator, entry.key, wanted.key, position, &path.then(.{ .key = index }));
         if (try fits(evaluator, entry.value, wanted.value)) continue;
-        const step: Path.Step = if (entry.key.text()) |text| .{ .field = text } else .{ .index = index };
+        const step: message.PathStep = if (entry.key.text()) |text| .{ .name = text } else .{ .index = index };
         return refuse(evaluator, entry.value, wanted.value, position, &path.then(step));
     }
     unreachable;
@@ -137,7 +137,7 @@ fn refuse_entry(evaluator: *Evaluator, dict: *const object.Dict, wanted: *const 
 
 fn refuse_choice(evaluator: *Evaluator, text: []const u8, choice: *const type_module.Choice, position: u32, path: *const Path) Error!void {
     if (evaluator_module.nearest(text, choice.texts)) |near| {
-        return evaluator.add_type_error(position, "{f}: \"{s}\" is not a {s} (did you mean \"{s}\"?)", .{ path, text, choice.name, near });
+        return failing.add_type_error(evaluator, .at(position), "{f}: for parameter {f}: \"{s}\" is not a {s} (did you mean \"{f}\"?)", .{ message.function(path.function), message.parameter(path), text, choice.name, message.suggestion(near) });
     }
-    try evaluator.add_type_error(position, "{f}: \"{s}\" is not a {s}", .{ path, text, choice.name });
+    try failing.add_type_error(evaluator, .at(position), "{f}: for parameter {f}: \"{s}\" is not a {s}", .{ message.function(path.function), message.parameter(path), text, choice.name });
 }

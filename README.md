@@ -89,6 +89,8 @@ functions.
 | Let files `load` other files | `Options.loader`, which returns the source of a module |
 | Take the output of `print` | `Options.printer` |
 | Show a failure to a person, with the line of code and a marker | `evaluator.failure.render` |
+| Show a failure in a layout of your own | `failure.parts` and `failure.range`, as [The parts of a failure](#the-parts-of-a-failure) shows |
+| Read the tokens of a file, also of one with a syntax error | `alondra.Tokenizer`, as [The tokens of a file](#the-tokens-of-a-file) shows |
 | Show where a file declared something, after the run | `evaluator.capture_trace`, as [Where a file declared something](#where-a-file-declared-something) shows |
 | Let a file pass on a value that it cannot read | `alondra.Handle(T)`, as [References and secrets](#references-and-secrets) shows |
 | Format a file | `evaluator.format_source`, as [The formatter](#the-formatter) shows |
@@ -177,6 +179,72 @@ alert slow api: there is no metric api.seconds
 ```
 
 A trace takes 16 bytes of the heap for each call, and stays valid until `reset` or `deinit`.
+
+### The parts of a failure
+
+`failure.render` has a fixed layout. For a layout of your own, a failure has the parts of its message, and the range of the
+wrong code. This file gives a number where `aws_vpc` wants a string:
+
+```python
+aws_vpc(
+    name = "main",
+    ingress = [{"cidr_ip": 10}],
+)
+```
+
+```zig
+const failure = &evaluator.failure;
+const parts = failure.parts();
+```
+
+| Field | Value |
+| --- | --- |
+| `failure.message()` | `aws_vpc: for parameter ingress[0].cidr_ip: got int, want str` |
+| `parts.function` | `aws_vpc` |
+| `parts.parameter` | `ingress[0].cidr_ip` |
+| `parts.problem` | `got int, want str` |
+| `parts.mismatch` | `.got` is `int`, and `.want` is `str` |
+| `parts.suggestion` | null. For an unknown name, it is the known name that looks like it |
+| `failure.range.text(source)` | `10` |
+| `failure.call.?.text(source)` | the whole call, from `aws_vpc` to `)` |
+
+`range` and `call` have a `start` and an `end`, in bytes from the start of the source of the file `failure.position.file`.
+Each error in `failure.type_errors` has the same `parts`, `range` and `call`.
+
+When a variable has the wrong value, the range is the name of the variable in the call. When the call lacks an argument,
+the range is the name of the function, and so it is when the message does not say which argument is wrong.
+
+To find an argument, alondra parses the file again up to the end of the call. In these cases, `range` is only the token at
+`position`, and `call` is null:
+
+- The heap has too little room, or the run has too few steps left. The search then uses the steps that are left, so the
+  run ends at its next step.
+- The call does not use the name that the message has, as with `f = aws_vpc` and then `f(name = 1)`.
+- Another function makes the call, as `sorted` does with its `key`.
+
+A function of the host can say which argument is wrong with `fail_argument`. It takes the name of the function and the
+path to the value:
+
+```zig
+return evaluator.fail_argument("aws_vpc", &.{
+    .{ .name = "ingress" }, .{ .index = 0 }, .{ .name = "cidr_ip" },
+}, "{s} is not a network", .{text});
+```
+
+The message is then `aws_vpc: for parameter ingress[0].cidr_ip: 10.0.0.0/99 is not a network`, and the range is that value.
+
+### The tokens of a file
+
+`alondra.Tokenizer` splits a source into tokens, such as to color the code of a failure. It never fails: a mistake is a
+token of the kind `invalid` or `unterminated_string`. Comments and line ends are tokens too.
+
+```zig
+var tokenizer: alondra.Tokenizer = .init(source);
+while (tokenizer.next()) |token| {
+    const range = token.range();
+    try writer.print("{t} {d}-{d}\n", .{ token.kind, range.start, range.end });
+}
+```
 
 ### References and secrets
 
@@ -269,6 +337,7 @@ these is one step:
   the names of the fields of a struct count as a pair too
 - four parts of a tuple type for whose items the type checker finds one type, such as in a loop over the tuple
 - 64 bytes of a long name that the type checker looks for among the names of fields or of parameters
+- a token that alondra reads again to find the wrong argument of a call that has failed
 
 The default is 100 million. Most runs that use all of these steps take between one and ten seconds. A file with 3,000
 declarations takes about 70,000 steps. Null turns the limit off.

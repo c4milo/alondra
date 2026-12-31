@@ -4,6 +4,7 @@ const stdx = @import("stdx");
 const evaluator_module = @import("../run/evaluator.zig");
 const keys = @import("../value/keys.zig");
 const limits = @import("../limits.zig");
+const message = @import("../run/message.zig");
 const object = @import("../value/object.zig");
 const table_module = @import("../value/table.zig");
 const value_module = @import("../value/value.zig");
@@ -25,7 +26,7 @@ pub const Cache = struct {
     /// The program of the pattern, which compiles the first time. `function` is the name for a failure.
     pub fn get(cache: *Cache, evaluator: *Evaluator, function: []const u8, text: *object.String) Error!*const Pattern {
         if (text.len > limits.regex_pattern_bytes_max) {
-            return evaluator.fail("{s}: the pattern has {d} bytes, and the limit is {d}", .{ function, text.len, limits.regex_pattern_bytes_max });
+            return evaluator.fail("{f}: {f} has {d} bytes, and the limit is {d}", .{ message.function(function), message.argument_phrase(0, "the pattern"), text.len, limits.regex_pattern_bytes_max });
         }
         const hash = keys.hash_string(text);
         if (try keys.find_text(evaluator, &cache.table, hash, text.text())) |position| {
@@ -144,8 +145,8 @@ fn end_of_brackets(pattern: []const u8, start: usize) usize {
 /// `offset` counts the bytes before the part that is wrong. It is null when no one part is wrong.
 fn refuse(evaluator: *Evaluator, function: []const u8, text: *object.String, reason: []const u8, offset: ?usize) Error {
     const pattern = try evaluator.representation_of(.from_object(text));
-    const at = offset orelse return evaluator.fail("{s}: {s} in the pattern {s}", .{ function, reason, pattern });
-    return evaluator.fail("{s}: at byte {d}: {s} in the pattern {s}", .{ function, at, reason, pattern });
+    const at = offset orelse return evaluator.fail("{f}: {s} in the pattern {f}", .{ message.function(function), reason, message.argument(0, pattern) });
+    return evaluator.fail("{f}: at byte {d}: {s} in the pattern {f}", .{ message.function(function), at, reason, message.argument(0, pattern) });
 }
 
 fn reason_of(err: regex.Error) []const u8 {

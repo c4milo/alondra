@@ -9,6 +9,7 @@ const comparison = @import("../value/comparison.zig");
 const definition = @import("../host/definition.zig");
 const diagnostic = @import("../lint/diagnostic.zig");
 const dispatch = @import("dispatch.zig");
+const failing = @import("failing.zig");
 const failure_module = @import("failure.zig");
 const formatter = @import("../format/formatter.zig");
 const function_call = @import("function_call.zig");
@@ -18,6 +19,7 @@ const keys = @import("../value/keys.zig");
 const limits = @import("../limits.zig");
 const linter = @import("../lint/linter.zig");
 const loading = @import("loading.zig");
+const message_module = @import("message.zig");
 const object = @import("../value/object.zig");
 const representation = @import("../value/representation.zig");
 const spelling = @import("spelling.zig");
@@ -34,7 +36,7 @@ const Code = code_module.Code;
 const Failure = failure_module.Failure;
 const Heap = heap_module.Heap;
 const Module = code_module.Module;
-const Position = failure_module.Position;
+const PathStep = message_module.PathStep;
 const String = object.String;
 const Type = type_module.Type;
 const Value = value_module.Value;
@@ -151,6 +153,8 @@ pub const Evaluator = struct {
     failure: Failure = .{},
     /// The type errors that the checker has found so far in this `evaluate`. A host reads `Failure.type_errors`.
     type_errors: type_errors_module.TypeErrors = .{},
+    /// The part of a call that `failure` is about, for the search for its range.
+    wrong_part: message_module.WrongPart = .unknown,
 
     /// The unit in which the heap is allocated. It gives the memory the alignment that the heap needs.
     const HeapBlock = extern struct { bytes: [Heap.block_alignment]u8 align(Heap.block_alignment) };
@@ -288,48 +292,27 @@ pub const Evaluator = struct {
     /// Sets `failure` to this message and returns the error. A function of the host fails with it.
     pub fn fail(evaluator: *Evaluator, comptime format: []const u8, arguments: anytype) Error {
         @branchHint(.cold);
-        evaluator.failure = .{};
-        evaluator.failure.write_message(format, arguments);
-        return error.Failed;
+        return failing.fail(evaluator, format, arguments);
+    }
+
+    /// As `fail`, for a wrong argument of a function of the host. The message starts with the function and the path, as in
+    /// `aws_vpc: for parameter ingress[0]: `, and `Failure.range` is the value at the end of the path. `function` is the
+    /// name by which files call it. The first step of the path names the argument. Without a path, the whole call is wrong.
+    pub fn fail_argument(evaluator: *Evaluator, function: []const u8, path: []const PathStep, comptime format: []const u8, arguments: anytype) Error {
+        @branchHint(.cold);
+        return failing.fail_argument(evaluator, function, path, format, arguments);
     }
 
     /// A failure whose message shows a value between two texts.
     pub fn fail_value(evaluator: *Evaluator, before: []const u8, value: Value, after: []const u8) Error {
         @branchHint(.cold);
-        var builder: text_builder.TextBuilder = .init(&evaluator.heap);
-        try representation.write(evaluator, &builder, value);
-        return evaluator.fail("{s}{s}{s}", .{ before, builder.written(), after });
+        return failing.fail_value(evaluator, before, value, after);
     }
 
     /// The file is not valid Starlark at this offset of its source.
     pub fn fail_syntax(evaluator: *Evaluator, at: u32, comptime format: []const u8, arguments: anytype) Error {
         @branchHint(.cold);
-        evaluator.failure = .{ .kind = .syntax, .position = .find(evaluator.file_name(), evaluator.source(), at) };
-        evaluator.failure.write_message(format, arguments);
-        return error.Failed;
-    }
-
-    /// Adds a type error at this offset of the file that is compiled now.
-    pub fn add_type_error(evaluator: *Evaluator, at: u32, comptime format: []const u8, arguments: anytype) Heap.Error!void {
-        @branchHint(.cold);
-        const errors = &evaluator.type_errors;
-        if (errors.is_full()) {
-            errors.omitted += 1;
-            return;
-        }
-        // `failure` holds the message, cut to its limit, until the heap has a copy.
-        evaluator.failure = .{};
-        evaluator.failure.write_message(format, arguments);
-        const message = try evaluator.heap.new_string(evaluator.failure.message());
-        errors.append(.{ .position = .find(evaluator.file_name(), evaluator.source(), at), .message = message.text() });
-    }
-
-    /// The failure for the type errors of the files or of the arguments, of which there is at least one.
-    pub fn fail_types(evaluator: *Evaluator, kind: failure_module.Kind) Error {
-        const errors = evaluator.type_errors.all();
-        evaluator.failure = .{ .kind = kind, .position = errors[0].position, .type_errors = errors, .type_errors_omitted = evaluator.type_errors.omitted };
-        evaluator.failure.write_message("{s}", .{errors[0].message});
-        return error.Failed;
+        return failing.fail_syntax(evaluator, .at(at), format, arguments);
     }
 
     /// Counts the elements that a built-in function reads, so that `steps_max` bounds it and `cancel` stops it. A function
@@ -357,18 +340,9 @@ pub const Evaluator = struct {
         return true;
     }
 
-    /// The failure for a run that the host has cancelled, or that has used all its steps.
     pub fn fail_steps(evaluator: *Evaluator) Error {
         @branchHint(.cold);
-        if (evaluator.is_cancelled.load(.monotonic)) {
-            evaluator.failure = .{ .kind = .cancelled };
-            evaluator.failure.write_message("the run was cancelled", .{});
-            return error.Failed;
-        }
-        evaluator.failure = .{ .kind = .step_limit };
-        // Without a limit, only an operation on huge ranges, such as `zip` of nine ranges of 2^61 numbers, needs so many.
-        evaluator.failure.write_message("the limit of {d} steps was reached", .{evaluator.options.steps_max orelse std.math.maxInt(u64)});
-        return error.Failed;
+        return failing.fail_steps(evaluator);
     }
 
     /// The source of the file that is compiled now.
@@ -380,39 +354,12 @@ pub const Evaluator = struct {
         return evaluator.compiled.?.name;
     }
 
-    /// Says that the heap is full, when that is why the run stopped.
     pub fn explain(evaluator: *Evaluator, err: Error) error{Failed} {
         @branchHint(.cold);
-        if (err == error.HeapFull) {
-            evaluator.failure = .{ .kind = .heap_full };
-            evaluator.failure.write_message("the heap of {d} bytes is full", .{evaluator.heap.memory.len});
-        }
-        return error.Failed;
+        return failing.explain(evaluator, err);
     }
 
-    /// Adds to the failure the calls above `base`, and ends them.
-    pub fn end_failed_calls(evaluator: *Evaluator, base: [*]Frame) void {
-        const failure = &evaluator.failure;
-        var ip = evaluator.ip;
-        var registers = evaluator.registers;
-        var frame = evaluator.frame;
-        while (frame != base) : (frame -= 1) {
-            const code = frame[0].code;
-            code.end_loops(ip, registers);
-            if (failure.calls_len < limits.backtrace_max) {
-                const position: Position = .find(code.module.name, code.module.source, code.position_of(ip));
-                if (failure.calls_len == 0) failure.position = position;
-                failure.calls_storage[failure.calls_len] = .{ .function = code.name.text(), .position = position };
-                failure.calls_len += 1;
-            }
-            // The `ip` of the caller is the instruction after its call.
-            ip = frame[0].ip - 1;
-            registers = frame[0].registers;
-        }
-        evaluator.unwind(base);
-    }
-
-    fn unwind(evaluator: *Evaluator, base: [*]Frame) void {
+    pub fn unwind(evaluator: *Evaluator, base: [*]Frame) void {
         while (evaluator.frame != base) _ = function_call.leave(evaluator);
     }
 
@@ -431,7 +378,7 @@ pub const Evaluator = struct {
 
     /// Calls any function with values, from the host or from a built-in function.
     pub fn call(evaluator: *Evaluator, function: Value, arguments: []const Value) error{Failed}!Value {
-        return function_call.call_value(evaluator, function, .{ .positional = arguments }) catch |err| evaluator.explain(err);
+        return function_call.call_value(evaluator, function, .{ .positional = arguments }) catch |err| failing.leave_call(evaluator, err);
     }
 
     /// Writes the file in the format of alondra. The result means the same as the file. It runs nothing, and it accepts

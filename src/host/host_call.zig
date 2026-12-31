@@ -11,6 +11,8 @@ const function_call = @import("../run/function_call.zig");
 const keys = @import("../value/keys.zig");
 const list_module = @import("../value/list.zig");
 const loading = @import("../run/loading.zig");
+const failing = @import("../run/failing.zig");
+const message = @import("../run/message.zig");
 const object = @import("../value/object.zig");
 const reflection = @import("reflection.zig");
 const type_module = @import("../types/type.zig");
@@ -49,7 +51,7 @@ fn refuse_function(evaluator: *Evaluator, module: *const Module, function: []con
         if (is_exported and !std.mem.eql(u8, name.text(), function)) near.consider(name.text());
     }
     const err = if (near.found) |found|
-        evaluator.fail("the file defines no function {s} (did you mean {s}?)", .{ function, found })
+        evaluator.fail("the file defines no function {s} (did you mean {f}?)", .{ function, message.suggestion(found) })
     else
         evaluator.fail("the file defines no function {s}", .{function});
     evaluator.failure.position.file = module.name;
@@ -79,7 +81,7 @@ fn check(evaluator: *Evaluator, module: *const Module, function: []const u8, fou
     };
     if (evaluator.type_errors.count() == 0) return;
     evaluator.type_errors.sort_from(0);
-    return evaluator.fail_types(.arguments);
+    return failing.fail_types(evaluator, .arguments);
 }
 
 /// The parameters of a function of another file have their positions in that file.
@@ -97,7 +99,7 @@ fn check_arguments(evaluator: *Evaluator, function: []const u8, found: type_modu
         const hash = keys.hash_string(name);
         // Only a dict of the host can have a name twice.
         if (try keys.find_text(evaluator, &arguments, hash, name.text()) != null) {
-            try evaluator.add_type_error(found.members()[0].function.position, "{s}: got multiple values for parameter {s}", .{ function, name.text() });
+            try failing.add_type_error(evaluator, .at(found.members()[0].function.position), "{f}: got multiple values for parameter {f}", .{ message.function(function), message.argument_name(name.text()) });
         } else try keys.append(evaluator, &arguments, hash, name_value, value);
     }
     for (found.members()) |member| try check_signature(evaluator, function, member.function, &arguments);
@@ -106,7 +108,7 @@ fn check_arguments(evaluator: *Evaluator, function: []const u8, found: type_modu
 fn check_signature(evaluator: *Evaluator, function: []const u8, signature: *const Signature, arguments: *const Table) Error!void {
     for (signature.parameters) |parameter| {
         if (!parameter.is_required or try keys.find_text(evaluator, arguments, keys.hash_text(parameter.name), parameter.name) != null) continue;
-        try evaluator.add_type_error(parameter.position, "{s}: missing argument for {s}", .{ function, parameter.name });
+        try failing.add_type_error(evaluator, .at(parameter.position), "{f}: missing argument for {f}", .{ message.function(function), message.parameter(parameter.name) });
     }
     for (arguments.all()) |argument| {
         const name = argument.key.cast(object.String).text();
@@ -122,9 +124,9 @@ fn refuse_name(evaluator: *Evaluator, function: []const u8, signature: *const Si
         if (parameter.kind != .rest) near.consider(parameter.name);
     }
     if (near.found) |found| {
-        return evaluator.add_type_error(signature.position, "{s}: unexpected keyword argument {s} (did you mean {s}?)", .{ function, name, found });
+        return failing.add_type_error(evaluator, .at(signature.position), "{f}: unexpected keyword argument {f} (did you mean {f}?)", .{ message.function(function), message.argument_name(name), message.suggestion(found) });
     }
-    try evaluator.add_type_error(signature.position, "{s}: unexpected keyword argument {s}", .{ function, name });
+    try failing.add_type_error(evaluator, .at(signature.position), "{f}: unexpected keyword argument {f}", .{ message.function(function), message.argument_name(name) });
 }
 
 // The values.

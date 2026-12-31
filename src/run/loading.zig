@@ -5,13 +5,16 @@ const checker = @import("../check/checker.zig");
 const code_module = @import("../compile/code.zig");
 const compiler_function = @import("../compile/compiler_function.zig");
 const evaluator_module = @import("evaluator.zig");
+const failing = @import("failing.zig");
 const failure_module = @import("failure.zig");
 const function_call = @import("function_call.zig");
 const keys = @import("../value/keys.zig");
 const limits = @import("../limits.zig");
+const message = @import("message.zig");
 const object = @import("../value/object.zig");
 const parser = @import("../syntax/parser.zig");
 const resolver = @import("../compile/resolver.zig");
+const tokenizer = @import("../syntax/tokenizer.zig");
 const value_module = @import("../value/value.zig");
 
 const Error = evaluator_module.Error;
@@ -37,7 +40,7 @@ pub fn compile_all(evaluator: *Evaluator, name: []const u8, source: []const u8) 
     const compiled = compile(evaluator, name, source);
     if (evaluator.type_errors.count() > 0) {
         remove_refused(evaluator);
-        if (!has_other_failure(evaluator, compiled)) return evaluator.fail_types(.type);
+        if (!has_other_failure(evaluator, compiled)) return failing.fail_types(evaluator, .type);
     }
     return compiled;
 }
@@ -223,14 +226,15 @@ fn refuse_name(evaluator: *Evaluator, importer: *const Module, position: u32, wa
         if (is_exported) near.consider(name.text());
     }
     if (near.found) |found| {
-        return fail_at(evaluator, importer, position, "load: name {s} not found in module {s} (did you mean {s}?)", .{ wanted, module.name, found });
+        return fail_at(evaluator, importer, position, "{f}: name {s} not found in module {s} (did you mean {f}?)", .{ message.function("load"), wanted, module.name, message.suggestion(found) });
     }
-    return fail_at(evaluator, importer, position, "load: name {s} not found in module {s}", .{ wanted, module.name });
+    return fail_at(evaluator, importer, position, "{f}: name {s} not found in module {s}", .{ message.function("load"), wanted, module.name });
 }
 
 fn fail_at(evaluator: *Evaluator, module: *const Module, position: u32, comptime format: []const u8, arguments: anytype) Error {
     const err = evaluator.fail(format, arguments);
     evaluator.failure.position = .find(module.name, module.source, position);
+    evaluator.failure.range = tokenizer.find_range(module.source, position);
     return err;
 }
 

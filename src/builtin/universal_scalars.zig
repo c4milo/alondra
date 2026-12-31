@@ -9,6 +9,7 @@ const interpolation = @import("interpolation.zig");
 const iteration = @import("../value/iteration.zig");
 const letters = @import("../value/letters.zig");
 const limits = @import("../limits.zig");
+const message = @import("../run/message.zig");
 const object = @import("../value/object.zig");
 const operators = @import("../run/operators.zig");
 const representation = @import("../value/representation.zig");
@@ -26,7 +27,7 @@ pub const functions = struct {
         try arguments.expect(evaluator, 1, 1);
         const value = arguments.positional[0];
         if (value.as(object.Float)) |number| return evaluator.heap.new_float(@abs(number.number));
-        if (value.kind() != .integer) return evaluator.fail("abs: got {s}, want int or float", .{value.type_name()});
+        if (value.kind() != .integer) return evaluator.fail("{f}: got {f}, want {f}", .{ message.function("abs"), message.got(value.type_name()), message.want("int or float") });
         const is_negative = integer.order(value, .from_small(0)) == .lt;
         return if (is_negative) integer.negate(evaluator, value) else value;
     }
@@ -45,16 +46,16 @@ pub const functions = struct {
             try append_repaired(&builder, string.text());
             return .from_object(try builder.finish_bytes());
         }
-        if (!iteration.is_iterable(value)) return evaluator.fail("bytes: got {s}, want string, bytes, or iterable of ints", .{value.type_name()});
+        if (!iteration.is_iterable(value)) return evaluator.fail("{f}: got {f}, want {f}", .{ message.function("bytes"), message.got(value.type_name()), message.want("string, bytes, or iterable of ints") });
         const result = try evaluator.heap.new_bytes_buffer(iteration.count(value).?);
         var iterator: iteration.Iterator = try .init(evaluator, value, "bytes");
         defer iterator.end();
         for (@constCast(result.text()), 0..) |*byte, index| {
             const element = (try iterator.next()).?;
-            if (element.kind() != .integer) return evaluator.fail("bytes: at index {d}, got {s}, want int", .{ index, element.type_name() });
+            if (element.kind() != .integer) return evaluator.fail("{f}: at index {d}, got {f}, want {f}", .{ message.function("bytes"), index, message.got(element.type_name()), message.want("int") });
             const number = integer.to_i64(element) orelse -1;
             if (number < 0 or number > 255) {
-                return evaluator.fail("bytes: at index {d}, {s} out of range (want value in unsigned 8-bit range)", .{ index, try evaluator.representation_of(element) });
+                return evaluator.fail("{f}: at index {d}, {s} out of range (want value in unsigned 8-bit range)", .{ message.function("bytes"), index, try evaluator.representation_of(element) });
             }
             byte.* = @intCast(number);
         }
@@ -64,10 +65,10 @@ pub const functions = struct {
     pub fn chr(evaluator: *Evaluator, arguments: *const Arguments) Error!Value {
         try arguments.expect(evaluator, 1, 1);
         const value = arguments.positional[0];
-        if (value.kind() != .integer) return evaluator.fail("chr: got {s}, want int", .{value.type_name()});
-        const number = integer.to_i64(value) orelse return evaluator.fail_value("chr: ", value, " out of range");
-        if (number < 0) return evaluator.fail("chr: Unicode code point {d} out of range (<0)", .{number});
-        if (number > 0x10ffff) return evaluator.fail("chr: Unicode code point U+{X} out of range (>0x10FFFF)", .{@as(u64, @intCast(number))});
+        if (value.kind() != .integer) return evaluator.fail("{f}: got {f}, want {f}", .{ message.function("chr"), message.got(value.type_name()), message.want("int") });
+        const number = integer.to_i64(value) orelse return evaluator.fail("{f}: {f} out of range", .{ message.function("chr"), message.argument(0, try evaluator.representation_of(value)) });
+        if (number < 0) return evaluator.fail("{f}: {f} {d} out of range (<0)", .{ message.function("chr"), message.argument_phrase(0, "Unicode code point"), number });
+        if (number > 0x10ffff) return evaluator.fail("{f}: {f} U+{X} out of range (>0x10FFFF)", .{ message.function("chr"), message.argument_phrase(0, "Unicode code point"), @as(u64, @intCast(number)) });
         if (number < 0x80) return characters.one_byte(@intCast(number));
         var builder: TextBuilder = .init(&evaluator.heap);
         try builder.append_code_point(@intCast(number));
@@ -77,7 +78,7 @@ pub const functions = struct {
     pub fn fail(evaluator: *Evaluator, arguments: *const Arguments) Error!Value {
         var builder: TextBuilder = .init(&evaluator.heap);
         try write_all(&builder, evaluator, arguments);
-        return evaluator.fail("fail: {s}", .{builder.written()});
+        return evaluator.fail("{f}: {s}", .{ message.function("fail"), builder.written() });
     }
 
     pub fn float(evaluator: *Evaluator, arguments: *const Arguments) Error!Value {
@@ -88,7 +89,7 @@ pub const functions = struct {
             .boolean => evaluator.heap.new_float(if (value == .true) 1 else 0),
             .integer => evaluator.heap.new_float(try operators.to_f64(evaluator, value)),
             .string => evaluator.heap.new_float(try parse_float(evaluator, value.cast(object.String).text())),
-            else => evaluator.fail("float got {s}, want number or string", .{value.type_name()}),
+            else => evaluator.fail("{f} got {f}, want {f}", .{ message.function("float"), message.got(value.type_name()), message.want("number or string") }),
         };
     }
 
@@ -97,7 +98,7 @@ pub const functions = struct {
         const name = arguments.positional[1].as(object.String) orelse return arguments.refuse_type(evaluator, 1, "string");
         const value = arguments.positional[0];
         return try attributes.find(evaluator, value, name) orelse arguments.optional(2) orelse
-            evaluator.fail("getattr: {s} has no .{s} field or method", .{ value.type_name(), name.text() });
+            evaluator.fail("{f}: {s} has no .{f} field or method", .{ message.function("getattr"), value.type_name(), message.argument(1, name.text()) });
     }
 
     pub fn hasattr(evaluator: *Evaluator, arguments: *const Arguments) Error!Value {
@@ -112,22 +113,22 @@ pub const functions = struct {
         const value = arguments.positional[0];
         if (value.as(object.String)) |string| return .from_small(hash_java(string.text()));
         if (value.as(object.Bytes)) |octets| return .from_small(std.hash.Fnv1a_32.hash(octets.text()));
-        return evaluator.fail("hash: got {s}, want string or bytes", .{value.type_name()});
+        return evaluator.fail("{f}: got {f}, want {f}", .{ message.function("hash"), message.got(value.type_name()), message.want("string or bytes") });
     }
 
     pub fn int(evaluator: *Evaluator, arguments: *const Arguments) Error!Value {
         const value, const base = try arguments.bind(evaluator, &.{ "x", "base?" });
         if (value.as(object.String)) |string| return parse_integer(evaluator, string.text(), base);
-        if (base != .unbound) return evaluator.fail("int: can't convert non-string with explicit base", .{});
+        if (base != .unbound) return evaluator.fail("{f}: can't convert {f} with explicit base", .{ message.function("int"), message.argument_phrase(0, "non-string") });
         switch (value.kind()) {
             .integer => return value,
             .boolean => return .from_small(@intFromBool(value == .true)),
             .float => {
                 const number = value.cast(object.Float).number;
-                if (!std.math.isFinite(number)) return evaluator.fail("int: cannot convert float {s} to integer", .{interpolation.name_of(number)});
+                if (!std.math.isFinite(number)) return evaluator.fail("{f}: cannot convert float {f} to integer", .{ message.function("int"), message.argument(0, interpolation.name_of(number)) });
                 return integer.from_f64_truncated(evaluator, number);
             },
-            else => return evaluator.fail("int: cannot convert {s} to int", .{value.type_name()}),
+            else => return evaluator.fail("{f}: cannot convert {f} to int", .{ message.function("int"), message.argument(0, value.type_name()) }),
         }
     }
 
@@ -135,13 +136,13 @@ pub const functions = struct {
         try arguments.expect(evaluator, 1, 1);
         const value = arguments.positional[0];
         if (value.as(object.Bytes)) |octets| {
-            if (octets.len != 1) return evaluator.fail("ord: bytes has length {d}, want 1", .{octets.len});
+            if (octets.len != 1) return evaluator.fail("{f}: {f} has length {d}, want 1", .{ message.function("ord"), message.argument_phrase(0, "bytes"), octets.len });
             return .from_small(octets.text()[0]);
         }
-        const string = value.as(object.String) orelse return evaluator.fail("ord: got {s}, want string or bytes", .{value.type_name()});
+        const string = value.as(object.String) orelse return evaluator.fail("{f}: got {f}, want {f}", .{ message.function("ord"), message.got(value.type_name()), message.want("string or bytes") });
         const text = string.text();
         const count = characters.count_code_points(text);
-        if (count != 1) return evaluator.fail("ord: string encodes {d} Unicode code points, want 1", .{count});
+        if (count != 1) return evaluator.fail("{f}: {f} encodes {d} Unicode code points, want 1", .{ message.function("ord"), message.argument_phrase(0, "string"), count });
         return .from_small(characters.first_code_point(text).value);
     }
 
@@ -182,8 +183,8 @@ fn write_all(builder: *TextBuilder, evaluator: *Evaluator, arguments: *const Arg
     var separator: []const u8 = " ";
     for (arguments.names, arguments.named) |name, value| {
         const text = name.cast(object.String).text();
-        if (!std.mem.eql(u8, text, "sep")) return evaluator.fail("{s}: unexpected keyword argument \"{s}\"", .{ arguments.name(), text });
-        const string = value.as(object.String) orelse return evaluator.fail("{s}: for parameter sep: got {s}, want string", .{ arguments.name(), value.type_name() });
+        if (!std.mem.eql(u8, text, "sep")) return evaluator.fail("{f}: unexpected keyword argument \"{f}\"", .{ message.function(arguments.name()), message.argument_name(text) });
+        const string = value.as(object.String) orelse return evaluator.fail("{f}: for parameter {f}: got {f}, want {f}", .{ message.function(arguments.name()), message.parameter(@as([]const u8, "sep")), message.got(value.type_name()), message.want("string") });
         separator = string.text();
     }
     for (arguments.positional, 0..) |value, i| {
@@ -214,7 +215,7 @@ fn hash_java(text: []const u8) i32 {
 }
 
 fn parse_float(evaluator: *Evaluator, text: []const u8) Error!f64 {
-    if (text.len == 0) return evaluator.fail("float: empty string", .{});
+    if (text.len == 0) return evaluator.fail("{f}: {f}", .{ message.function("float"), message.argument_phrase(0, "empty string") });
     const digits = if (text[0] == '+' or text[0] == '-') text[1..] else text;
     const sign: f64 = if (text[0] == '-') -1 else 1;
     if (named_float(digits)) |named| return sign * named;
@@ -238,13 +239,13 @@ fn parse_decimal(text: []const u8) ?f64 {
 fn parse_integer(evaluator: *Evaluator, text: []const u8, base_value: Value) Error!Value {
     var base: i64 = 10;
     if (base_value != .unbound) {
-        if (base_value.kind() != .integer) return evaluator.fail("int: for base, got {s}, want int", .{base_value.type_name()});
+        if (base_value.kind() != .integer) return evaluator.fail("{f}: for {f}, got {f}, want {f}", .{ message.function("int"), message.numbered_parameter("base", 1), message.got(base_value.type_name()), message.want("int") });
         base = integer.to_i64(base_value) orelse -1;
-        if (base != 0 and (base < 2 or base > 36)) return evaluator.fail("int: base must be an integer >= 2 && <= 36", .{});
+        if (base != 0 and (base < 2 or base > 36)) return evaluator.fail("{f}: {f} must be an integer >= 2 && <= 36", .{ message.function("int"), message.numbered_parameter("base", 1) });
     }
     const literal = read_prefix(text, @intCast(base));
     const parsed = if (literal.is_valid) try integer.parse(evaluator, literal.digits, literal.base, literal.is_negative) else null;
-    return parsed orelse evaluator.fail("int: invalid literal with base {d}: {s}", .{ base, text });
+    return parsed orelse evaluator.fail("{f}: {f} with base {d}: {s}", .{ message.function("int"), message.argument_phrase(0, "invalid literal"), base, text });
 }
 
 const Literal = struct { digits: []const u8, base: u8, is_negative: bool, is_valid: bool = true };

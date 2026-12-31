@@ -2,7 +2,7 @@
 const std = @import("std");
 const characters = @import("../value/characters.zig");
 const letters = @import("../value/letters.zig");
-const scanner = @import("../syntax/scanner.zig");
+const tokenizer = @import("../syntax/tokenizer.zig");
 
 /// A longer line is cut around the error.
 const line_bytes_max = 100;
@@ -73,7 +73,7 @@ fn measure_token(text: []const u8) usize {
 
 fn measure_word(text: []const u8) usize {
     for (text, 0..) |byte, i| {
-        if (!scanner.is_word_byte(byte)) return i;
+        if (!tokenizer.is_word_byte(byte)) return i;
     }
     return text.len;
 }

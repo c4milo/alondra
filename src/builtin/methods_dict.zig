@@ -4,6 +4,7 @@ const evaluator_module = @import("../run/evaluator.zig");
 const iteration = @import("../value/iteration.zig");
 const keys_module = @import("../value/keys.zig");
 const list_module = @import("../value/list.zig");
+const message = @import("../run/message.zig");
 const object = @import("../value/object.zig");
 const subscript = @import("../run/subscript.zig");
 const table_scan = @import("../value/table_scan.zig");
@@ -50,7 +51,7 @@ pub const methods = struct {
             table.remove(position);
             return value;
         }
-        return arguments.optional(1) orelse evaluator.fail("pop: missing key", .{});
+        return arguments.optional(1) orelse evaluator.fail("{f}: {f}", .{ message.function("pop"), message.argument_phrase(0, "missing key") });
     }
 
     /// Takes the first entry.
@@ -58,7 +59,7 @@ pub const methods = struct {
         try arguments.expect(evaluator, 0, 0);
         const table = &receiver(arguments).table;
         try subscript.check_mutable(evaluator, receiver(arguments), "delete from");
-        const position = table.first_position() orelse return evaluator.fail("popitem: empty dict", .{});
+        const position = table.first_position() orelse return evaluator.fail("{f}: empty dict", .{message.function("popitem")});
         const entry = table.entries[position];
         const pair = try evaluator.heap.new_tuple(&.{ entry.key, entry.value });
         table.remove(position);
@@ -107,7 +108,7 @@ fn list_entries(evaluator: *Evaluator, arguments: *const Arguments, comptime par
 /// Adds what `dict(…)` and `update(…)` take: a dict or an iterable of pairs, and named arguments.
 pub fn update_dict(evaluator: *Evaluator, dict: *object.Dict, arguments: *const Arguments) Error!void {
     const name = arguments.name();
-    if (arguments.positional.len > 1) return evaluator.fail("{s}: got {d} arguments, want at most 1", .{ name, arguments.positional.len });
+    if (arguments.positional.len > 1) return evaluator.fail("{f}: got {d} arguments, want at most 1", .{ message.function(name), arguments.positional.len });
     try subscript.check_mutable(evaluator, dict, "insert into");
     if (arguments.optional(0)) |source| try add_source(evaluator, dict, source, name);
     for (arguments.names, arguments.named) |key, value| try keys_module.put(evaluator, &dict.table, key, value);
@@ -120,10 +121,10 @@ fn add_source(evaluator: *Evaluator, dict: *object.Dict, source: Value, name: []
     var index: usize = 0;
     while (try iterator.next()) |pair| : (index += 1) {
         if (!iteration.is_iterable(pair)) {
-            return evaluator.fail("{s}: dictionary update sequence element #{d} is not iterable ({s})", .{ name, index, pair.type_name() });
+            return evaluator.fail("{f}: dictionary update sequence element #{d} is not iterable ({s})", .{ message.function(name), index, pair.type_name() });
         }
         const count = iteration.count(pair).?;
-        if (count != 2) return evaluator.fail("{s}: dictionary update sequence element #{d} has length {d}, want 2", .{ name, index, count });
+        if (count != 2) return evaluator.fail("{f}: dictionary update sequence element #{d} has length {d}, want 2", .{ message.function(name), index, count });
         var position: u64 = 0;
         const key = (try iteration.next(evaluator, pair, &position)).?;
         const value = (try iteration.next(evaluator, pair, &position)).?;

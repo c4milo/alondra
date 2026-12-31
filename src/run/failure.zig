@@ -2,6 +2,12 @@
 const std = @import("std");
 const failure_render = @import("failure_render.zig");
 const limits = @import("../limits.zig");
+const message_module = @import("message.zig");
+const token = @import("../syntax/token.zig");
+const tokenizer = @import("../syntax/tokenizer.zig");
+
+const MessageParts = message_module.MessageParts;
+const Range = token.Range;
 
 pub const Kind = enum {
     /// The file is not valid Starlark: its syntax, or the use of a name in it.
@@ -46,6 +52,24 @@ pub const Position = struct {
     }
 };
 
+/// The place of an error in the file that is compiled now.
+pub const Place = struct {
+    /// The offset for the position of the error.
+    offset: u32,
+    /// The wrong code, or null for the token at the offset.
+    range: ?Range = null,
+    /// The call that has the wrong code among its arguments.
+    call: ?Range = null,
+
+    pub fn at(offset: u32) Place {
+        return .{ .offset = offset };
+    }
+
+    pub fn find_range(place: Place, source: []const u8) Range {
+        return place.range orelse tokenizer.find_range(source, place.offset);
+    }
+};
+
 /// One call that had not returned, and the position that it had reached.
 pub const Call = struct {
     function: []const u8,
@@ -56,6 +80,17 @@ pub const Call = struct {
 pub const TypeError = struct {
     position: Position,
     message: []const u8,
+    /// The wrong value or argument, or the token at `position`, in the source of the file that `position` names.
+    range: Range = .{},
+    /// The call that has the wrong argument.
+    call: ?Range = null,
+    /// For alondra only: `parts` reads it. Slices would not survive a copy of the failure.
+    spans: message_module.Spans = .{},
+
+    /// The function, the parameter and the other parts that the message names. They are valid as long as `message` is.
+    pub fn parts(type_error: *const TypeError) MessageParts {
+        return type_error.spans.parts(type_error.message);
+    }
 };
 
 pub const Failure = struct {
@@ -63,6 +98,19 @@ pub const Failure = struct {
     message_storage: [limits.message_bytes_max]u8 = undefined,
     message_len: usize = 0,
     position: Position = .{},
+    /// The wrong value or argument, or the token at `position`, in the source of the file that `position` names. For an
+    /// argument inside a list, a dict or a call that makes a struct, it is that inner value when the file writes it there.
+    /// It is the name of the function for a call that lacks an argument, or when the message does not say which argument is
+    /// wrong. It is empty when `position` has no line. For the arguments of the host, it is the parameter in the file.
+    ///
+    /// To find an argument, alondra parses the file again up to the end of the call. That takes steps and room in the heap.
+    /// `range` is the token at `position`, and `call` is null, without that room or those steps, and for a call that does not
+    /// name the function as the message does: `f = chr` and then `f("a")`, or a function that another one calls.
+    range: Range = .{},
+    /// The call that has the wrong argument, or that lacks one. It is null when `range` is no part of a call.
+    call: ?Range = null,
+    /// For alondra only: `parts` reads it. Slices would not survive a copy of the failure.
+    spans: message_module.Spans = .{},
     calls_storage: [limits.backtrace_max]Call = undefined,
     calls_len: usize = 0,
     /// The type errors in the files of the run, or in the arguments of the host, up to `limits.type_errors_max`, when
@@ -78,6 +126,11 @@ pub const Failure = struct {
         return failure.message_storage[0..failure.message_len];
     }
 
+    /// The function, the parameter and the other parts that the message names. They are slices of `message`.
+    pub fn parts(failure: *const Failure) MessageParts {
+        return failure.spans.parts(failure.message());
+    }
+
     /// The calls that had not returned, the innermost first.
     pub fn calls(failure: *const Failure) []const Call {
         return failure.calls_storage[0..failure.calls_len];
@@ -86,7 +139,7 @@ pub const Failure = struct {
     pub fn write_message(failure: *Failure, comptime template: []const u8, arguments: anytype) void {
         var writer: std.Io.Writer = .fixed(&failure.message_storage);
         // A message that does not fit is cut.
-        writer.print(template, arguments) catch {};
+        failure.spans = message_module.write(&writer, template, arguments);
         failure.message_len = writer.end;
     }
 

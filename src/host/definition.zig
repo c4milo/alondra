@@ -5,6 +5,7 @@ const arguments_module = @import("../run/arguments.zig");
 const conversion = @import("conversion.zig");
 const evaluator_module = @import("../run/evaluator.zig");
 const keys = @import("../value/keys.zig");
+const message = @import("../run/message.zig");
 const object = @import("../value/object.zig");
 const reflection = @import("reflection.zig");
 const relations = @import("../types/relations.zig");
@@ -126,7 +127,7 @@ fn create_builtin(evaluator: *Evaluator, name: []const u8, call: object.Builtin.
 /// A function that makes a value of the type from its fields.
 fn Constructor(comptime Host: type) type {
     return struct {
-        const signature: Signature = .{ .parameters = &reflection.Record(Host).parameters, .result = reflection.type_of(Host, .to_file) };
+        const signature: Signature = .{ .parameters = &reflection.Record(Host).parameters, .result = reflection.type_of(Host, .to_file), .is_constructor = true };
 
         fn call(evaluator: *Evaluator, arguments: *const Arguments) Error!Value {
             return conversion.write(evaluator, try read_fields(Host, evaluator, arguments));
@@ -154,7 +155,7 @@ fn Adapter(comptime Context: type, comptime function: anytype) type {
 /// The struct whose fields are the named arguments of the call.
 fn read_fields(comptime Host: type, evaluator: *Evaluator, arguments: *const Arguments) Error!Host {
     const fields = @typeInfo(Host).@"struct".fields;
-    if (arguments.positional.len > 0) return evaluator.fail("{s}: takes named arguments only", .{arguments.name()});
+    if (arguments.positional.len > 0) return evaluator.fail("{f}: takes named arguments only", .{message.function(arguments.name())});
     const names = comptime blk: {
         var made: [fields.len][]const u8 = undefined;
         for (&made, fields) |*name, field| name.* = field.name ++ "?";
@@ -162,14 +163,13 @@ fn read_fields(comptime Host: type, evaluator: *Evaluator, arguments: *const Arg
         break :blk known;
     };
     const values = try arguments.bind(evaluator, &names);
-    const start: conversion.Path = .{ .step = .{ .function = arguments.name() } };
     var made: Host = undefined;
     inline for (fields, 0..) |field, i| {
         if (values[i] != .unbound) {
-            @field(made, field.name) = try conversion.read(field.type, evaluator, values[i], &.{ .outer = &start, .step = .{ .field = field.name } });
+            @field(made, field.name) = try conversion.read(field.type, evaluator, values[i], &.{ .function = arguments.name(), .step = .{ .name = field.name } });
         } else if (comptime field.defaultValue()) |default| {
             @field(made, field.name) = default;
-        } else return evaluator.fail("{s}: missing argument for {s}", .{ arguments.name(), field.name });
+        } else return evaluator.fail("{f}: missing argument for {f}", .{ message.function(arguments.name()), message.parameter(field.name) });
     }
     return made;
 }

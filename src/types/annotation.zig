@@ -3,6 +3,7 @@
 const std = @import("std");
 const evaluator_module = @import("../run/evaluator.zig");
 const limits = @import("../limits.zig");
+const message = @import("../run/message.zig");
 const parser_module = @import("../syntax/parser.zig");
 const relations = @import("relations.zig");
 const type_module = @import("type.zig");
@@ -94,7 +95,7 @@ fn refuse_name(parser: *Parser, position: u32, name: []const u8, prefix_len: usi
     near.distance = evaluator_module.Nearest.init(name[prefix_len..]).distance;
     for (names.keys()) |known| near.consider(known);
     for (parser.evaluator.types.all()) |entry| near.consider(entry.key.text().?);
-    if (near.found) |found| return parser.fail(position, "unknown type: {s} (did you mean {s}?)", .{ name, found });
+    if (near.found) |found| return parser.fail(position, "unknown type: {s} (did you mean {f}?)", .{ name, message.suggestion(found) });
     return parser.fail(position, "unknown type: {s}", .{name});
 }
 

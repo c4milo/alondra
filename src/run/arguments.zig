@@ -2,6 +2,7 @@
 const std = @import("std");
 const evaluator_module = @import("evaluator.zig");
 const iteration = @import("../value/iteration.zig");
+const message = @import("message.zig");
 const object = @import("../value/object.zig");
 const subscript = @import("subscript.zig");
 const value_module = @import("../value/value.zig");
@@ -32,10 +33,10 @@ pub const Arguments = struct {
     }
 
     fn refuse(arguments: *const Arguments, evaluator: *Evaluator, min: usize, max: usize) Error {
-        if (arguments.names.len != 0) return evaluator.fail("{s}: unexpected keyword arguments", .{arguments.name()});
+        if (arguments.names.len != 0) return evaluator.fail("{f}: unexpected keyword arguments", .{message.function(arguments.name())});
         const bound: []const u8 = if (min == max) "" else if (arguments.positional.len < min) "at least " else "at most ";
         const wanted = if (arguments.positional.len < min) min else max;
-        return evaluator.fail("{s}: got {d} arguments, want {s}{d}", .{ arguments.name(), arguments.positional.len, bound, wanted });
+        return evaluator.fail("{f}: got {d} arguments, want {s}{d}", .{ message.function(arguments.name()), arguments.positional.len, bound, wanted });
     }
 
     pub inline fn optional(arguments: *const Arguments, index: usize) ?Value {
@@ -55,24 +56,24 @@ pub const Arguments = struct {
             const slot = for (plain, &slots) |parameter, *slot| {
                 if (std.mem.eql(u8, parameter, text)) break slot;
             } else return arguments.refuse_name(evaluator, text, &plain);
-            if (slot.* != .unbound) return evaluator.fail("{s}: got multiple values for keyword argument \"{s}\"", .{ arguments.name(), text });
+            if (slot.* != .unbound) return evaluator.fail("{f}: got multiple values for keyword argument \"{f}\"", .{ message.function(arguments.name()), message.argument_name(text) });
             slot.* = argument;
         }
         for (slots[0..required], plain[0..required]) |slot, parameter| {
-            if (slot == .unbound) return evaluator.fail("{s}: missing argument for {s}", .{ arguments.name(), parameter });
+            if (slot == .unbound) return evaluator.fail("{f}: missing argument for {f}", .{ message.function(arguments.name()), message.parameter(parameter) });
         }
         return slots;
     }
 
     fn refuse_count(arguments: *const Arguments, evaluator: *Evaluator, max: usize) Error {
-        return evaluator.fail("{s}: got {d} arguments, want at most {d}", .{ arguments.name(), arguments.positional.len, max });
+        return evaluator.fail("{f}: got {d} arguments, want at most {d}", .{ message.function(arguments.name()), arguments.positional.len, max });
     }
 
     fn refuse_name(arguments: *const Arguments, evaluator: *Evaluator, text: []const u8, known: []const []const u8) Error {
         if (evaluator_module.nearest(text, known)) |near| {
-            return evaluator.fail("{s}: unexpected keyword argument \"{s}\" (did you mean {s}?)", .{ arguments.name(), text, near });
+            return evaluator.fail("{f}: unexpected keyword argument \"{f}\" (did you mean {f}?)", .{ message.function(arguments.name()), message.argument_name(text), message.suggestion(near) });
         }
-        return evaluator.fail("{s}: unexpected keyword argument \"{s}\"", .{ arguments.name(), text });
+        return evaluator.fail("{f}: unexpected keyword argument \"{f}\"", .{ message.function(arguments.name()), message.argument_name(text) });
     }
 
     /// The text of the string at `index` of the positional arguments.
@@ -87,7 +88,7 @@ pub const Arguments = struct {
         const argument = arguments.positional[index];
         if (argument.is_small()) return argument.small();
         if (argument.kind() != .integer) return arguments.refuse_type(evaluator, index, "int");
-        return evaluator.fail("{s}: for parameter {d}: the integer is out of range", .{ arguments.name(), index + 1 });
+        return evaluator.fail("{f}: for parameter {f}: the integer is out of range", .{ message.function(arguments.name()), message.parameter(index) });
     }
 
     /// The value at `index` of the positional arguments, when a loop can go through it.
@@ -104,13 +105,13 @@ pub const Arguments = struct {
     }
 
     pub fn refuse_type(arguments: *const Arguments, evaluator: *Evaluator, index: usize, wanted: []const u8) Error {
-        return evaluator.fail("{s}: for parameter {d}: got {s}, want {s}", .{ arguments.name(), index + 1, arguments.positional[index].type_name(), wanted });
+        return evaluator.fail("{f}: for parameter {f}: got {f}, want {f}", .{ message.function(arguments.name()), message.parameter(index), message.got(arguments.positional[index].type_name()), message.want(wanted) });
     }
 
     /// The part of a sequence of `len` elements that the arguments from `index` on name, as a slice does.
     pub fn bounds(arguments: *const Arguments, evaluator: *Evaluator, index: usize, len: usize) Error!struct { usize, usize } {
-        const start = try subscript.position_in(evaluator, arguments.name(), arguments.optional(index), "start index", len, 0);
-        const end = try subscript.position_in(evaluator, arguments.name(), arguments.optional(index + 1), "end index", len, len);
+        const start = try subscript.position_in(evaluator, arguments.name(), arguments.optional(index), index, "start index", len, 0);
+        const end = try subscript.position_in(evaluator, arguments.name(), arguments.optional(index + 1), index + 1, "end index", len, len);
         return .{ @min(start, end), end };
     }
 };
