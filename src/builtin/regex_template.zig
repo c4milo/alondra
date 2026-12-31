@@ -115,9 +115,10 @@ const Parser = struct {
     fn group_of(parser: *Parser, name: []const u8) Error!u32 {
         if (string_format.decimal(name)) |group| {
             if (group <= parser.pattern.group_count()) return @intCast(group);
+        } else {
+            try parser.evaluator.spend(parser.pattern.names.len);
+            if (parser.pattern.find_group(name)) |group| return group;
         }
-        try parser.evaluator.spend(parser.pattern.names.len);
-        if (parser.pattern.find_group(name)) |group| return group;
         return parser.evaluator.fail("sub: the pattern has no group \"{s}\"", .{name});
     }
 

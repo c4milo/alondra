@@ -252,11 +252,14 @@ To test for a match, write `if regex.search(...)`. To test the whole text, put `
   of methods: write `m.groups[1]` for `m.group(1)`.
 - `start` and `end` count bytes. In Python they count characters.
 - A pattern has the syntax of [RE2](https://github.com/google/re2/wiki/Syntax), Google's library for regular
-  expressions, without `\Q` and `\C`. Two rules are stricter. Outside brackets, a `{`, `}` or `]` that stands for itself
-  needs a `\` before it. Inside brackets, a `[` that stands for itself needs one too.
+  expressions, without `\Q` and `\C`. These rules are stricter. Outside brackets, a `{`, `}` or `]` that stands for
+  itself needs a `\` before it. Inside brackets, a `[` that stands for itself needs one too. A `\` before a space, a tab
+  or a line feed is an error, so the result of Python's `re.escape` can fail.
 - A pattern cannot have a lookahead or a lookbehind, which test the text next to a match, as `(?=a)` and `(?<!a)` do. It
   cannot have a backreference, which matches the text of an earlier group again, as `\1` does. They can make a search
-  very slow. A pattern with one of these fails.
+  very slow. A pattern with one of these fails. Outside brackets, `\10` is a character in RE2 and group 10 in
+  Python, so it fails too. Write `\x08` for the character.
+- A repeat of a part that can match nothing, such as `(a?)+`, can give another result than in Python.
 - Write flags in the pattern: `(?i)` ignores case, `(?m)` lets `^` and `$` match at each line, and `(?s)` lets `.`
   match a line feed. Without `(?m)`, `$` matches only at the end of the text. `\z` is the end of the text too, and `\Z`
   is an error.
@@ -274,7 +277,8 @@ With [types](#types) on, the checker knows the types of the functions and of the
 A pattern compiles once, to instructions: the small operations of a search. To find one match, a search tries each
 instruction at most once for each byte that it reads, so its time grows at most with the product of the two.
 `search_all`, `sub` and `split` start a new search after each match, and can read the same bytes again. The
-[steps](#limits-and-cancellation) count the instructions that a search can try, also when it tries fewer.
+[steps](#limits-and-cancellation) count the instructions that a search can try, also when it tries fewer. When the
+result needs the groups, each group adds a quarter of a try for each instruction.
 
 A pattern can have 4,096 bytes, 99 groups and 32,768 instructions. `x{100}` takes as many instructions as 100 copies of
 `x`, and `\p{L}` takes about 1,250.

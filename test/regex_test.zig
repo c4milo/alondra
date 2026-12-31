@@ -132,6 +132,13 @@ test "an offset counts bytes, and a match holds whole characters" {
         .{ "regex.search(r'\\w+', 'éa').text", "\"a\"" },
         .{ "regex.sub('→', 'é', '→a→')", "\"éaé\"" },
         .{ "regex.split('é', 'aéb')", "[\"a\", \"b\"]" },
+        // An escape with three digits is a character, and `\\\\` starts no other escape.
+        .{ "regex.search(r'\\101\\\\10', 'A\\\\10').end", "4" },
+        // Inside brackets, an escape with two digits is a character too.
+        .{ "regex.search(r'[\\11\\12]+', 'a\\t\\n').start", "1" },
+        .{ "regex.search(r'[]\\10]+', 'a]\\x08').end", "3" },
+        .{ "regex.search(r'[^]\\10]+', ']a').start", "1" },
+        .{ "regex.search(r'[[:digit:]\\]\\10]+', 'a1]\\x08').end", "4" },
         // A slice can cut a character. `.` does not match what is left of it.
         .{ "regex.search('.', 'é'[1:])", "None" },
         .{ "regex.search('.b', 'é'[1:] + 'ab').start", "1" },
@@ -144,10 +151,15 @@ test "a wrong pattern fails with what is wrong" {
         .{ "regex.search('(?<!a)b', '')", "search: a lookahead or a lookbehind, such as \"(?=a)\" or \"(?<!a)\", is not supported in the pattern \"(?<!a)b\"" },
         .{ "regex.sub(r'(a)\\1', '', '')", "sub: a backreference, such as \"\\1\" or \"(?P=name)\", is not supported in the pattern \"(a)\\\\1\"" },
         .{ "regex.split('(?P<a>a)(?P=a)', '')", "split: a backreference, such as \"\\1\" or \"(?P=name)\", is not supported in the pattern \"(?P<a>a)(?P=a)\"" },
+        .{ "regex.search(r'(a)\\10', '')", "search: a backreference, such as \"\\10\", is not supported (write a character in a form such as \"\\x08\") in the pattern \"(a)\\\\10\"" },
+        .{ "regex.search(r'(a)\\\\\\118', '')", "search: a backreference, such as \"\\10\", is not supported (write a character in a form such as \"\\x08\") in the pattern \"(a)\\\\\\\\\\\\118\"" },
+        .{ "regex.search(r'[]a]\\10', '')", "search: a backreference, such as \"\\10\", is not supported (write a character in a form such as \"\\x08\") in the pattern \"[]a]\\\\10\"" },
+        .{ "regex.search('(?P<a', '')", "search: a group needs a name of ASCII letters, digits and \"_\", and a \">\" after it, in the pattern \"(?P<a\"" },
+        .{ "regex.search('[[:foo:]]', '')", "search: a \"[\" inside brackets needs a \"\\\" before it, or a known class after it, such as \"[:alpha:]\", in the pattern \"[[:foo:]]\"" },
         .{ "regex.search_all('é(', '')", "search_all: a \")\" is missing in the pattern \"é(\"" },
         .{ "regex.search('a)', '')", "search: a \")\" closes no group in the pattern \"a)\"" },
         .{ "regex.search('[a', '')", "search: a \"]\" is missing in the pattern \"[a\"" },
-        .{ "regex.search('[a[b]', '')", "search: a \"[\" inside brackets needs a \"\\\" before it in the pattern \"[a[b]\"" },
+        .{ "regex.search('[a[b]', '')", "search: a \"[\" inside brackets needs a \"\\\" before it, or a known class after it, such as \"[:alpha:]\", in the pattern \"[a[b]\"" },
         .{ "regex.search('[b-a]', '')", "search: a range inside brackets needs a lower and then a higher character, as in \"a-z\", in the pattern \"[b-a]\"" },
         .{ "regex.search('*a', '')", "search: a repeat has nothing to repeat in the pattern \"*a\"" },
         .{ "regex.search('a*+', '')", "search: a repeat follows another repeat, as in \"a**\" or \"a*+\", in the pattern \"a*+\"" },
@@ -156,7 +168,7 @@ test "a wrong pattern fails with what is wrong" {
         .{ "regex.search(r'\\x{110000}', '')", "search: a \"\\x\" names no Unicode character in the pattern \"\\\\x{110000}\"" },
         .{ "regex.search(r'\\p{No}\\p{Nope}', '')", "search: a \"\\p\" names no property of Unicode in the pattern \"\\\\p{No}\\\\p{Nope}\"" },
         .{ "regex.search('(?>a)', '')", "search: a \"(?\" starts no group that is supported in the pattern \"(?>a)\"" },
-        .{ "regex.search('(?P<a b>a)', '')", "search: the name of a group is not made of ASCII letters, digits and \"_\" in the pattern \"(?P<a b>a)\"" },
+        .{ "regex.search('(?P<a b>a)', '')", "search: a group needs a name of ASCII letters, digits and \"_\", and a \">\" after it, in the pattern \"(?P<a b>a)\"" },
         .{ "regex.search('(?P<a>a)(?P<a>a)', '')", "search: two groups have the same name in the pattern \"(?P<a>a)(?P<a>a)\"" },
         .{ "regex.search('a]', '')", "search: a \"]\" or a \"}\" needs a \"\\\" before it in the pattern \"a]\"" },
         .{ "regex.search(r'\\Qa\\E', '')", "search: a \"\\\" starts no valid escape, such as \"\\d\", \"\\.\" or \"\\\\\", in the pattern \"\\\\Qa\\\\E\"" },
@@ -168,6 +180,7 @@ test "a wrong pattern fails with what is wrong" {
 test "a wrong replacement or argument fails" {
     try expect_values(&.{
         .{ "regex.sub('a', r'\\1', 'a')", "sub: the pattern has no group \"1\"" },
+        .{ "regex.sub('(?P<5>a)', r'\\5', 'a')", "sub: the pattern has no group \"5\"" },
         .{ "regex.sub('(a)', r'\\g<b>', '')", "sub: the pattern has no group \"b\"" },
         .{ "regex.sub('(a)', r'\\g<>', '')", "sub: the pattern has no group \"\"" },
         .{ "regex.sub('(a)', r'\\g<99999999999>', '')", "sub: the pattern has no group \"99999999999\"" },
@@ -226,6 +239,20 @@ test "a long text takes many steps, and nested repeats do not" {
     }
 }
 
+test "groups add to the steps of a search" {
+    var steps: [2]u64 = undefined;
+    for (&steps, [_][]const u8{ "", "()" }) |*count, group| {
+        var evaluator: Evaluator = undefined;
+        try evaluator.init(gpa, .{ .heap_bytes = 4 << 20 });
+        defer evaluator.deinit(gpa);
+        var source: [128]u8 = undefined;
+        _ = try evaluate(&evaluator, try std.fmt.bufPrint(&source, "x = regex.search(\"{s}\" * 80 + \"a{{1000}}\", \"a\" * 900)\n", .{group}));
+        count.* = evaluator.options.steps_max.? - evaluator.steps_left;
+    }
+    // The matcher copies the offsets of 80 groups for each instruction.
+    try std.testing.expect(steps[1] > 15 * steps[0]);
+}
+
 test "a pattern takes steps to compile, also when little is left of it" {
     var evaluator: Evaluator = undefined;
     try evaluator.init(gpa, .{ .heap_bytes = 16 << 20, .steps_max = 1_000_000 });
@@ -273,12 +300,18 @@ test "a pattern compiles once, also for several functions and files" {
     try evaluator.init(gpa, .{ .heap_bytes = 1 << 20 });
     defer evaluator.deinit(gpa);
     try define(&evaluator);
-    // The programs of 300 copies would not fit.
-    const source = "x = [regex.search(\"a{900}\", \"b\") for _ in range(300)] + regex.split(\"a{900}\", \"b\")\n";
-    _ = evaluator.evaluate("first.star", source) catch return error.TestUnexpectedResult;
-    const used = evaluator.heap.used_bytes();
-    _ = evaluator.evaluate("second.star", source) catch return error.TestUnexpectedResult;
-    try std.testing.expect(evaluator.heap.used_bytes() - used < 16 << 10);
+    // The program of this pattern takes more than 14 KiB, and one of these files takes much less.
+    for ([_][]const u8{
+        "x = [regex.search(\"a{900}\", \"b\") for _ in range(300)]\n",
+        "x = regex.split(\"a{900}\", \"b\")\n",
+        "x = regex.sub(\"a{900}\", \"\", \"b\")\n",
+        "x = regex.search_all(\"a{900}\", \"b\")\n",
+    }, 0..) |source, index| {
+        const used = evaluator.heap.used_bytes();
+        _ = evaluator.evaluate("test.star", source) catch return error.TestUnexpectedResult;
+        const added = evaluator.heap.used_bytes() - used;
+        try std.testing.expect(if (index == 0) added > 14 << 10 else added < 8 << 10);
+    }
 }
 
 test "the checker knows the types of the functions" {
