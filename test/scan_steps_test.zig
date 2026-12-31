@@ -1,5 +1,6 @@
 //! Tests of the steps that an operation takes for the entries of a dict or a set, the arguments of a call, the fields
-//! of a struct, and the conversions and fields of a format. The keys are ordinary, so the hash table takes no steps of its own.
+//! of a struct, the conversions and fields of a format, and the limbs of large integers. The keys are ordinary, so the
+//! hash table takes no steps of its own.
 const std = @import("std");
 const alondra = @import("alondra");
 
@@ -183,6 +184,30 @@ test "a file reads each field of a struct with few fields and of one with many" 
         \\
     ;
     _ = try run("", source, 1_000_000);
+}
+
+/// `a` has 100 limbs of 64 bits, `b` has 50, and `c` has 7.
+const integers = "t = \"f\" * 1600\na = int(t, 16)\nb = int(t[:800], 16)\nc = int(t[:112], 16)\n";
+
+test "an operation on large integers takes a step for 64 limbs or pairs of limbs" {
+    try expect_steps(&.{
+        // The room for the result has a limb more than the longest operand.
+        .{ .setup = integers, .operation = "x = a + b\n", .steps = 1 },
+        .{ .setup = integers, .operation = "x = a - a\n", .steps = 1 },
+        .{ .setup = integers, .operation = "x = a & b\n", .steps = 1 },
+        .{ .setup = integers, .operation = "x = a << 1\n", .steps = 1 },
+        .{ .setup = integers, .operation = "x = a >> 1\n", .steps = 1 },
+        .{ .setup = integers, .operation = "x = -a\n", .steps = 1 },
+        .{ .setup = integers, .operation = "x = a * b\n", .steps = 100 * 50 / 64 + 151 / 64 },
+        .{ .setup = integers, .operation = "x = a // b\n", .steps = 51 * 50 / 64 + 102 / 64 },
+        .{ .setup = integers, .operation = "x = a % b\n", .steps = 51 * 50 / 64 + 102 / 64 },
+        .{ .setup = integers, .operation = "x = b % a\n", .steps = 100 / 64 },
+        .{ .setup = integers, .operation = "x = int(t, 16)\n", .steps = 1 + 1600 / 64 + 100 * 100 / 64 },
+        // Zeros make a small integer, so only the text counts.
+        .{ .setup = "z = \"0\" * 6400\n", .operation = "x = int(z)\n", .steps = 1 + 6400 / 64 },
+        .{ .setup = integers, .operation = "x = str(a)\n", .steps = 1 + 100 * 100 / 64 },
+        .{ .setup = integers, .operation = "x = c * c // c + c - c % 1000\n", .steps = 0 },
+    });
 }
 
 test "a call whose arguments take the last steps fails at the limit" {

@@ -177,8 +177,10 @@ fn find_free(checker: *Checker, name: []const u8, call: *const ast.Call, signatu
         return null;
     }
     var near: evaluator_module.Nearest = .init(wanted);
-    for (signature.parameters) |parameter| {
-        if (parameter.kind == .plain or parameter.kind == .named) near.consider(parameter.name);
+    if (checker.keeps_message()) {
+        for (signature.parameters) |parameter| {
+            if (parameter.kind == .plain or parameter.kind == .named) near.consider(parameter.name);
+        }
     }
     if (near.found) |found| {
         try checker.report(argument.position, "{s}: unexpected keyword argument {s} (did you mean {s}?)", .{ name, wanted, found });

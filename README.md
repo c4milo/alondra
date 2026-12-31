@@ -248,6 +248,9 @@ these is one step:
 - 64 bytes of text that an operation reads
 - eight places of the hash table of a dict or a set that a lookup or an insertion passes, after the first 128. Only keys
   that were chosen to have near hashes pass so many
+- 64 limbs of a large integer that an arithmetic operation works on. A limb is 64 bits. `*`, `//`, `%` and the
+  conversion from or to digits work on pairs of limbs. For an integer of a few hundred bits, they take no steps
+- a comparison of an integer that needs more than 63 bits
 - eight removed entries of a dict or a set that an operation passes. A removed entry can stay in
   memory until the dict or the set grows or is empty
 - a conversion that the `%` operator of a string does, such as `%s`

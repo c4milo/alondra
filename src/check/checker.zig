@@ -104,6 +104,12 @@ pub const Checker = struct {
         return .any;
     }
 
+    /// Whether a type error that is found now keeps its message. When it does not, the search for the known name that a
+    /// wrong one looks like has no use, and it takes long for many names.
+    pub fn keeps_message(checker: *const Checker) bool {
+        return !checker.is_quiet and !checker.evaluator.type_errors.is_full();
+    }
+
     pub fn count_errors(checker: *const Checker) usize {
         return checker.evaluator.type_errors.count();
     }

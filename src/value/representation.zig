@@ -17,10 +17,6 @@ const Evaluator = evaluator_module.Evaluator;
 const TextBuilder = text_builder.TextBuilder;
 const Value = value_module.Value;
 
-/// The time to convert an integer to digits grows with the square of its number of limbs. One step covers this many
-/// pairs of limbs.
-const step_limb_pairs = 64;
-
 /// A collection that is being written, and the one around it. A collection inside itself becomes `...`.
 const Outer = struct {
     value: Value,
@@ -71,7 +67,8 @@ pub fn write_integer(evaluator: *Evaluator, builder: *TextBuilder, value: Value,
     if (value.is_small()) return write_small(builder, value.small(), base, case);
     var operand: integer.Operand = .{};
     const number = operand.read(value);
-    try evaluator.spend(number.limbs.len * number.limbs.len / step_limb_pairs);
+    // The time to convert an integer to digits grows with the square of its number of limbs.
+    try integer.spend_limbs(evaluator, number.limbs.len * number.limbs.len);
     return write_digits(builder, number, base, case);
 }
 

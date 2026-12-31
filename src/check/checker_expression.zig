@@ -68,7 +68,8 @@ fn check_text(checker: *Checker, position: u32, text: []const u8, wanted: Type) 
         choice = member.choice;
     }
     const known = choice orelse return .string;
-    if (evaluator_module.nearest(text, known.texts)) |found| return checker.fail(position, "\"{s}\" is not a {s} (did you mean \"{s}\"?)", .{ text, known.name, found });
+    const near = if (checker.keeps_message()) evaluator_module.nearest(text, known.texts) else null;
+    if (near) |found| return checker.fail(position, "\"{s}\" is not a {s} (did you mean \"{s}\"?)", .{ text, known.name, found });
     return checker.fail(position, "\"{s}\" is not a {s}", .{ text, known.name });
 }
 
@@ -369,14 +370,21 @@ fn check_dot(checker: *Checker, position: u32, dot: ast.Dot) Error!Type {
     const object = try infer(checker, dot.object);
     const name = dot.symbol.text();
     if (try find_for_each(checker, object, AttributeRule{ .name = name })) |found| return found;
+    const near = if (checker.keeps_message()) find_near_attribute(object, name) else null;
+    if (near) |found| return checker.fail(position, "{f} has no .{s} field or method (did you mean .{s}?)", .{ object, name, found });
+    return checker.fail(position, "{f} has no .{s} field or method", .{ object, name });
+}
+
+/// The attribute that the wrong name looks like. One member of a union can have an attribute of the same name, which
+/// is no suggestion.
+fn find_near_attribute(object: Type, name: []const u8) ?[]const u8 {
     var near: evaluator_module.Nearest = .init(name);
     for (object.members()) |member| {
         if (member == .record) for (member.record.fields) |field| near.consider(field.name);
         if (kind_of(member)) |kind| for (methods.names_of(kind)) |known| near.consider(known);
     }
-    const is_other = if (near.found) |found| !std.mem.eql(u8, found, name) else false;
-    if (is_other) return checker.fail(position, "{f} has no .{s} field or method (did you mean .{s}?)", .{ object, name, near.found.? });
-    return checker.fail(position, "{f} has no .{s} field or method", .{ object, name });
+    const found = near.found orelse return null;
+    return if (std.mem.eql(u8, found, name)) null else found;
 }
 
 /// The kind of the values, or null for a type whose values can have several.
