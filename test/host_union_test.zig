@@ -18,6 +18,28 @@ const Disk = struct { size: u16 };
 
 const Step = union(enum) { script: Script, disk: Disk, name: []const u8 };
 
+const Target = struct {};
+
+/// More variants than the default quota of Zig for compile-time code allows.
+const Large = union(enum) {
+    a: struct { x: u8 },
+    b: struct { x: u8 },
+    c: struct { x: u8 },
+    d: struct { x: u8 },
+    e: struct { x: u8 },
+    f: struct { x: u8 },
+    g: struct { x: u8 },
+    h: struct { x: u8 },
+    i: struct { x: u8 },
+    j: struct { x: u8 },
+    k: struct { x: u8 },
+    l: struct { x: u8 },
+    m: Disk,
+    target: alondra.Handle(Target),
+    setting: Setting,
+    sizes: alondra.Dict([]const u8, u16),
+};
+
 const Tree = struct { child: union(enum) { leaf: []const u8, trees: []const Tree } };
 
 const Job = struct {
@@ -29,6 +51,7 @@ const Job = struct {
     amount: union(enum) { switched: bool, number: f64 } = .{ .switched = false },
     step: Step = .{ .name = "" },
     tree: ?Tree = null,
+    large: Large = .{ .setting = .{ .switched = false } },
 };
 
 const Host = struct {
@@ -92,6 +115,50 @@ test "a bool, an integer and an enum are different variants" {
     try expect_equal(Setting{ .scheme = .https }, host.job.setting);
     try expect_equal(@as(f64, 1.5), host.job.amount.number);
     try expect_string("a", host.job.step.name);
+}
+
+test "a handle, a dict and a union are variants" {
+    var evaluator: Evaluator = undefined;
+    var host: Host = .{};
+    try start(&evaluator, &host, .none);
+    defer evaluator.deinit(std.testing.allocator);
+    const target: alondra.Handle(Target) = .{ .index = 7 };
+    const source = "def main(target):\n    job(large = target)\n";
+    _ = try evaluator.evaluate_and_call("target.star", source, "main", .{ .target = target });
+    try expect_equal(@as(u32, 7), host.job.large.target.index);
+    _ = try evaluator.evaluate("sizes.star", "job(large = {\"a\": 3})\n");
+    try expect_equal(@as(u16, 3), host.job.large.sizes.entries[0].value);
+    _ = try evaluator.evaluate("setting.star", "job(large = \"http\")\n");
+    try expect_equal(Setting{ .scheme = .http }, host.job.large.setting);
+    _ = try evaluator.evaluate("disk.star", "job(large = Disk(size = 9))\n");
+    try expect_equal(@as(u16, 9), host.job.large.m.size);
+}
+
+test "a value that holds itself through a union does not reach the host" {
+    var evaluator: Evaluator = undefined;
+    var host: Host = .{};
+    try start(&evaluator, &host, .none);
+    defer evaluator.deinit(std.testing.allocator);
+    const cycle = "nodes = []\ntree = Tree(child = nodes)\ntree.child.append(tree)\njob(tree = tree)\n";
+    try std.testing.expectError(error.Failed, evaluator.evaluate("test.star", cycle));
+    try expect_string("a value of the host nests more than 128 deep", evaluator.failure.message());
+}
+
+test "a union adds nothing to the depth of a value" {
+    var evaluator: Evaluator = undefined;
+    var host: Host = .{};
+    try start(&evaluator, &host, .none);
+    defer evaluator.deinit(std.testing.allocator);
+    // Each tree is a struct and a list, so 50 of them are 100 deep.
+    _ = try evaluator.evaluate("test.star",
+        \\def nest():
+        \\    tree = Tree(child = "a")
+        \\    for _ in range(50):
+        \\        tree = Tree(child = [tree])
+        \\    return tree
+        \\job(tree = nest())
+    );
+    try expect_equal(@as(usize, 1), host.job.tree.?.child.trees.len);
 }
 
 test "an annotation uses the name of a union" {

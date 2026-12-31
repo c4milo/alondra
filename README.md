@@ -457,9 +457,13 @@ The type of a value selects the variant, so two variants that can take the same 
 | An integer and a float | Compile error. A float alone takes both |
 | An enum and a string, or two enums | Compile error. An enum is a string in a file |
 | Two lists, or two dicts | Compile error, because both can be empty. Use one list or one dict whose elements are a union, such as `[]const Command` |
-| An `alondra.Value` and any other type | Compile error |
 
-A variant needs a type, and that type cannot be an optional. To take `None` too, make the union optional.
+A variant needs a type, and that type cannot be an optional or an `alondra.Value`. To take `None` too, make the union
+optional. A union can hold itself only through a struct:
+
+```zig
+const Node = struct { content: union(enum) { text: []const u8, nodes: []const Node } };
+```
 
 `define_type` lets annotations use the name of a Zig type. For a struct it also defines a function of that name, which
 makes a value of the type. An `alondra.Handle(T)` gets the name of `T`, and no function, because only the host makes a

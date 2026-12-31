@@ -187,7 +187,8 @@ fn write_at(evaluator: *Evaluator, host: anytype, depth: usize) Error!Value {
         },
         .@"struct" => return write_struct(evaluator, host, depth),
         .@"union" => switch (host) {
-            inline else => |payload| return write_at(evaluator, payload, depth + 1),
+            // Each union that holds itself has a struct between, which adds to the depth.
+            inline else => |payload| return write_at(evaluator, payload, depth),
         },
         else => comptime unreachable,
     }

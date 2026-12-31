@@ -68,7 +68,7 @@ fn find_type(comptime Host: type, comptime direction: Direction) Type {
         .@"struct" => if (is_handle(Host))
             .{ .handle = &Host.handle_type }
         else if (is_dict(Host))
-            .{ .dict = &entry_of(Host, direction) }
+            .{ .dict = &EntryHolder(Host, direction).entry }
         else
             .{ .record = &Record(Host).record },
         .@"union" => union_of(Host, direction),
@@ -76,7 +76,12 @@ fn find_type(comptime Host: type, comptime direction: Direction) Type {
     };
 }
 
+/// The work of Zig at compile time for one union. `find_mistake` compares each two variants, and the default of 1000
+/// is enough for ten of them.
+const union_branches_max = 1_000_000;
+
 fn union_of(comptime Host: type, comptime direction: Direction) Type {
+    @setEvalBranchQuota(union_branches_max);
     if (find_mistake(Host)) |mistake| @compileError(@typeName(Host) ++ ": " ++ mistake);
     var members: []const Type = &.{};
     for (@typeInfo(Host).@"union".fields) |variant| members = members ++ type_of(variant.type, direction).members();
@@ -93,6 +98,7 @@ fn find_mistake(comptime Host: type) ?[]const u8 {
     if (information.fields.len == 0) return "a union for Starlark needs a variant";
     for (information.fields, 0..) |variant, i| {
         if (variant.type == void) return "the variant " ++ variant.name ++ " has no type: for None, make the union optional";
+        if (variant.type == Value) return "the variant " ++ variant.name ++ " takes any value: use alondra.Value in place of the union";
         if (@typeInfo(variant.type) == .optional) return "the variant " ++ variant.name ++ " is optional: for None, make the union optional";
         for (information.fields[0..i]) |other| {
             if (overlap(type_of(other.type, .to_host), type_of(variant.type, .to_host))) {
@@ -104,7 +110,6 @@ fn find_mistake(comptime Host: type) ?[]const u8 {
 }
 
 fn overlap(left: Type, right: Type) bool {
-    if (left == .any or right == .any) return true;
     for (left.members()) |member| {
         if (accepts(right, member)) return true;
     }
@@ -116,7 +121,6 @@ fn overlap(left: Type, right: Type) bool {
 pub fn accepts(wanted: Type, found: Type) bool {
     for (wanted.members()) |member| {
         const is_taken = switch (member) {
-            .any => true,
             .string, .choice => found == .string or found == .choice,
             .record => |record| found == .record and found.record == record,
             .handle => |handle| found == .handle and found.handle == handle,
@@ -140,6 +144,13 @@ fn refuse(comptime Host: type) noreturn {
 fn Holder(comptime Host: type, comptime direction: Direction) type {
     return struct {
         const self = type_of(Host, direction);
+    };
+}
+
+/// Zig finds `entry` only when it needs it, so a type that holds itself in a dict gets the same error as one in a list.
+fn EntryHolder(comptime Host: type, comptime direction: Direction) type {
+    return struct {
+        const entry = entry_of(Host, direction);
     };
 }
 
@@ -243,18 +254,15 @@ test "a union whose variants take the same value has no type" {
         union(enum) { a: Dict([]const u8, u8), b: Dict([]const u8, bool) },
         union(enum) { a: Check, b: Check },
         union(enum) { a: Handle(Check), b: Handle(Check) },
-        union(enum) { a: u8, b: Value },
-        union(enum) { a: Value, b: u8 },
         union(enum) { a: u8, b: union(enum) { c: bool, d: u16 } },
     };
     inline for (ambiguous) |Host| try std.testing.expect(comptime find_mistake(Host) != null);
     try std.testing.expectEqualStrings("the variants a and c can take the same value", comptime find_mistake(ambiguous[6]).?);
-    inline for (.{ union { a: u8 }, union(enum) {}, union(enum) { a, b: u8 }, union(enum) { a: ?u8, b: bool } }) |Host| try std.testing.expect(comptime find_mistake(Host) != null);
+    inline for (.{ union { a: u8 }, union(enum) {}, union(enum) { a, b: u8 }, union(enum) { a: ?u8, b: bool }, union(enum) { a: Value } }) |Host| try std.testing.expect(comptime find_mistake(Host) != null);
     const clear = .{
         union(enum) { a: bool, b: u8 },
         union(enum) { a: bool, b: f64 },
         union(enum) { a: Check, b: Other, c: Handle(Check), d: Handle(Other) },
-        union(enum) { a: Value },
     };
     inline for (clear) |Host| try std.testing.expectEqual(null, comptime find_mistake(Host));
 }
