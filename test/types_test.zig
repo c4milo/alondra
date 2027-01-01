@@ -95,7 +95,7 @@ test "a condition tells the type of a variable" {
     });
 }
 
-test "each operand of a condition knows what those before it tell" {
+test "each operand of a condition narrows the variables for the operands after it" {
     const head = "def f(x: int | None, y: int | None, c: bool):\n";
     const wrong = "unknown binary op: (int | None) + int";
     try check_all(.optional, &.{
@@ -108,13 +108,14 @@ test "each operand of a condition knows what those before it tell" {
         .{ .source = head ++ "    return (x != None or c) and x + 1\n", .message = wrong },
         .{ .source = head ++ "    return not (x != None and c) or x and not (x == None and c) and y + 1\n", .message = wrong },
         .{ .source = head ++ "    return (x == None and c) or x + 1\n", .message = wrong },
-        // The condition tells nothing to the code after it.
+        // The variables have their types back after the condition.
         .{ .source = head ++ "    z = x != None and c and c\n    return x + 1\n", .message = wrong },
         .{ .source = head ++ "    return [not (x == None or c), x + 1]\n", .message = wrong },
-        // An operand with a type error tells as much as another one.
+        // An operand with a type error still narrows the variables for the operands after it.
         .{ .source = head ++ "    return x != None and c.a and x + 1\n", .message = "bool has no .a field or method" },
         .{ .source = head ++ "    return c.a != None and x != None and x + 1\n", .message = "bool has no .a field or method" },
-        // The checker reads a loop several times, and a condition with an error tells nothing to the code after it.
+        // The checker reads the body of a loop several times. After the condition, the variables have their types back
+        // each time, even when the condition has a type error.
         .{ .source = head ++ "    for i in range(3):\n        z = x != None and c and x + 1\n        x = None\n    return 0\n" },
         .{ .source = head ++ "    z = 1\n    for i in range(3):\n        z + 1\n        if x != None and c.a:\n            pass\n        z = x\n", .message = wrong },
     });
