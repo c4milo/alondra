@@ -58,8 +58,20 @@ pub const Binding = struct {
     joined: ?Type = null,
     /// Whether the checker has joined the type already.
     is_joined: bool = false,
+    /// The access paths from this variable that a condition has read, each one field or element long. Longer ones follow
+    /// from the bindings of these.
+    paths: ?*AccessPath = null,
 
     pub const Kind = enum { local, global, predeclared };
+};
+
+/// A field or an element of the value of a variable. See `check/checker_path.zig`.
+pub const AccessPath = struct {
+    key: Key,
+    binding: Binding,
+    next: ?*AccessPath,
+
+    pub const Key = union(enum) { field: *Symbol, element: i64 };
 };
 
 pub const Expression = struct {

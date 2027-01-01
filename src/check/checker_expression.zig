@@ -1,14 +1,15 @@
 //! The checker's half for expressions.
 const std = @import("std");
 const ast = @import("../syntax/ast.zig");
+const checker_attribute = @import("checker_attribute.zig");
 const checker_call = @import("checker_call.zig");
 const checker_module = @import("checker.zig");
 const checker_narrow = @import("checker_narrow.zig");
+const checker_path = @import("checker_path.zig");
 const checker_statement = @import("checker_statement.zig");
 const evaluator_module = @import("../run/evaluator.zig");
 const failure = @import("../run/failure.zig");
 const limits = @import("../limits.zig");
-const methods = @import("../builtin/methods.zig");
 const message = @import("../run/message.zig");
 const object_module = @import("../value/object.zig");
 const operations = @import("../types/operations.zig");
@@ -79,8 +80,8 @@ noinline fn check_node(checker: *Checker, expression: *const Expression, first: 
         .binary => |binary| return calculate(checker, sign, .{ .operator = binary.operator }, first, try infer(checker, binary.right)),
         .logical => |logical| return check_logical(checker, logical, first, wanted),
         .call => |call| return checker_call.check(checker, expression, call, first),
-        .dot => |dot| return check_dot(checker, sign, first, dot.symbol.text()),
-        .index => |index| return check_index(checker, sign, first, index),
+        .dot => |dot| return checker_path.read(checker, expression, try checker_attribute.check(checker, sign, first, dot.symbol.text())),
+        .index => |index| return checker_path.read(checker, expression, try check_index(checker, sign, first, index)),
         .slice => |slice| return check_slice(checker, sign, first, slice),
         .lambda => |function| return .{ .function = try checker_statement.read_head(checker, function) },
     }
@@ -234,8 +235,16 @@ fn check_assuming(checker: *Checker, condition: *const Expression, is_true: bool
 
 fn check_conditional(checker: *Checker, conditional: *const ast.Conditional, wanted: ?Type) Error!Type {
     _ = try infer(checker, conditional.condition);
-    const if_true = try check_assuming(checker, conditional.condition, true, conditional.if_true, wanted);
-    return checker.join(if_true, try check_assuming(checker, conditional.condition, false, conditional.if_false, wanted));
+    // In a quiet pass, one branch can need a type that only the other one gives: `xs = [] if xs == None else xs + [1]`.
+    const if_true = check_assuming(checker, conditional.condition, true, conditional.if_true, wanted) catch |err| {
+        try checker.skip(err);
+        return check_assuming(checker, conditional.condition, false, conditional.if_false, wanted);
+    };
+    const if_false = check_assuming(checker, conditional.condition, false, conditional.if_false, wanted) catch |err| {
+        try checker.skip(err);
+        return if_true;
+    };
+    return checker.join(if_true, if_false);
 }
 
 fn check_logical(checker: *Checker, logical: ast.Logical, left: Type, wanted: ?Type) Error!Type {
@@ -306,7 +315,7 @@ const Operand = struct {
 };
 
 /// The one result of `find` for each member of the type. It is null when a member that can occur has none.
-fn find_for_each(checker: *Checker, self: Type, context: anytype) Error!?Type {
+pub fn find_for_each(checker: *Checker, self: Type, context: anytype) Error!?Type {
     var joined: ?Type = null;
     for (self.members()) |member| {
         const found = try context.find(checker, member) orelse {
@@ -358,7 +367,7 @@ noinline fn check_index(checker: *Checker, place: Place, object: Type, index: as
 }
 
 /// The integer that the source writes, also with a minus.
-fn place_of(expression: *const Expression) ?i64 {
+pub fn place_of(expression: *const Expression) ?i64 {
     switch (expression.data) {
         .constant => |constant| return constant.to_i64(),
         .unary => |unary| {
@@ -405,71 +414,10 @@ const SliceRule = struct {
     }
 };
 
-noinline fn check_dot(checker: *Checker, place: Place, object: Type, name: []const u8) Error!Type {
-    try spend_fields(checker, object, name);
-    if (try find_for_each(checker, object, AttributeRule{ .name = name })) |found| return found;
-    const near = if (checker.keeps_message()) find_near_attribute(object, name) else null;
-    if (near) |found| return checker.fail(place, "{f} has no .{s} field or method (did you mean .{f}?)", .{ object, name, message.suggestion(found) });
-    return checker.fail(place, "{f} has no .{s} field or method", .{ object, name });
-}
-
-/// The attribute that the wrong name looks like. One member of a union can have an attribute of the same name, which
-/// is no suggestion.
-fn find_near_attribute(object: Type, name: []const u8) ?[]const u8 {
-    var near: evaluator_module.Nearest = .init(name);
-    for (object.members()) |member| {
-        if (member == .record) for (member.record.fields) |field| near.consider(field.name);
-        if (kind_of(member)) |kind| for (methods.names_of(kind)) |known| near.consider(known);
-    }
-    const found = near.found orelse return null;
-    return if (std.mem.eql(u8, found, name)) null else found;
-}
-
-/// The kind of the values, or null for a type whose values can have several.
-pub fn kind_of(self: Type) ?object_module.Kind {
-    return switch (self) {
-        .none => .none,
-        .boolean => .boolean,
-        .integer => .integer,
-        .float => .float,
-        .string, .choice => .string,
-        .bytes => .bytes,
-        .range => .range,
-        .list => .list,
-        .sequence, .tuple => .tuple,
-        .dict => .dict,
-        .set => .set,
-        else => null,
+/// The type of a field or of an element, or null when the values have none.
+pub fn type_of_part(checker: *Checker, object: Type, key: ast.AccessPath.Key) Error!?Type {
+    return switch (key) {
+        .field => |symbol| checker_attribute.find(checker, object, symbol.text()),
+        .element => |place| find_for_each(checker, object, IndexRule{ .key = .integer, .place = place }),
     };
 }
-
-/// The type of the field or of the method, before it knows its receiver. Null when the values have none.
-fn attribute_of(name: []const u8, member: Type) ?Type {
-    if (operations.is_open(member) or member == .structure) return .any;
-    if (member == .record) return if (member.record.find(name)) |field| field.type else null;
-    const number = methods.number_of(name) orelse return null;
-    const method = methods.find(kind_of(member) orelse return null, number) orelse return null;
-    return .{ .function = method.signature.? };
-}
-
-/// Counts the steps to look for the name in each struct of the type.
-pub fn spend_fields(checker: *Checker, object: Type, name: []const u8) Error!void {
-    for (object.members()) |member| {
-        if (member == .record) try checker.spend_names(member.record.fields.len, name);
-    }
-}
-
-/// Whether each value of the type has the field or the method, or can have it.
-pub fn has_attribute(name: []const u8, member: Type) bool {
-    return attribute_of(name, member) != null;
-}
-
-const AttributeRule = struct {
-    name: []const u8,
-
-    fn find(rule: AttributeRule, checker: *Checker, member: Type) Error!?Type {
-        const found = attribute_of(rule.name, member) orelse return null;
-        if (kind_of(member) == null or !found.function.is_generic) return found;
-        return .{ .function = try checker_call.bind_receiver(checker, found.function, member) };
-    }
-};

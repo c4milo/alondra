@@ -344,3 +344,115 @@ test "nested calls of a union of functions end the check" {
     const calls = "g(" ** depth ++ "1" ++ ")" ** depth;
     try check_all(.required, &.{.{ .source = "def f(x: int) -> int: return x\ndef h(x: int) -> int: return x\ng = f if 2 > 1 else h\ny = " ++ calls ++ "\n" }});
 }
+
+test "a condition narrows a field of a struct and an element of a tuple" {
+    const head = "def port() -> int | None: return None\ns = struct(port = port(), zone = struct(name = port()))\nt = (port(), \"a\")\n";
+    for ([_]alondra.Dialect.Types{ .optional, .required }) |types| try check_all(types, &.{
+        .{ .source = head ++ "x = s.port + 1\n", .message = "unknown binary op: (int | None) + int" },
+        .{ .source = head ++ "x = s.port + 1 if s.port != None else 0\n" },
+        .{ .source = head ++ "x = s.port + 1 if s.port == None else 0\n", .message = "unknown binary op: None + int" },
+        .{ .source = head ++ "x = s.zone.name + 1 if s.zone.name else 0\n" },
+        .{ .source = head ++ "x = t[0] + 1 if type(t[0]) == \"int\" else 0\n" },
+        .{ .source = head ++ "x = t[-2] + 1 if t[-2] not in (None, 0) else 0\n" },
+        .{ .source = head ++ "x = [s.port + i for i in range(3) if s.port]\n" },
+        // A condition on one field tells nothing about another one.
+        .{ .source = head ++ "x = s.zone.name + 1 if s.port else 0\n", .message = "unknown binary op: (int | None) + int" },
+        .{ .source = head ++ "def f() -> int:\n    if s.port == None: return 0\n    return s.port + 1\n" },
+        .{ .source = head ++ "def f() -> None:\n    if s.port: print(s.port + 1)\n    print(s.port + 1)\n", .message = "unknown binary op: (int | None) + int" },
+    });
+}
+
+test "a condition on a field and one on its struct work together" {
+    const head = "def name() -> str | None: return \"x\"\ndef port() -> int | None: return None\n";
+    const both = head ++ "def f(c: bool) -> int:\n    s = struct(p = 1, b = 1) if c else struct(p = name(), a = 1)\n";
+    for ([_]alondra.Dialect.Types{ .optional, .required }) |types| try check_all(types, &.{
+        .{ .source = both ++ "    if s.p != None:\n        if hasattr(s, \"b\"): return s.p + 1\n    return 0\n" },
+        .{ .source = head ++ "def f() -> None:\n    s = struct(p = port())\n    if s.p == None: print(1)\n    print(s.p + 1)\n", .message = "unknown binary op: (int | None) + int" },
+        .{ .source = head ++ "def f() -> int:\n    s = struct(p = port())\n    for _ in range(3):\n        if s.p == None: break\n        print(s.p + 1)\n    return 1\n" },
+        .{ .source = head ++ "def f() -> int:\n    s = struct(p = port())\n    for _ in range(3):\n        if s.p == None: continue\n        print(s.p + 1)\n    return s.p\n", .message = "the result of f: got int | None, want int" },
+        .{ .source = head ++ "def f() -> int:\n    s = struct(p = port())\n    if s.p == None: return 0\n    s, _ = struct(p = port()), 1\n    return s.p + 1\n", .message = "unknown binary op: (int | None) + int" },
+    });
+}
+
+test "a condition narrows at most eight fields after a variable" {
+    const head = "def port() -> int | None: return None\ndef f() -> int:\n    v = port()\n";
+    try check_all(.optional, &.{
+        .{ .source = head ++ "    s = " ++ "struct(a = " ** 8 ++ "v" ++ ")" ** 8 ++ "\n    return s" ++ ".a" ** 8 ++ " + 1 if s" ++ ".a" ** 8 ++ " else 0\n" },
+        .{ .source = head ++ "    s = " ++ "struct(a = " ** 9 ++ "v" ++ ")" ** 9 ++ "\n    return s" ++ ".a" ** 9 ++ " + 1 if s" ++ ".a" ** 9 ++ " else 0\n", .message = "unknown binary op: (int | None) + int" },
+    });
+}
+
+test "a loop that narrows an element still needs the type of its variable" {
+    const source = "def f() -> None:\n    t = ((1,), None)\n    if type(t[0]) == \"tuple\":\n        for i in range(3):\n            t = ((t[0],), None)\n            if type(t[0]) == \"tuple\":\n                pass\n        print(t[0] + 1)\n";
+    try check_all(.required, &.{.{ .source = source, .message = "cannot find the type of t in this loop: give it an annotation where it first gets a value" }});
+}
+
+test "a field that no value fits has any type only with optional types" {
+    const missing = "s = struct(a = struct(b = 1))\nx = s.a.z if hasattr(s.a, \"z\") else 0\n";
+    const hidden = "def f(n: str | int) -> int:\n    s = struct(p = n)\n    x = s.p if s.p == None else None\n    return x + 1\n";
+    try check_all(.optional, &.{.{ .source = missing }});
+    try check_all(.required, &.{
+        .{ .source = missing, .message = "struct has no .z field or method" },
+        .{ .source = hidden, .message = "unknown binary op: (str | int | None) + int" },
+    });
+}
+
+test "a branch that does not run changes no field after it" {
+    const head = "def f(n: str | None) -> str:\n    s = struct(name = n)\n    if s.name == None: return \"\"\n";
+    const tail = "    return s.name.upper()\n";
+    for ([_]alondra.Dialect.Types{ .optional, .required }) |types| try check_all(types, &.{
+        .{ .source = head ++ "    if hasattr(s, \"port\"): print(s.name + 1)\n" ++ tail },
+        .{ .source = head ++ "    if s == None: print(1)\n" ++ tail },
+        .{ .source = head ++ "    for _ in range(2):\n        if hasattr(s, \"port\"): continue\n" ++ tail },
+        .{ .source = head ++ "    if hasattr(s, \"port\"): s = struct(name = n)\n" ++ tail, .message = "str | None has no .upper field or method" },
+    });
+}
+
+test "a loop that changes an element in its last quiet pass hides no error" {
+    const head = "def f(n: int | None) -> int:\n    s = (n, 1)\n    if s[0] == None: return 0\n    b = fail\n    c = fail\n    d = fail\n";
+    const loop = "    for i in range(9):\n        if i > 6:\n            d(\"x\")\n            s = (n, 1)\n        d = c\n        c = b\n        b = print\n";
+    try check_all(.required, &.{.{ .source = head ++ loop ++ "    return s[0] + 1\n", .message = "cannot find the type of s in this loop: give it an annotation where it first gets a value" }});
+}
+
+test "a new value of the variable ends what a condition told about its fields and elements" {
+    const head = "def port() -> int | None: return None\ndef f() -> int:\n    s = (port(), (port(), 1))\n    if s[0] == None or s[1][0] == None: return 0\n";
+    const message = "unknown binary op: (int | None) + int";
+    for ([_]alondra.Dialect.Types{ .optional, .required }) |types| try check_all(types, &.{
+        .{ .source = head ++ "    return s[0] + s[1][0]\n" },
+        .{ .source = head ++ "    s = (port(), (port(), 1))\n    return s[0] + 1\n", .message = message },
+        .{ .source = head ++ "    s = (port(), (port(), 1))\n    return s[1][0] + 1\n", .message = message },
+        .{ .source = head ++ "    if s[0] > 1: s = (port(), (port(), 1))\n    return s[0] + 1\n", .message = message },
+        .{ .source = head ++ "    for _ in range(3):\n        print(s[0] + 1)\n    return 1\n" },
+        .{ .source = head ++ "    for _ in range(3):\n        print(s[0] + 1)\n        s = (port(), (port(), 1))\n    return 1\n", .message = message },
+        .{ .source = head ++ "    print([s[0] for s in [(None, 1)]])\n    return s[0]\n" },
+    });
+}
+
+test "a condition tells nothing about an element that can change" {
+    const head = "def port() -> int | None: return None\ndef f(xs: list[int | None], ys: dict[str, int | None]) -> int:\n";
+    const message = "unknown binary op: (int | None) + int";
+    try check_all(.optional, &.{
+        .{ .source = head ++ "    return xs[0] + 1 if xs[0] else 0\n", .message = message },
+        .{ .source = head ++ "    return ys[\"a\"] + 1 if ys[\"a\"] else 0\n", .message = message },
+        .{ .source = head ++ "    s = struct(xs = xs)\n    return s.xs[0] + 1 if s.xs[0] else 0\n", .message = message },
+    });
+}
+
+test "a variable that a loop assigns can get its first type from one branch of a conditional" {
+    try check_all(.optional, &.{
+        .{ .source = "def f():\n    xs = None\n    for i in range(3):\n        xs = [i] if i == 0 else xs + [i]\n    return xs\ny = f()\n" },
+        .{ .source = "def f():\n    xs = None\n    for i in range(3):\n        xs = xs + [i] if i > 0 else [i]\n    return xs\ny = f()\n" },
+        .{ .source = "def f():\n    xs = None\n    for i in range(3):\n        xs = xs + 1 if i > 0 else \"a\" + 1\n", .message = "unknown binary op: None + int" },
+    });
+}
+
+test "a field of the host that can be None needs one type that fits, unless types are required" {
+    const source = "m = regex.search(\"(a)(b)?\", \"a\")\nx = m.groups[1].upper() if m else \"\"\ny = int(m.groups[1]) if False else 0\nz = m.start + 1\nw = 1 if regex.search == None else 2\n";
+    for ([_]alondra.Dialect.Types{ .optional, .required }) |types| {
+        var evaluator: alondra.Evaluator = undefined;
+        try evaluator.init(std.testing.allocator, .{ .heap_bytes = 1 << 20, .dialect = .{ .types = types } });
+        defer evaluator.deinit(std.testing.allocator);
+        try evaluator.define("regex", try alondra.create_regex(&evaluator));
+        try check(&evaluator, .{ .source = source, .message = if (types == .required) "str | None has no .upper field or method" else null });
+    }
+}

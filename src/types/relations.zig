@@ -213,6 +213,45 @@ pub fn filter(heap: *Heap, self: Type, context: anytype, comptime keeps: fn (@Ty
     return .{ .one_of = try heap.create(type_module.Union, 0, .{ .members = members, .is_certain = self.is_certain() }) };
 }
 
+/// The type with each union in it as an uncertain one.
+pub fn doubt(heap: *Heap, self: Type) Heap.Error!Type {
+    return if (has_certain_union(self)) copy_doubted(heap, self) else self;
+}
+
+/// The copy has as many parts as the type, so nothing counts them again.
+fn copy_doubted(heap: *Heap, self: Type) Heap.Error!Type {
+    return switch (self) {
+        .one_of => |found| .{ .one_of = try heap.create(type_module.Union, 0, .{ .members = try copy_all_doubted(heap, found.members), .is_certain = false }) },
+        inline .list, .set, .iterable, .sequence => |item, tag| @unionInit(Type, @tagName(tag), try heap.create(Type, 0, try copy_doubted(heap, item.*))),
+        .dict => |entry| .{ .dict = try heap.create(type_module.Entry, 0, .{ .key = try copy_doubted(heap, entry.key), .value = try copy_doubted(heap, entry.value) }) },
+        .tuple => |items| .{ .tuple = try copy_all_doubted(heap, items) },
+        else => self,
+    };
+}
+
+fn copy_all_doubted(heap: *Heap, items: []const Type) Heap.Error![]const Type {
+    const copies = try heap.allocate_array(Type, items.len);
+    for (copies, items) |*copy, item| copy.* = try copy_doubted(heap, item);
+    return copies;
+}
+
+fn has_certain_union(self: Type) bool {
+    return switch (self) {
+        .one_of => |found| found.is_certain or has_any_certain_union(found.members),
+        .list, .set, .iterable, .sequence => |item| has_certain_union(item.*),
+        .dict => |entry| has_certain_union(entry.key) or has_certain_union(entry.value),
+        .tuple => |items| has_any_certain_union(items),
+        else => false,
+    };
+}
+
+fn has_any_certain_union(items: []const Type) bool {
+    for (items) |item| {
+        if (has_certain_union(item)) return true;
+    }
+    return false;
+}
+
 /// `list[item]`, or another type with one part.
 pub fn collection(heap: *Heap, comptime tag: Type.Tag, item: Type) Heap.Error!Type {
     if (item == .any) return @unionInit(Type, @tagName(tag), &any);

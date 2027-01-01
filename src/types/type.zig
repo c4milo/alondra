@@ -108,7 +108,8 @@ pub const Entry = struct { key: Type, value: Type };
 pub const Union = struct {
     /// Two or more types, none of them a union, `any` or `never`.
     members: []const Type,
-    /// Whether the value can have each of the types. This is true for a union that an annotation or the host gives.
+    /// Whether the value can have each of the types. This is true for a union that an annotation gives, and with
+    /// `.required` also for one that the host gives.
     /// It is false for one that the checker makes with `.optional`, such as for a variable that two branches set to
     /// different types. Then one right member is enough.
     is_certain: bool = true,
