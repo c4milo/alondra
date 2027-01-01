@@ -1,5 +1,6 @@
 //! A file cannot crash its host, and `steps_max` ends a run that would take too long. These tests use values
 //! at the edges of their types, sources that nest very deep, and searches in long texts.
+const builtin = @import("builtin");
 const std = @import("std");
 const alondra = @import("alondra");
 
@@ -76,6 +77,45 @@ test "a source that nests without end fails" {
     // The tree of a parameter's default counts in the height of its lambda.
     try expect_repeated_failure("x = lambda y = 1", " + 1", 300_000, ": 0\n", too_long);
     try expect_repeated_failure("x = lambda y = 1", " + 1", 999, ": 0\n", too_long);
+}
+
+/// Three quarters of the stack that the README asks of a host, so that this test fails before a host does.
+const stack_bytes = if (builtin.mode == .Debug) 3 << 20 else 3 << 19;
+
+/// A function whose variable `x` has a type with nearly `limits.type_parts_max` parts, one inside the other.
+const deep_type = "def f(y):\n    x = ()\n" ++ "    x = (x,)\n" ** 508;
+
+fn evaluate_all(sources: []const []const u8, result: *anyerror!void) void {
+    result.* = for (sources) |source| {
+        evaluate_typed(source) catch |err| break err;
+    } else {};
+}
+
+fn evaluate_typed(source: []const u8) !void {
+    var evaluator: Evaluator = undefined;
+    try evaluator.init(std.heap.page_allocator, .{ .heap_bytes = 16 << 20, .dialect = .{ .types = .optional } });
+    defer evaluator.deinit(std.heap.page_allocator);
+    _ = try evaluator.evaluate("test.star", source);
+}
+
+test "the longest expressions need no more stack than the README says" {
+    const sources = [_][]const u8{
+        "def f(a):\n    return a" ++ ".b" ** 990,
+        "def f(a):\n    return a" ++ "[0]" ** 990,
+        "def f(a):\n    return a" ++ "[:1]" ** 990,
+        "def f(a):\n    return a" ++ "(1)" ** 990,
+        "def f(a):\n    return a" ++ " + a" ** 990,
+        "def f(a):\n    return a" ++ " and a" ** 990,
+        "def f(a):\n    return " ++ "1 if a else " ** 250 ++ "a.b" ++ ".b" ** 700,
+        "def f(a):\n    return " ++ "[" ** 120 ++ "a" ++ ".b" ** 800 ++ "]" ** 120,
+        "def f(a):\n    return " ++ "lambda: " ** 250 ++ "a" ++ "(1)" ** 740,
+        deep_type ++ "    return " ++ "[y for y in " ** 120 ++ "x" ++ " and x" ** 600 ++ "]" ** 120,
+        deep_type ++ "    return " ++ "lambda a = " ** 250 ++ "x" ++ " and x" ** 700 ++ ": 0" ** 250,
+    };
+    var result: anyerror!void = {};
+    const thread = try std.Thread.spawn(.{ .stack_size = stack_bytes }, evaluate_all, .{ &sources, &result });
+    thread.join();
+    try result;
 }
 
 test "a line of tabs takes no longer than its length" {
