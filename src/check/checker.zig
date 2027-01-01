@@ -13,6 +13,7 @@
 const std = @import("std");
 const ast = @import("../syntax/ast.zig");
 const checker_expression = @import("checker_expression.zig");
+const checker_path = @import("checker_path.zig");
 const checker_statement = @import("checker_statement.zig");
 const code_module = @import("../compile/code.zig");
 const evaluator_module = @import("../run/evaluator.zig");
@@ -238,6 +239,7 @@ pub const Checker = struct {
         // A later pass over the loop has all the types.
         if (!checker.is_quiet) binding.assigned = try checker.join(binding.assigned, kept);
         try checker.set(binding, kept);
+        try checker_path.forget_paths(checker, binding);
     }
 
     /// Gives the variable every type that it can have.
@@ -261,7 +263,7 @@ pub const Checker = struct {
         return if (kept == .never) declared else kept;
     }
 
-    fn has_member_for(found: Type, wanted: Type) bool {
+    pub fn has_member_for(found: Type, wanted: Type) bool {
         for (found.members()) |member| {
             if (relations.fits(member, wanted)) return true;
         }

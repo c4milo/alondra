@@ -50,3 +50,10 @@ def known(names: list[str | None]) -> list[str]:
 
 print(sort_all(), sort_all(["b", "a"]), longest(None, "abc"), known(["Ana", None]))
 #> [] ["a", "b"] 3 ["ana"]
+
+# A test can also narrow a field of a struct or an element of a tuple.
+server = struct(host = "db", port = None)
+pair = ("a", None)
+
+print(server.port + 1 if server.port != None else 0, pair[1].upper() if pair[1] else "none")
+#> 0 none

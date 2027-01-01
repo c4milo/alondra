@@ -508,7 +508,10 @@ the only error. When the check reaches the limit of steps or of memory, the list
 run reports no type errors.
 
 The checker follows the code, so it knows that `zone` is a string after the `if`. It finds the types of the variables
-itself, and it knows those of the built-in functions and methods.
+itself, and it knows those of the built-in functions and methods. A condition can also test a field of a struct, such as
+`s.port`, or an element of a tuple whose index is a literal, such as `pair[1]`. So the checker accepts
+`s.port + 1 if s.port != None else 0`. An element of a list or a dict can change. Assign it to a variable, and test
+that.
 
 | Setting | A file |
 | --- | --- |
@@ -517,8 +520,10 @@ itself, and it knows those of the built-in functions and methods.
 | `.required` | Must give the types of the parameters and of the result of each `def`. The checker refuses what it finds wrong for any type that a value can have |
 
 With `.optional`, a value must still fit an annotation, and code must be right for each type of an annotation such as
-`int | None`. Where the checker finds the types itself, it refuses only an operation that fails for all of them. Both
-settings also check functions that nothing calls.
+`int | None`. Where the checker finds the types itself, it refuses only an operation that fails for all of them. The
+same is true for the result of a function of the host and for the fields of its structs: for a match `m` of
+[`regex`](#the-module-regex), it accepts `m.groups[1].upper()`, although a group can be `None`. Both settings also check
+functions that nothing calls.
 
 The types are `None`, `bool`, `int`, `float`, `str`, `bytes`, `range`, `struct`, `list[T]`, `set[T]`, `dict[K, V]`,
 `tuple[A, B]`, `tuple[T, ...]`, `typing.Iterable[T]`, `typing.Callable[[A, B], R]`, `typing.Any`, and `A | B` for a
