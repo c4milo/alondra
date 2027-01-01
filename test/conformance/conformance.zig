@@ -28,6 +28,8 @@ const names_failures = [_][]const u8{ "undefined: ", "cannot reassign ", "for lo
 
 fn dialect_of(chunk: *const Chunk) alondra.Dialect {
     return .{
+        // starlark-go has no type checker.
+        .types = .none,
         .global_reassignment = chunk.has_option("globalreassign"),
         .top_level_control = chunk.has_option("toplevelcontrol"),
     };

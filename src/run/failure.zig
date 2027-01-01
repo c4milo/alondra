@@ -16,8 +16,8 @@ pub const Kind = enum {
     /// code of this `evaluate` ran. An unknown type in an annotation is `syntax`.
     type,
     /// The arguments that the host gave to `evaluate_and_call` do not fit the function, or cannot be values of Starlark.
-    /// The files have no type error, and no code of this call ran. Without `Options.dialect.types`, arguments that do not
-    /// fit give `evaluation`.
+    /// The files have no type error, and no code of this call ran. When `Options.dialect.types` is `.none`, arguments that do
+    /// not fit give `evaluation`.
     arguments,
     /// A statement failed, or the code called `fail`.
     evaluation,

@@ -379,11 +379,13 @@ test "the arguments of the host have the parts of their errors" {
     try expect_string("zones", evaluator.failure.range.text(source));
 }
 
+// The checker would refuse the files of the tests below, whose failures must occur in a run.
+
 test "a cut message has only the parts that it still shows" {
     const name = "a" ** 1020;
     var evaluator: Evaluator = undefined;
     var host: Host = .{};
-    try start(&evaluator, &host, .{ .heap_bytes = 1 << 20 });
+    try start(&evaluator, &host, .{ .heap_bytes = 1 << 20, .dialect = .{ .types = .none } });
     defer evaluator.deinit(std.testing.allocator);
     const source = "firewall(name = 'b', " ++ name ++ " = 1)";
     try std.testing.expectError(error.Failed, evaluator.evaluate("test.star", source));
@@ -404,7 +406,7 @@ test "a heap without room for the search keeps the failure and the token at its 
     var was_missed = false;
     var size: i64 = 0;
     while (true) : (size += 1024) {
-        try start(&evaluator, &host, .{ .heap_bytes = 1 << 18 });
+        try start(&evaluator, &host, .{ .heap_bytes = 1 << 18, .dialect = .{ .types = .none } });
         defer evaluator.deinit(std.testing.allocator);
         try evaluator.define("SIZE", .from_small(size));
         try std.testing.expectError(error.Failed, evaluator.evaluate("test.star", source));
@@ -422,7 +424,7 @@ test "a full heap has no call" {
     const source = "def fill():\n    kept = []\n    for i in range(100000):\n        kept.append([i])\nfill()\n";
     var evaluator: Evaluator = undefined;
     var host: Host = .{};
-    try start(&evaluator, &host, .{ .heap_bytes = 1 << 17 });
+    try start(&evaluator, &host, .{ .heap_bytes = 1 << 17, .dialect = .{ .types = .none } });
     defer evaluator.deinit(std.testing.allocator);
     try std.testing.expectError(error.Failed, evaluator.evaluate("test.star", source));
     try std.testing.expectEqual(.heap_full, evaluator.failure.kind);
@@ -438,7 +440,7 @@ test "a run without steps for the search keeps the failure" {
     var was_missed = false;
     var steps: u64 = 60;
     while (!found) : (steps += 10) {
-        try start(&evaluator, &host, .{ .heap_bytes = 1 << 20, .steps_max = steps });
+        try start(&evaluator, &host, .{ .heap_bytes = 1 << 20, .steps_max = steps, .dialect = .{ .types = .none } });
         defer evaluator.deinit(std.testing.allocator);
         try std.testing.expectError(error.Failed, evaluator.evaluate("test.star", source));
         if (evaluator.failure.kind == .step_limit) continue;
@@ -456,7 +458,7 @@ test "a failure has no part of the one before it" {
     const source = "def wrong():\n    chr('a')\ndef many():\n    attempt(function = wrong)\n    for _ in range(100000):\n        len('b')\nmany()\n";
     var evaluator: Evaluator = undefined;
     var host: Host = .{};
-    try start(&evaluator, &host, .{ .heap_bytes = 1 << 20, .steps_max = 1000 });
+    try start(&evaluator, &host, .{ .heap_bytes = 1 << 20, .steps_max = 1000, .dialect = .{ .types = .none } });
     defer evaluator.deinit(std.testing.allocator);
     try std.testing.expectError(error.Failed, evaluator.evaluate("test.star", source));
     try std.testing.expectEqual(.step_limit, evaluator.failure.kind);
@@ -476,7 +478,7 @@ test "a search takes steps for the arguments of the call" {
         defer std.testing.allocator.free(source);
         var evaluator: Evaluator = undefined;
         var host: Host = .{};
-        try start(&evaluator, &host, .{ .heap_bytes = 1 << 20, .steps_max = case[1] });
+        try start(&evaluator, &host, .{ .heap_bytes = 1 << 20, .steps_max = case[1], .dialect = .{ .types = .none } });
         defer evaluator.deinit(std.testing.allocator);
         try std.testing.expectError(error.Failed, evaluator.evaluate("test.star", source));
         try std.testing.expectEqual(.step_limit, evaluator.failure.kind);
@@ -489,7 +491,7 @@ test "a failure that the host forgets leaves little in the heap" {
     inline for (.{ 10, 110 }, &used) |count, *bytes| {
         var evaluator: Evaluator = undefined;
         var host: Host = .{};
-        try start(&evaluator, &host, .{ .heap_bytes = 1 << 20 });
+        try start(&evaluator, &host, .{ .heap_bytes = 1 << 20, .dialect = .{ .types = .none } });
         defer evaluator.deinit(std.testing.allocator);
         _ = try evaluator.evaluate("test.star", std.fmt.comptimePrint(source, .{count}));
         bytes.* = evaluator.heap.used_bytes();

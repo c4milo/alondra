@@ -129,8 +129,9 @@ _ = evaluator.evaluate_and_call("sites.star", source, "main", .{
 };
 ```
 
-With [types](#types) on, it checks the arguments before any code runs, also each element of a list or a dict. It reports a
-missing, unknown or wrong argument as a type error in the `def`. With `.zones = &.{ "a", 1 }`, `render` prints:
+Unless [`Dialect.types`](#types) is `.none`, it checks the arguments before any code runs, also each element of a list
+or a dict. It reports a missing, unknown or wrong argument as a type error in the `def`. With `.zones = &.{ "a", 1 }`,
+`render` prints:
 
 ```text
   ✗ main: for parameter zones[1]: got int, want str
@@ -148,9 +149,10 @@ the two apart. Arguments that are too large for the limits give `.step_limit` or
 - When Zig does not know the names, such as for the members of a JSON object, give an
   `alondra.Dict([]const u8, alondra.Value)` in place of the struct. `.from_small(5)` makes the value of a small integer, and
   `.from_object(try evaluator.heap.new_string(text))` that of a string.
-- The name of the function cannot start with `_`. With types on, the file must define the function itself, and not load it.
+- The name of the function cannot start with `_`. The file must define the function itself with `def`. With `.none`, it
+  can also load the function or assign it to the name.
 - The function cannot change a list or a dict that it gets, because the end of the file freezes them.
-- Without types, only the call checks the names of the arguments, after the code of the file has run. The kind of
+- With `.none`, only the call checks the names of the arguments, after the code of the file has run. The kind of
   such a failure is `.evaluation`.
 
 ### Where a file declared something
@@ -280,8 +282,8 @@ subnet(network = main)
 A file can put a handle in a list, compare it with another, and use it as the key of a dict. When a file prints a
 handle, the output is only `<Network>`. A handle has no attributes, and a file cannot add it to a string, so `main.id`
 and `"id: " + main` fail. A function of the host also refuses a handle of another type, such as one for a password:
-`subnet: for parameter network: got Secret, want Network`. With [types](#types) on, the checker finds these mistakes
-before the file runs.
+`subnet: for parameter network: got Secret, want Network`. The [type checker](#types) finds these mistakes before the
+file runs.
 
 `%` and `format` write only `<Secret>` too, so `"Bearer %s" % token` is a string that has the name and not the secret. To
 make them fail instead, add a declaration to `T`:
@@ -426,7 +428,7 @@ To test for a match, write `if regex.search(...)`. To test the whole text, put `
 - `split` refuses a pattern with a group, because Python adds the groups to the result. Write `(?:` in place of `(` or
   `(?P<name>`.
 
-With [types](#types) on, the checker knows the types of the functions and of the fields. To let annotations use the name
+The [type checker](#types) knows the types of the functions and of the fields. To let annotations use the name
 `Match`, call `evaluator.define_type(alondra.RegexMatch)`.
 
 A pattern compiles once, to instructions: the small operations of a search. To find one match, a search tries each
@@ -447,17 +449,20 @@ A pattern can have 4,096 bytes, 99 groups and 32,768 instructions. `x{100}` take
 ## The language
 
 Alondra follows the [specification of starlark-go](https://github.com/google/starlark-go/blob/master/doc/spec.md),
-with sets and floats. Three options of `Options.dialect` are off by default:
+with sets and floats. `Options.dialect` has three options:
 
-| Option | Allows |
-| --- | --- |
-| `types` | Type annotations, such as `def f(x: int) -> str:`, and a [check of the types](#types) before a file runs |
-| `global_reassignment` | A second value for a global variable |
-| `top_level_control` | `if` and `for` outside a function |
+| Option | Default | Allows |
+| --- | --- | --- |
+| `types` | `.optional` | Type annotations, such as `def f(x: int) -> str:`, and a [check of the types](#types) before a file runs |
+| `global_reassignment` | `false` | A second value for a global variable |
+| `top_level_control` | `false` | `if` and `for` outside a function |
 
 These are the main differences from starlark-go. [The README of the conformance tests](test/conformance/README.md) lists
 the others that we know:
 
+- By default, a file can have type annotations, such as `def f(x: int) -> str:`. starlark-go refuses them.
+- By default, a [type checker](#types) reads each file before it runs. It refuses some files that starlark-go runs, such
+  as one with `1 + "a"` in a function that nothing calls.
 - `load` runs before the rest of the file, wherever it stands.
 - A tab in the indentation is an error.
 - `<`, `<=`, `>` and `>=` between two sets fail. Use `issubset` and `issuperset`.
@@ -467,10 +472,10 @@ the others that we know:
 
 ## Types
 
-Set `.dialect = .{ .types = .optional }` in the options of `Evaluator.init`. `evaluate` then checks the types of the
-file, and of every file that it loads, before the first one runs. When a type is wrong, `evaluate` returns
-`error.Failed`, `evaluator.failure.kind` is `.type`, and no code has run. The annotations have the syntax of those of
-starlark-rust:
+`evaluate` checks the types of a file, and of every file that it loads, before the first one runs. One run reports the
+type errors that it finds, so the author, such as an AI agent, can correct them together. A file needs no annotations
+for this. When a type is wrong, `evaluate` returns `error.Failed`, `evaluator.failure.kind` is `.type`, and no code has
+run. The annotations have the syntax of those of starlark-rust:
 
 ```python
 def backup(site: str, days: list[int], zone: str | None = None) -> str:
@@ -513,10 +518,13 @@ itself, and it knows those of the built-in functions and methods. A condition ca
 `s.port + 1 if s.port != None else 0`. An element of a list or a dict can change. Assign it to a variable, and test
 that.
 
+To turn the checker off, set `.dialect = .{ .types = .none }` in the options of `Evaluator.init`. `types` has three
+values:
+
 | Setting | A file |
 | --- | --- |
-| `.none` | Cannot have annotations. This is the default |
-| `.optional` | Can leave out any annotation. The checker allows what it cannot decide |
+| `.none` | Cannot have annotations. Nothing checks its types before it runs |
+| `.optional` | Can leave out any annotation. The checker allows what it cannot decide. This is the default |
 | `.required` | Must give the types of the parameters and of the result of each `def`. The checker refuses what it finds wrong for any type that a value can have |
 
 With `.optional`, a value must still fit an annotation, and code must be right for each type of an annotation such as

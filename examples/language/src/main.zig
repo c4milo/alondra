@@ -18,7 +18,7 @@ const Folder = struct { name: []const u8, dialect: alondra.Dialect };
 const folders = [_]Folder{
     .{ .name = "core", .dialect = .{} },
     .{ .name = "options", .dialect = .{ .global_reassignment = true, .top_level_control = true } },
-    .{ .name = "types", .dialect = .{ .types = .optional } },
+    .{ .name = "types", .dialect = .{} },
     .{ .name = "types_required", .dialect = .{ .types = .required } },
 };
 

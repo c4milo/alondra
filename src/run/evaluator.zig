@@ -53,7 +53,7 @@ pub const Nearest = spelling.Nearest;
 
 /// The parts of the language that the specification leaves to each program.
 pub const Dialect = struct {
-    types: Types = .none,
+    types: Types = .optional,
     /// Whether a file may give a global a second value.
     global_reassignment: bool = false,
     /// Whether `if` and `for` may stand outside a function.
@@ -61,7 +61,7 @@ pub const Dialect = struct {
 
     /// What a file may say about types, as in `def f(x: int) -> str:`.
     pub const Types = enum {
-        /// An annotation is an error.
+        /// Nothing checks the types before a file runs, and an annotation is an error.
         none,
         /// The checker reads each file before any file runs. A file can leave out an annotation. The checker then
         /// finds the type itself, or allows every use.
@@ -371,7 +371,8 @@ pub const Evaluator = struct {
 
     /// Runs a file as `evaluate` does, then calls a function of it and returns its result. The fields of the struct
     /// `arguments` are the named arguments. An `alondra.Dict([]const u8, alondra.Value)` gives names that Zig does not know.
-    /// With types on, it checks the arguments before any code runs. The function cannot change a list or a dict in them.
+    /// Unless `Dialect.types` is `.none`, it checks the arguments before any code runs. The function cannot change a
+    /// list or a dict in them.
     pub fn evaluate_and_call(evaluator: *Evaluator, name: []const u8, text: []const u8, function: []const u8, arguments: anytype) error{Failed}!Value {
         return host_call.run(evaluator, name, text, function, arguments) catch |err| evaluator.explain(err);
     }

@@ -30,5 +30,6 @@ comment `### "regex"` means that its line must fail with a message that matches.
 `conformance.zig` skips the parts with the options `while`, `recursion` and `loadbindsglobally`, which Alondra does not
 have.
 
-`conformance.zig` runs the files of `starlark_go/starlark/` a second time with `Dialect.types` as `.optional`. The
-checker may refuse only a line that must fail. `failing_code` in `conformance.zig` lists how to recognize one.
+`conformance.zig` first runs each file with `Dialect.types` as `.none`, because starlark-go has no type checker. It
+checks the files of `starlark_go/starlark/` a second time with `.optional`, the default. The checker may refuse only a
+line that must fail. `failing_code` in `conformance.zig` lists how to recognize one.

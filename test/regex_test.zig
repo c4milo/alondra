@@ -20,7 +20,8 @@ fn evaluate(evaluator: *Evaluator, source: []const u8) ![]const u8 {
 
 fn expect_values(cases: []const [2][]const u8) !void {
     var evaluator: Evaluator = undefined;
-    try evaluator.init(gpa, .{ .heap_bytes = 8 << 20 });
+    // Without the type checker, a wrong argument reaches the function.
+    try evaluator.init(gpa, .{ .heap_bytes = 8 << 20, .dialect = .{ .types = .none } });
     defer evaluator.deinit(gpa);
     for (cases) |case| {
         var source: [1024]u8 = undefined;
@@ -247,10 +248,10 @@ test "a long text takes many steps, and nested repeats do not" {
     }
 }
 
-/// The steps that the source takes, also when it fails.
+/// The steps that the source takes without the type checker, also when it fails.
 fn count_steps(source: []const u8) !u64 {
     var evaluator: Evaluator = undefined;
-    try evaluator.init(gpa, .{ .heap_bytes = 16 << 20 });
+    try evaluator.init(gpa, .{ .heap_bytes = 16 << 20, .dialect = .{ .types = .none } });
     defer evaluator.deinit(gpa);
     _ = try evaluate(&evaluator, source);
     return evaluator.options.steps_max.? - evaluator.steps_left;
