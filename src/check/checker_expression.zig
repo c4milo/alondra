@@ -34,18 +34,18 @@ pub fn check(checker: *Checker, expression: *const Expression, wanted: ?Type) Er
     return check_with_outcome(checker, expression, wanted, null);
 }
 
-/// Checks the expression. With an `outcome`, the variables then keep the types that they have when the expression is true,
-/// or when it is false, and the caller undoes that. So the checker reads each operand of `a and b and c` once, and does
-/// not go back to `a` before it reads `c`.
+/// Checks the expression. An `outcome` also narrows the variables to the types that they have when the expression is true,
+/// or when it is false. The caller restores their types with `Checker.undo`. In `a and b and c`, the checks of `a` and `b`
+/// leave the types that `c` needs, so the checker reads each operand once.
 fn check_with_outcome(checker: *Checker, expression: *const Expression, wanted: ?Type, outcome: ?bool) Error!Type {
     const mark = checker.trail.len;
     const found = check_expression(checker, expression, wanted, outcome) catch |err| recovered: {
         checker.undo(mark);
         break :recovered try checker.recover(err);
     };
-    // For `and`, `or` and `not`, the check of the operands has done this.
-    const is_done = expression.data == .logical or is_not(expression);
-    if (outcome) |is_true| if (!is_done) try checker_narrow.assume(checker, expression, is_true);
+    // For `and`, `or` and `not`, `check_expression` passes the outcome to the operands.
+    const is_passed_on = expression.data == .logical or is_not(expression);
+    if (outcome) |is_true| if (!is_passed_on) try checker_narrow.assume(checker, expression, is_true);
     return found;
 }
 
@@ -59,16 +59,25 @@ fn check_expression(checker: *Checker, expression: *const Expression, wanted: ?T
     else
         .never;
     const found = try check_node(checker, expression, first, wanted, outcome);
-    // Only a true `a and b` tells the outcome of both operands, and only a false `a or b`. See `checker_narrow.assume`.
+    // A true `a and b` has two true operands, and a false `a or b` has two false ones, so the variables keep the types from
+    // both. With the other outcome, either operand can be the reason. With no outcome, the caller wants no change.
     if (expression.data == .logical and outcome != expression.data.logical.is_and) checker.undo(mark);
     return found;
 }
 
-/// The outcome of the first operand that the code after it can rely on. The right side of `and` runs only when the left
-/// one is true, and that of `or` only when it is false.
+/// The outcome to pass to the check of the first operand. With null, that check does not narrow the variables.
 fn first_outcome(expression: *const Expression, outcome: ?bool) ?bool {
-    if (expression.data == .logical) return expression.data.logical.is_and;
-    return if (is_not(expression)) !(outcome orelse return null) else null;
+    switch (expression.data) {
+        // The right side of `and` runs only when the left one is true, and that of `or` only when it is false.
+        .logical => |logical| return logical.is_and,
+        // `not x` is true when `x` is false.
+        .unary => |unary| {
+            if (unary.operator != .keyword_not) return null;
+            const is_true = outcome orelse return null;
+            return !is_true;
+        },
+        else => return null,
+    }
 }
 
 fn is_not(expression: *const Expression) bool {
