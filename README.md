@@ -356,6 +356,10 @@ for a `cancel`. Some operations on a long string, such as `hash` and `replace`, 
 heap of 256 MiB, the longest delay that we measured is under two seconds, for a text of 200 MB. A smaller heap makes it
 shorter.
 
+The thread that runs a file needs 2 MiB of stack, or 4 MiB in a Debug build. The functions of the host need more. A
+thread of `std.Thread.spawn` has 16 MiB. Threads that other code starts can have less: on macOS, one that C code starts
+has 512 KiB by default.
+
 ### The module `math`
 
 `math` has the functions of [starlark-go's module](https://pkg.go.dev/go.starlark.net/lib/math), and the type checker

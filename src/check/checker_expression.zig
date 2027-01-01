@@ -33,10 +33,37 @@ pub fn check(checker: *Checker, expression: *const Expression, wanted: ?Type) Er
     return check_expression(checker, expression, wanted) catch |err| checker.recover(err);
 }
 
+/// A chain such as `a + b + c` or `a.b.c` has up to `limits.expression_height_max` levels. Each level is the first operand
+/// of the next one. This function runs once for each level, so keep its frame small.
 fn check_expression(checker: *Checker, expression: *const Expression, wanted: ?Type) Error!Type {
+    try checker.evaluator.spend(1);
+    const first = if (first_operand(expression)) |operand|
+        try check(checker, operand, if (expression.data == .logical) wanted else null)
+    else
+        .never;
+    return check_node(checker, expression, first, wanted);
+}
+
+/// The first operand, when the check of the expression starts with it.
+fn first_operand(expression: *const Expression) ?*const Expression {
+    return switch (expression.data) {
+        .unary => |unary| unary.operand,
+        .binary => |binary| binary.left,
+        .logical => |logical| logical.left,
+        .call => |call| call.function,
+        .dot => |dot| dot.object,
+        .index => |index| index.object,
+        .slice => |slice| slice.object,
+        .identifier, .constant, .list, .tuple, .dict, .comprehension, .conditional, .lambda => null,
+    };
+}
+
+/// The type of the expression, whose first operand has the type `first`. It is not inlined, so that its frame is gone
+/// when the checker reads the next level. Lists, arguments and conditionals nest inside it, up to `limits.nesting_max`
+/// deep, so the functions below that need a large frame are not inlined into it.
+noinline fn check_node(checker: *Checker, expression: *const Expression, first: Type, wanted: ?Type) Error!Type {
     // The error of an operator or of an attribute is at its sign.
     const sign: Place = .at(expression.position);
-    try checker.evaluator.spend(1);
     switch (expression.data) {
         .identifier => |identifier| return checker.read(identifier.binding.?),
         .constant => |constant| {
@@ -48,22 +75,19 @@ fn check_expression(checker: *Checker, expression: *const Expression, wanted: ?T
         .dict => |entries| return check_dict(checker, entries, wanted),
         .comprehension => |comprehension| return check_comprehension(checker, comprehension, wanted),
         .conditional => |conditional| return check_conditional(checker, conditional, wanted),
-        .unary => |unary| return check_unary(checker, sign, unary),
-        .binary => |binary| {
-            const left = try infer(checker, binary.left);
-            return calculate(checker, sign, .{ .operator = binary.operator }, left, try infer(checker, binary.right));
-        },
-        .logical => |logical| return check_logical(checker, logical, wanted),
-        .call => |call| return checker_call.check(checker, expression, call),
-        .dot => |dot| return check_dot(checker, sign, dot),
-        .index => |index| return check_index(checker, sign, index),
-        .slice => |slice| return check_slice(checker, sign, slice),
+        .unary => |unary| return check_unary(checker, sign, unary, first),
+        .binary => |binary| return calculate(checker, sign, .{ .operator = binary.operator }, first, try infer(checker, binary.right)),
+        .logical => |logical| return check_logical(checker, logical, first, wanted),
+        .call => |call| return checker_call.check(checker, expression, call, first),
+        .dot => |dot| return check_dot(checker, sign, first, dot.symbol.text()),
+        .index => |index| return check_index(checker, sign, first, index),
+        .slice => |slice| return check_slice(checker, sign, first, slice),
         .lambda => |function| return .{ .function = try checker_statement.read_head(checker, function) },
     }
 }
 
 /// A string literal where one of a few texts can be wanted.
-fn check_text(checker: *Checker, literal: Place, text: []const u8, wanted: Type) Error!Type {
+noinline fn check_text(checker: *Checker, literal: Place, text: []const u8, wanted: Type) Error!Type {
     var choice: ?*const type_module.Choice = null;
     var choices_count: usize = 0;
     for (wanted.members()) |member| {
@@ -161,7 +185,7 @@ fn wanted_items(wanted: ?Type, len: usize) ?[]const Type {
     return items;
 }
 
-fn check_dict(checker: *Checker, entries: []const ast.Entry, wanted: ?Type) Error!Type {
+noinline fn check_dict(checker: *Checker, entries: []const ast.Entry, wanted: ?Type) Error!Type {
     const known = wanted_entry(wanted);
     var key: Type = .never;
     var value: Type = .never;
@@ -175,7 +199,7 @@ fn check_dict(checker: *Checker, entries: []const ast.Entry, wanted: ?Type) Erro
     return relations.dict(checker.heap, known.key orelse free_item(checker, key), known.value orelse free_item(checker, value));
 }
 
-fn check_comprehension(checker: *Checker, comprehension: *const ast.Comprehension, wanted: ?Type) Error!Type {
+noinline fn check_comprehension(checker: *Checker, comprehension: *const ast.Comprehension, wanted: ?Type) Error!Type {
     const mark = checker.trail.len;
     defer checker.undo(mark);
     for (comprehension.clauses) |clause| switch (clause) {
@@ -214,8 +238,7 @@ fn check_conditional(checker: *Checker, conditional: *const ast.Conditional, wan
     return checker.join(if_true, try check_assuming(checker, conditional.condition, false, conditional.if_false, wanted));
 }
 
-fn check_logical(checker: *Checker, logical: ast.Logical, wanted: ?Type) Error!Type {
-    const left = try check(checker, logical.left, wanted);
+fn check_logical(checker: *Checker, logical: ast.Logical, left: Type, wanted: ?Type) Error!Type {
     const right = try check_assuming(checker, logical.left, logical.is_and, logical.right, wanted);
     // `x and y` is `x` only when `x` is false, and `x or y` only when it is true.
     const kept = try relations.filter(checker.heap, left, logical.is_and, can_be_left);
@@ -235,7 +258,7 @@ fn can_be_left(is_and: bool, member: Type) bool {
 pub const Operation = struct { operator: ast.Operator, is_change: bool = false };
 
 /// The type of `left ∘ right`, for each pair of members that can meet.
-pub fn calculate(checker: *Checker, place: Place, operation: Operation, left: Type, right: Type) Error!Type {
+pub noinline fn calculate(checker: *Checker, place: Place, operation: Operation, left: Type, right: Type) Error!Type {
     const pairs = left.members().len * right.members().len;
     try checker.evaluator.spend(pairs);
     try checker.spend_pairs(left, right);
@@ -295,8 +318,7 @@ fn find_for_each(checker: *Checker, self: Type, context: anytype) Error!?Type {
     return joined;
 }
 
-fn check_unary(checker: *Checker, place: Place, unary: ast.Unary) Error!Type {
-    const operand = try infer(checker, unary.operand);
+noinline fn check_unary(checker: *Checker, place: Place, unary: ast.Unary, operand: Type) Error!Type {
     if (unary.operator == .keyword_not) return .boolean;
     return try find_for_each(checker, operand, UnaryRule{ .is_invert = unary.operator == .tilde }) orelse
         checker.fail(place, "unknown unary op: {s} {f}", .{ std.mem.trim(u8, unary.operator.text(), "'"), Operand{ .type = operand } });
@@ -325,8 +347,7 @@ const ItemRule = struct {
 
 // Parts.
 
-fn check_index(checker: *Checker, place: Place, index: ast.Index) Error!Type {
-    const object = try infer(checker, index.object);
+noinline fn check_index(checker: *Checker, place: Place, object: Type, index: ast.Index) Error!Type {
     const key = try infer(checker, index.index);
     const index_value = place_of(index.index);
     try checker.spend_pairs(object, key);
@@ -368,8 +389,7 @@ const PlaceRule = struct {
     }
 };
 
-fn check_slice(checker: *Checker, place: Place, slice: *const ast.Slice) Error!Type {
-    const object = try infer(checker, slice.object);
+noinline fn check_slice(checker: *Checker, place: Place, object: Type, slice: *const ast.Slice) Error!Type {
     for ([_]?*const Expression{ slice.start, slice.stop, slice.step }) |bound| {
         const expression = bound orelse continue;
         const found = try infer(checker, expression);
@@ -385,9 +405,7 @@ const SliceRule = struct {
     }
 };
 
-fn check_dot(checker: *Checker, place: Place, dot: ast.Dot) Error!Type {
-    const object = try infer(checker, dot.object);
-    const name = dot.symbol.text();
+noinline fn check_dot(checker: *Checker, place: Place, object: Type, name: []const u8) Error!Type {
     try spend_fields(checker, object, name);
     if (try find_for_each(checker, object, AttributeRule{ .name = name })) |found| return found;
     const near = if (checker.keeps_message()) find_near_attribute(object, name) else null;

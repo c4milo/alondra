@@ -18,8 +18,8 @@ const Signature = type_module.Signature;
 const Type = type_module.Type;
 const Place = failure.Place;
 
-pub fn check(checker: *Checker, expression: *const Expression, call: *const ast.Call) Error!Type {
-    const function = try checker_expression.infer(checker, call.function);
+/// `function` is the type of `call.function`.
+pub fn check(checker: *Checker, expression: *const Expression, call: *const ast.Call, function: Type) Error!Type {
     const mark = checker.types.len;
     defer checker.types.len = mark;
     const outer = checker.call;
