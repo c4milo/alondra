@@ -27,7 +27,7 @@ pub fn create_module(evaluator: *Evaluator, comptime name: []const u8, context: 
         const full_name = name ++ "." ++ field_name;
         kept_name.* = .from_object(try evaluator.intern(field_name));
         value.* = if (comptime is_function(full_name, member))
-            try definition.create_function(evaluator, full_name, context, member)
+            try definition.create_member(evaluator, full_name, context, member)
         else
             try create_module(evaluator, full_name, context, member);
     }
@@ -60,6 +60,6 @@ fn Module(comptime name: []const u8, comptime Context: type, comptime members: a
 }
 
 fn type_of(comptime name: []const u8, comptime Context: type, comptime member: anytype) Type {
-    if (is_function(name, member)) return .{ .function = definition.signature_of(Context, member) };
+    if (is_function(name, member)) return .{ .function = definition.signature_of(name, Context, member) };
     return .{ .record = &Module(name, Context, member).record };
 }

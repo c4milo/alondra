@@ -76,8 +76,11 @@ fn expect_failure(wanted: alondra.Dialect.Types, source: []const u8, message: []
 
 test "the checker finds a mistake in a call before the file runs" {
     const cases = [_]struct { []const u8, []const u8 }{
-        .{ "cloud.data.network(name = \"a\")\ncloud.data.network(name = 1)\n", "network: for parameter name: got int, want str" },
-        .{ "cloud.data.network(nam = \"a\")\n", "network: unexpected keyword argument nam (did you mean name?)" },
+        .{ "cloud.data.network(name = \"a\")\ncloud.data.network(name = 1)\n", "cloud.data.network: for parameter name: got int, want str" },
+        .{ "cloud.data.network(nam = \"a\")\n", "cloud.data.network: unexpected keyword argument nam (did you mean name?)" },
+        // The failure has the name of the function, and not the one that the file gave it.
+        .{ "find = cloud.data.network\nfind(name = 1)\n", "cloud.data.network: for parameter name: got int, want str" },
+        .{ "cloud.data.network()\n", "cloud.data.network: missing argument for name" },
         .{ "cloud.data.netwrk(name = \"a\")\n", "module has no .netwrk field or method (did you mean .network?)" },
         .{ "cloud.dat.network(name = \"a\")\n", "module has no .dat field or method (did you mean .data?)" },
         .{ "x: str = cloud.data.network(name = \"a\")\n", "x: got Network, want str" },
@@ -125,5 +128,5 @@ test "the checker checks a call to the last function of a large module" {
     const module = try evaluator.evaluate("right.star", "network: Network = large.data.network_299(name = \"a\")\n");
     try std.testing.expectEqual(299, module.get("network").?.as(alondra.object.Handle).?.index);
     try std.testing.expectError(error.Failed, evaluator.evaluate("wrong.star", "large.data.network_299(name = 1)\n"));
-    try expect_string("network_299: for parameter name: got int, want str", evaluator.failure.message());
+    try expect_string("large.data.network_299: for parameter name: got int, want str", evaluator.failure.message());
 }

@@ -98,7 +98,7 @@ fn check_unpacked(checker: *Checker, call: *const ast.Call) Error!void {
 /// `found` has the types of the arguments.
 fn check_signature(checker: *Checker, expression: *const Expression, call: *const ast.Call, signature: *const Signature, found: []const Type) Error!Type {
     // How failures name the function.
-    const name = call.function.name() orelse "function";
+    const name = signature.full_name orelse call.function.name() orelse "function";
     const is_matched = try check_arguments(checker, name, call, signature, found);
     // When an argument has no parameter, its name is often misspelled. A second error for the missing parameter would
     // not help.

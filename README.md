@@ -614,8 +614,7 @@ try evaluator.define("aws", try alondra.create_module(&evaluator, "aws", &host, 
 
 A file then calls `aws.data.vpc(name = "web")`. Each function is one that `define_function` takes, and all of them get the same
 context, here `&host`. A failure for a wrong argument starts with the full name, such as
-`aws.data.vpc: missing argument for name`. A message of the checker has the last name at the call, as in
-`vpc: for parameter name: got int, want str`.
+`aws.data.vpc: missing argument for name`.
 
 A function from `define_function` checks every value that it gets. Nothing else checks an annotation while a file
 runs, so a value of the wrong type can still reach a variable or a parameter in these cases:
