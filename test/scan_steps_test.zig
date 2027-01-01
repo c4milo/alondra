@@ -273,11 +273,14 @@ test "the type checker takes steps for each statement, target and condition" {
     try expect_dialect_steps(.{ .types = .optional }, &.{
         .{ .setup = typed, .operation = "    pass\n" ** 100, .steps = 100 },
         .{ .setup = "def f(v: list[int]):\n    pass\n", .operation = "    " ++ "a, " ** 1000 ++ "a = v\n", .steps = 1034 },
-        // Each `and` reads the conditions before it again.
-        .{ .setup = typed, .operation = "    c" ++ " and c" ** 100 ++ "\n", .steps = 10282 },
-        .{ .setup = typed, .operation = "    v" ++ " and v" ** 100 ++ "\n", .steps = 21652 },
+        // Each operand is read once.
+        .{ .setup = typed, .operation = "    c" ++ " and c" ** 100 ++ "\n", .steps = 305 },
+        .{ .setup = typed, .operation = "    c" ++ " and c" ** 900 ++ "\n", .steps = 2730 },
+        .{ .setup = typed, .operation = "    c" ++ " or c" ** 900 ++ "\n", .steps = 2716 },
+        .{ .setup = typed, .operation = "    " ++ "not (not (" ** 30 ++ "c" ++ " and c) or c)" ** 30 ++ "\n", .steps = 243 },
+        .{ .setup = typed, .operation = "    v" ++ " and v" ** 100 ++ "\n", .steps = 6802 },
         .{ .setup = typed, .operation = "    c in (" ++ "1, " ** 100 ++ ") and c\n", .steps = 209 },
-        .{ .setup = typed, .operation = "    type(v) == \"int\"" ++ " and type(v) == \"int\"" ** 100 ++ "\n", .steps = 10970 },
+        .{ .setup = typed, .operation = "    type(v) == \"int\"" ++ " and type(v) == \"int\"" ** 100 ++ "\n", .steps = 820 },
     });
 }
 
