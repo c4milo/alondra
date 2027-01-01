@@ -31,18 +31,48 @@ pub fn infer(checker: *Checker, expression: *const Expression) Error!Type {
 /// The type of the expression. `wanted` is what the code around it expects, so that `[]` can be a `list[int]` and
 /// a wrong element fails at its own place. The caller compares the result with it.
 pub fn check(checker: *Checker, expression: *const Expression, wanted: ?Type) Error!Type {
-    return check_expression(checker, expression, wanted) catch |err| checker.recover(err);
+    return check_with_outcome(checker, expression, wanted, null);
+}
+
+/// Checks the expression. With an `outcome`, the variables then keep the types that they have when the expression is true,
+/// or when it is false, and the caller undoes that. So the checker reads each operand of `a and b and c` once, and does
+/// not go back to `a` before it reads `c`.
+fn check_with_outcome(checker: *Checker, expression: *const Expression, wanted: ?Type, outcome: ?bool) Error!Type {
+    const mark = checker.trail.len;
+    const found = check_expression(checker, expression, wanted, outcome) catch |err| recovered: {
+        checker.undo(mark);
+        break :recovered try checker.recover(err);
+    };
+    // For `and`, `or` and `not`, the check of the operands has done this.
+    const is_done = expression.data == .logical or is_not(expression);
+    if (outcome) |is_true| if (!is_done) try checker_narrow.assume(checker, expression, is_true);
+    return found;
 }
 
 /// A chain such as `a + b + c` or `a.b.c` has up to `limits.expression_height_max` levels. Each level is the first operand
 /// of the next one. This function runs once for each level, so keep its frame small.
-fn check_expression(checker: *Checker, expression: *const Expression, wanted: ?Type) Error!Type {
+fn check_expression(checker: *Checker, expression: *const Expression, wanted: ?Type, outcome: ?bool) Error!Type {
     try checker.evaluator.spend(1);
+    const mark = checker.trail.len;
     const first = if (first_operand(expression)) |operand|
-        try check(checker, operand, if (expression.data == .logical) wanted else null)
+        try check_with_outcome(checker, operand, if (expression.data == .logical) wanted else null, first_outcome(expression, outcome))
     else
         .never;
-    return check_node(checker, expression, first, wanted);
+    const found = try check_node(checker, expression, first, wanted, outcome);
+    // Only a true `a and b` tells the outcome of both operands, and only a false `a or b`. See `checker_narrow.assume`.
+    if (expression.data == .logical and outcome != expression.data.logical.is_and) checker.undo(mark);
+    return found;
+}
+
+/// The outcome of the first operand that the code after it can rely on. The right side of `and` runs only when the left
+/// one is true, and that of `or` only when it is false.
+fn first_outcome(expression: *const Expression, outcome: ?bool) ?bool {
+    if (expression.data == .logical) return expression.data.logical.is_and;
+    return if (is_not(expression)) !(outcome orelse return null) else null;
+}
+
+fn is_not(expression: *const Expression) bool {
+    return expression.data == .unary and expression.data.unary.operator == .keyword_not;
 }
 
 /// The first operand, when the check of the expression starts with it.
@@ -62,7 +92,7 @@ fn first_operand(expression: *const Expression) ?*const Expression {
 /// The type of the expression, whose first operand has the type `first`. It is not inlined, so that its frame is gone
 /// when the checker reads the next level. Lists, arguments and conditionals nest inside it, up to `limits.nesting_max`
 /// deep, so the functions below that need a large frame are not inlined into it.
-noinline fn check_node(checker: *Checker, expression: *const Expression, first: Type, wanted: ?Type) Error!Type {
+noinline fn check_node(checker: *Checker, expression: *const Expression, first: Type, wanted: ?Type, outcome: ?bool) Error!Type {
     // The error of an operator or of an attribute is at its sign.
     const sign: Place = .at(expression.position);
     switch (expression.data) {
@@ -78,7 +108,7 @@ noinline fn check_node(checker: *Checker, expression: *const Expression, first: 
         .conditional => |conditional| return check_conditional(checker, conditional, wanted),
         .unary => |unary| return check_unary(checker, sign, unary, first),
         .binary => |binary| return calculate(checker, sign, .{ .operator = binary.operator }, first, try infer(checker, binary.right)),
-        .logical => |logical| return check_logical(checker, logical, first, wanted),
+        .logical => |logical| return check_logical(checker, logical, first, wanted, outcome),
         .call => |call| return checker_call.check(checker, expression, call, first),
         .dot => |dot| return checker_path.read(checker, expression, try checker_attribute.check(checker, sign, first, dot.symbol.text())),
         .index => |index| return checker_path.read(checker, expression, try check_index(checker, sign, first, index)),
@@ -247,8 +277,8 @@ fn check_conditional(checker: *Checker, conditional: *const ast.Conditional, wan
     return checker.join(if_true, if_false);
 }
 
-fn check_logical(checker: *Checker, logical: ast.Logical, left: Type, wanted: ?Type) Error!Type {
-    const right = try check_assuming(checker, logical.left, logical.is_and, logical.right, wanted);
+fn check_logical(checker: *Checker, logical: ast.Logical, left: Type, wanted: ?Type, outcome: ?bool) Error!Type {
+    const right = try check_with_outcome(checker, logical.right, wanted, outcome);
     // `x and y` is `x` only when `x` is false, and `x or y` only when it is true.
     const kept = try relations.filter(checker.heap, left, logical.is_and, can_be_left);
     return checker.join(kept, right);

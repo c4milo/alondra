@@ -95,6 +95,31 @@ test "a condition tells the type of a variable" {
     });
 }
 
+test "each operand of a condition knows what those before it tell" {
+    const head = "def f(x: int | None, y: int | None, c: bool):\n";
+    const wrong = "unknown binary op: (int | None) + int";
+    try check_all(.optional, &.{
+        .{ .source = head ++ "    return x != None and c and y != None and x + y\n" },
+        .{ .source = head ++ "    return x == None or c or y == None or x + y\n" },
+        .{ .source = head ++ "    return c and (x != None and y != None) and x + y\n" },
+        .{ .source = head ++ "    return not (x == None or y == None) and x + y\n" },
+        .{ .source = head ++ "    return not (x != None and not (y == None)) or x + y\n" },
+        // One operand can be false while the other one is true.
+        .{ .source = head ++ "    return (x != None or c) and x + 1\n", .message = wrong },
+        .{ .source = head ++ "    return not (x != None and c) or x and not (x == None and c) and y + 1\n", .message = wrong },
+        .{ .source = head ++ "    return (x == None and c) or x + 1\n", .message = wrong },
+        // The condition tells nothing to the code after it.
+        .{ .source = head ++ "    z = x != None and c and c\n    return x + 1\n", .message = wrong },
+        .{ .source = head ++ "    return [not (x == None or c), x + 1]\n", .message = wrong },
+        // An operand with a type error tells as much as another one.
+        .{ .source = head ++ "    return x != None and c.a and x + 1\n", .message = "bool has no .a field or method" },
+        .{ .source = head ++ "    return c.a != None and x != None and x + 1\n", .message = "bool has no .a field or method" },
+        // The checker reads a loop several times, and a condition with an error tells nothing to the code after it.
+        .{ .source = head ++ "    for i in range(3):\n        z = x != None and c and x + 1\n        x = None\n    return 0\n" },
+        .{ .source = head ++ "    z = 1\n    for i in range(3):\n        z + 1\n        if x != None and c.a:\n            pass\n        z = x\n", .message = wrong },
+    });
+}
+
 test "a variable has the types of its values" {
     try check_all(.optional, &.{
         .{ .source = "def f():\n    x = 1\n    x = \"a\"\n    return x + \"b\"\n" },
