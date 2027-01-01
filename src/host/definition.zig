@@ -24,13 +24,21 @@ pub fn define_function(evaluator: *Evaluator, name: []const u8, context: anytype
 }
 
 pub fn create_function(evaluator: *Evaluator, name: []const u8, context: anytype, comptime function: anytype) Error!Value {
-    const Adapted = Adapter(@TypeOf(context), function);
+    return create_adapted(evaluator, name, context, Adapter(@TypeOf(context), function, null));
+}
+
+/// A function of a module. Every failure for a wrong argument starts with `full_name`, such as `aws.data.vpc`.
+pub fn create_member(evaluator: *Evaluator, comptime full_name: []const u8, context: anytype, comptime function: anytype) Error!Value {
+    return create_adapted(evaluator, full_name, context, Adapter(@TypeOf(context), function, full_name));
+}
+
+fn create_adapted(evaluator: *Evaluator, name: []const u8, context: anytype, comptime Adapted: type) Error!Value {
     return create_builtin(evaluator, name, Adapted.call, &Adapted.signature, @ptrCast(@constCast(context)));
 }
 
-/// The type of a function from `create_function`, for the same `Context` and `function`.
-pub fn signature_of(comptime Context: type, comptime function: anytype) *const Signature {
-    return &Adapter(Context, function).signature;
+/// The type of a function from `create_member`, for the same name, `Context` and `function`.
+pub fn signature_of(comptime full_name: []const u8, comptime Context: type, comptime function: anytype) *const Signature {
+    return &Adapter(Context, function, full_name).signature;
 }
 
 pub fn define_type(evaluator: *Evaluator, comptime Host: type) Error!void {
@@ -136,13 +144,13 @@ fn Constructor(comptime Host: type) type {
 }
 
 /// The function of the host as one that reads the arguments of a call.
-fn Adapter(comptime Context: type, comptime function: anytype) type {
+fn Adapter(comptime Context: type, comptime function: anytype, comptime full_name: ?[]const u8) type {
     const information = @typeInfo(@TypeOf(function)).@"fn";
     if (information.params.len != 3) @compileError("a function for Starlark takes the context, the evaluator and a struct with its parameters");
     const Parameters = information.params[2].type.?;
     const Result = @typeInfo(information.return_type.?).error_union.payload;
     return struct {
-        const signature: Signature = .{ .parameters = &reflection.Record(Parameters).parameters, .result = reflection.type_of(Result, .to_file) };
+        const signature: Signature = .{ .parameters = &reflection.Record(Parameters).parameters, .result = reflection.type_of(Result, .to_file), .full_name = full_name };
 
         fn call(evaluator: *Evaluator, arguments: *const Arguments) Error!Value {
             const parameters = try read_fields(Parameters, evaluator, arguments);

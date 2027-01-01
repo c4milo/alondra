@@ -189,6 +189,9 @@ pub const Signature = struct {
     /// The name of the file that defines the function, and the offset of its `def` there. Null for any other function.
     file: ?[]const u8 = null,
     position: u32 = 0,
+    /// The full name of a function in a module of the host, such as `aws.data.vpc`. Null for any other function, which has the
+    /// name at the call.
+    full_name: ?[]const u8 = null,
 
     /// Writes the function as an annotation does, which has no names.
     pub fn format(signature: *const Signature, writer: *std.Io.Writer) std.Io.Writer.Error!void {
